@@ -653,13 +653,27 @@ change / ran the check (the CK booking owner is set to that user when empty), sa
   text in some sheets but not all, or a Calc label naming the participant "Zanzibar (Bonfante)"): for a member, a blocking item
   on a service of **other** participants only becomes a warning "(Not this participant — sheet)" and the member's state can be
   `passed` while the run is `blocked`. Services in every sheet or in none (texts differ) stay the group's and block everybody.
+  A service of some participants only is checked against **their** pax (sum of their sheets' paying pax), and the group's room
+  list does not apply to it (FlavioMarioni, 27 Nov 2026).
+- **GRP: one RECAP stay with two lodges** (28 Nov 2026, `bg_split_stays()`): a hotel text such as
+  `Airport Planet Lodge HB (Florio) + Arusha Explorers HB (Marioni)` is two stays on the same nights, one per part, each scoped
+  to its participants as above (pax, rooms, cost = their sheets' column J; cost not found → amount not checked, note). Split
+  only on a `+` outside brackets and only when every part names someone in brackets: `Arusha Explorers HB (Florio 1 DBL +
+  Marioni 1 SGL)` / `Marera View Lodge (1 DBL + 1 SGL)` stay one stay. A document of another Calc stay on the same nights is
+  that stay's, never `booked_differs` for this one.
+- **Day room on the departure day** (28 Nov 2026, all folders): a last Calc row "… day room" of the same lodge as the stay
+  ending that day (`bc_services()` `day_room`) lets the document end one day later (day room booked as one more night) — note,
+  not `stay_dates`.
+- **GRP follow-up lines** (28 Nov 2026): the run's lines go on the member it was started from; when a group run finishes, the
+  open gate lines of the **other** members (an older run of the same check) close as `auto_resolved`. One set of open gate
+  lines per group, whichever participant runs the check.
 - `grp_member_tags` (GET dry run / POST with `"confirm": true`; `includes/grp_member_service.php`): participants (Booked, sub-folder
   inside a group parent) whose sub-folder has no status tag → `[{request_id, customer, folder, group_folder, group_tag,
   payment_status, tag, new_name}]`, tag = their `payment_status` (Deposit → DEPOSIT …) else PROGRESS. Optional `request_ids`
   (array or comma list) and `tags` `{request_id: TAG}` to override. Confirm renames the sub-folders (ids kept), updates
   `practice_code` / `dropbox_url` (payment_status untouched), timeline note → `renamed[]`, `errors[]`.
 - **GRP folders** (24 Nov 2026): one check per group, on the group parent — its single Calc read on `RECAP` (the whole group;
-  the per-participant sheets are not used) against the parent's `invoices/` + `bookings/`. The run is shared by every member
+  the per-participant sheets only say whose services are whose, see above) against the parent's `invoices/` + `bookings/`. The run is shared by every member
   (any member's `gate_status` / `gate_run` / CK badge sees it); `booking-check.html` goes in the parent. BackOffice "Apply
   (group)" and a member's own status change are gated the same way. A supplier block with more pax / rooms / seats than the
   RECAP is `group_block` (a note) until the release date, arrival − 60 days, then blocking ("release the unsold rooms /

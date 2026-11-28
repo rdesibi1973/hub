@@ -74,6 +74,7 @@ Where the draft goes, subject, greeting/closing, signature and general style: fo
 - Domestic flights: "Le tariffe e disponibilità dei voli interni sono soggette a disponibilità al momento della prenotazione".
 - Prices, links, names never shown, group / private wording, "program" in English: `rules-client-documents`.
 - Agencies: the programme Word (`<ref_number>.docx`) is ALWAYS attached to the proposal / offer email, without asking (Roberto, 25 Nov 2026, Folli). Closing sentence: "Programma safari dettagliato allegato (considera la quota netta per il gruppo di N pax)." Group departures (GRP): "Programma safari dettagliato allegato (quota netta per persona)." (23 Oct 2026, DiCredico).
+- Agencies: also attach the neutral (white-label) PDF for the agency's client: `iti_document` with `format=pdf`, `neutral=1` (no prices, no Savannah logo, contacts, T&C or links; file `<Title>_<LANG>.pdf`), saved in the request folder. Before attaching, check `file.scrubbed` and read the text (no Savannah / agency name, no prices). After the sentence on the attached programme, explain it: "Ti allego anche il programma in PDF “neutro”, pensato da girare direttamente ai clienti: è lo stesso programma, ma senza prezzi, senza il nostro logo e senza i nostri contatti e condizioni, così puoi inoltrarlo come tuo." With several options in the quote, say which one it shows (Roberto, 27 Nov 2026, Folli).
 - Group programmes: before attaching, check the group wording (`rules-client-documents` §4).
 - An agency sends us a programme we already quoted to its client as a direct: Roberto evaluates case by case — don't answer with prices before his decision (16 Oct 2026).
 - Don't mention international flights unless asked; don't offer to "verify availability and block everything" on a loose ok.
@@ -86,7 +87,7 @@ Where the draft goes, subject, greeting/closing, signature and general style: fo
 Preventivo <cartella>
 Programma: <nome> (sample #id, perché)
 Prezzo: <NNNN> usd per persona base N pax (Calc <file>) – margine <...>
-File: <ref_number>.docx/.pdf salvato
+File: <ref_number>.docx/.pdf salvato (+ PDF neutro <Title>_<LANG>.pdf per le agenzie)
 Mail: bozza Exchange/Draft-mail/<file>.eml da <indirizzo> – Re: <oggetto>
 Memo: <titolo> (doing)
 Serve da te: ok su prezzo e testo
