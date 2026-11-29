@@ -26,7 +26,7 @@ require_once __DIR__ . '/booking_check.php';                          // bc_requ
 require_once __DIR__ . '/ck_lib.php';                                 // ck_tracker_row_for, ck_owners_resolve, ck_set_owners
 require_once __DIR__ . '/../../operations/includes/followup_service.php';   // followup_gate_upsert, supplier matching
 
-const BG_EXTRACT_VERSION   = 4;          // bump when the extraction request changes: cached documents are read again (2: room lines, total pax; 3: meal extras; 4: driver / guide rooms)
+const BG_EXTRACT_VERSION   = 5;          // bump when the extraction request changes: cached documents are read again (2: room lines, total pax; 3: meal extras; 4: driver / guide rooms; 5: dated requests in the notes)
 const BG_TOLERANCE         = 5.0;        // USD per invoice over the Calc cost still OK
 const BG_OVERRIDE_USER     = 'rdesibi';  // Roberto De Sibi (not "roberto" = Roberto Capri)
 const BG_TICK_SECONDS      = 45;         // a worker tick starts no new document after this
@@ -924,7 +924,7 @@ function bg_extract_schema(): array {
     $room = ['type' => 'object', 'additionalProperties' => false, 'properties' => ['type' => ['type' => 'string'], 'count' => ['type' => 'integer']],
              'required' => ['type', 'count']];
     $svc = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-        'type' => ['type' => 'string', 'enum' => ['stay', 'flight', 'transfer', 'activity', 'other']],
+        'type' => ['type' => 'string', 'enum' => ['stay', 'flight', 'transfer', 'activity', 'other', 'request']],
         'supplier' => $s, 'property' => $s,
         'status' => ['type' => 'string', 'enum' => ['confirmed', 'provisional', 'cancelled', 'noted', 'unknown']],
         'check_in' => $s, 'check_out' => $s, 'nights_header' => $i, 'nights_billed' => $i,
@@ -962,6 +962,11 @@ function bg_extract_system(): string {
          . 'Meals billed apart from the room (an "Extras" line "Dinner", "Lunch", "HB supplement", "Full board supplement"): one extra '
          . 'service of type "other" each, property = the lodge, description = the line as printed, service_date, amount_total; the same for '
          . 'any other supplement / surcharge on its own price line (festive, peak, single supplement). The stay\'s amount_total = its room lines only. '
+         . 'Requests written in the document\'s notes / remarks / special requests ("Reservation Notes": birthday cake, bottle of wine, room '
+         . 'decoration, bush dinner, honeymoon set-up) that name a date: one service of type "request" per item (cake and wine = two), '
+         . 'description = the item as written, service_date = its date, property = the lodge named for it (else the document\'s lodge), '
+         . 'status = the document\'s status, adults = the pax if written, amounts null. An item with its own price line is an activity / other '
+         . 'service, not a request; room upgrades, flights and transfers mentioned in the notes are not requests. '
          . 'Flights: every leg with origin and destination airport as printed and STD / STA times. amount_total = total of that service as '
          . 'printed; commission = commission amount if a commission line is shown; net_amount = amount after commission; amount_due = the amount '
          . 'still to pay as printed ("DUE AMOUNT", "Amount due", "Balance due"), null if not printed. status: confirmed, '
@@ -1445,6 +1450,19 @@ function bg_calc_meal(string $hotel): ?int {
 function bg_name_words(string $s): array {
     $s = preg_replace('/([a-z])([A-Z])/', '$1 $2', preg_replace('/\(.*$/', '', $s));
     return array_values(array_filter(preg_split('/[^a-z]+/', strtolower((string)$s)), fn($w) => strlen($w) > 2));
+}
+
+/**
+ * A request in a voucher's notes ("birthday cake in room", "bush dinner for 2 pax") covers the Calc activity $calcText
+ * ("cake", "Bush dinner") when they share a meaningful word (plural folded).
+ */
+function bg_request_covers(string $calcText, string $request): bool {
+    $stop = ['the', 'and', 'for', 'with', 'pax', 'room', 'rooms', 'per', 'day', 'night', 'extra', 'extras', 'one', 'two', 'from', 'lodge', 'camp'];
+    $words = function (string $s) use ($stop): array {
+        $w = array_map(fn($x) => strlen($x) > 3 ? preg_replace('/s$/', '', $x) : $x, preg_split('/[^a-z]+/', strtolower($s)));
+        return array_values(array_diff(array_filter($w, fn($x) => strlen($x) > 2), $stop));
+    };
+    return (bool)array_intersect($words($calcText), $words($request));
 }
 
 /** Savannah's own airport pick-up / drop-off on the mainland (operations, Arrivals / Departures): not a booking item. */
@@ -1940,6 +1958,13 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
                 if ((bg_date($ds['service_date'] ?? null) ?? bg_date($ds['check_in'] ?? null)) === $s['date']) $cand[] = $k;
             }
             if (!$cand) $cand = bg_undated_activity($items, $s['date']);
+            // Asked in a lodge voucher's notes (MassimoPerfetti, 29 Nov 2026: cake + wine on 26 May, bush dinner on 28 May in the
+            // "Reservation Notes" of the Orangi voucher): same date and a word of the Calc line in the request.
+            if (!$cand) foreach ($items as $k => $it) {
+                $ds = $it['ds'];
+                if (($ds['type'] ?? '') === 'request' && bg_date($ds['service_date'] ?? null) === $s['date']
+                    && bg_request_covers((string)$s['text'], (string)($ds['description'] ?? ''))) $cand[] = $k;
+            }
             if (!$cand) { $add('activity_missing', 'No document in invoices/ for ' . $s['text'] . ' on ' . bg_dm($s['date']) . ': book it and save the confirmation.', $s); continue; }
             $ok = true; $net = 0.0; $known = true;
             foreach ($cand as $k) {
@@ -1995,6 +2020,7 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
     foreach ($items as $k => $it) {
         if ($it['used']) continue;
         $ds = $it['ds'];
+        if (($ds['type'] ?? '') === 'request') continue;   // a wish in a voucher's notes with no Calc line: nothing booked, nothing to say
         $dates = array_filter([bg_date($ds['check_in'] ?? null), bg_date($ds['check_out'] ?? null), bg_date($ds['service_date'] ?? null)]);
         foreach ($ds['legs'] ?? [] as $l) if (bg_date($l['date'] ?? null)) $dates[] = $l['date'];
         $outside = $dates && $start && $end && max($dates) < date('Y-m-d', strtotime($start . ' -1 day')) || ($dates && $start && $end && min($dates) > date('Y-m-d', strtotime($end . ' +1 day')));
