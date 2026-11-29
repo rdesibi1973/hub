@@ -4432,6 +4432,92 @@ try {
         agent_out($res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true for a real run.'] : []));
     }
 
+    // ── Create Program with AI (29 Nov 2026; modules/iti/includes/iti_ai_job_service.php) ──
+    // The worker on Roberto's PC: ai_program_queued (cheap check) → ai_program_claim → work → ai_program_update.
+    case 'ai_program_queued': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        agent_out(['ok' => true, 'queued' => aij_queued_count($db)]);
+    }
+
+    case 'ai_program_jobs': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        if (!empty($in['job_id'])) {
+            $j = aij_get($db, (int)$in['job_id']);
+            if (!$j) agent_fail('Job not found', 404);
+            $agentReqId = $j['request_id'];
+            agent_out(['ok' => true, 'job' => aij_out($j), 'context' => aij_context($db, $j)]);
+        }
+        agent_out(['ok' => true, 'jobs' => array_map('aij_out', aij_list($db, (string)($in['status'] ?? ''), max(1, min(200, (int)($in['limit'] ?? 100)))))]);
+    }
+
+    // Takes the oldest queued job (or job_id) → status working. null job = nothing to do.
+    case 'ai_program_claim': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        $worker = trim((string)($in['worker'] ?? '')) ?: ($agentUser['username'] ?? 'claude_agent');
+        try { $j = aij_claim($db, $worker, (int)($in['job_id'] ?? 0)); }
+        catch (RuntimeException $e) { agent_fail($e->getMessage(), 409); }
+        if (!$j) agent_out(['ok' => true, 'job' => null, 'message' => 'Nothing in the queue.']);
+        $agentReqId = $j['request_id'];
+        agent_out(['ok' => true, 'job' => aij_out($j), 'context' => aij_context($db, $j)]);
+    }
+
+    // status working (heartbeat, note) | needs_info (question → mail to the seller) | done (result → mail) | failed (error → mail).
+    // Dry-run unless "confirm": true (it mails).
+    case 'ai_program_update': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        $go = !empty($in['confirm']);
+        $worker = trim((string)($in['worker'] ?? '')) ?: ($agentUser['username'] ?? 'claude_agent');
+        try { $res = aij_update($db, (int)($in['job_id'] ?? 0), $worker, $in, $go); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+        catch (RuntimeException $e) { agent_fail($e->getMessage(), 409); }
+        $agentReqId = $res['job']['request_id'];
+        $out = ['ok' => true, 'dry_run' => !$go, 'job' => aij_out($res['job']), 'mail' => $res['mail']];
+        if (!$go) $out += ['would_set' => $res['would_set'], 'message' => 'Dry run — nothing saved, no mail. Resend with "confirm": true.'];
+        agent_out($out);
+    }
+
+    // A Calc text mapped for ONE booking only (as the staff do on the Hub page): a pending proposal, used at once for
+    // that request, for the others only after Roberto approves it. The AI worker uses this, never iti_save_alias.
+    // request_id, type (lodge|activity|route), text, lodge_id (+ meal_basis) | activity_id | transfer_route_id / flight_route_id.
+    case 'iti_alias_propose': {
+        agent_require_method('POST');
+        agent_iti_lib();
+        $r = agent_request($db, $in['request_id'] ?? 0);
+        $type = (string)($in['type'] ?? '');
+        $text = trim((string)($in['text'] ?? ''));
+        if (!in_array($type, ['lodge', 'activity', 'route'], true)) agent_fail('type: lodge | activity | route');
+        if ($text === '') agent_fail('text is required (the Calc text, as in unmapped)');
+        $meal = isset($in['meal_basis']) && $in['meal_basis'] !== '' ? strtoupper((string)$in['meal_basis']) : null;
+        $ids = ['lodge_id' => (int)($in['lodge_id'] ?? 0), 'activity_id' => (int)($in['activity_id'] ?? 0),
+                'transfer_route_id' => (int)($in['transfer_route_id'] ?? 0), 'flight_route_id' => (int)($in['flight_route_id'] ?? 0)];
+        if (empty($in['confirm'])) {
+            agent_out(['ok' => true, 'dry_run' => true, 'request_id' => (int)$r['id'], 'type' => $type, 'text' => $text, 'targets' => array_filter($ids), 'meal_basis' => $meal,
+                       'message' => 'Dry run — nothing saved. Resend with "confirm": true: mapped for this booking only, Roberto approves it for the others.']);
+        }
+        try { $p = iti_alias_propose($type, $text, $ids, $meal, (int)$r['id']); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+        agent_out(['ok' => true, 'dry_run' => false, 'proposal' => $p]);
+    }
+
+    // Lodge costs read in the contracts: lodge_id / q, date (valid on), status.
+    case 'lodge_costs': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        agent_out(['ok' => true, 'basis' => AIJ_COST_BASIS, 'costs' => aij_lodge_costs($db, $in)]);
+    }
+
+    // rows[] {lodge_id?, lodge_name, valid_from, valid_to, basis, amount, currency?, meal_basis?, room_type?, extras?, source_path, source_page?}, job_id?
+    case 'lodge_cost_propose': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        $go = !empty($in['confirm']);
+        if (!is_array($in['rows'] ?? null) || !$in['rows']) agent_fail('rows[] is required');
+        try { $res = aij_lodge_cost_propose($db, $in['rows'], (int)($in['job_id'] ?? 0) ?: null, (string)($agentUser['username'] ?? 'claude_agent'), $go); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+        agent_out(['ok' => true, 'dry_run' => !$go] + $res + ($go ? [] : ['message' => 'Dry run — nothing saved. Resend with "confirm": true.']));
+    }
+
     default:
         agent_fail('Unknown action "' . $agentAction . '"', 400, ['actions' => [
             'find_requests', 'list_agencies', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact', 'create_request', 'update_request', 'import_group_folder', 'move_group_folder', 'list_standard_programs',
@@ -4454,6 +4540,7 @@ try {
             'folder_resolve', 'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_names_report', 'grp_member_tags',
             'payments_due', 'ck_status', 'ck_request_check', 'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'ck_findings_drafts', 'ops_movements', 'ops_lunch_boxes', 'ops_medivac', 'flight_tickets',
             'jeep_demand', 'jeep_demand_day', 'jeep_demand_scan',
+            'ai_program_queued', 'ai_program_jobs', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email',

@@ -1260,9 +1260,12 @@ try {
     $itiPrograms = $st->fetchAll();
 } catch (PDOException $e) { /* column created on first use of the ITI module */ }
 $itiCanCreate = true;   // all staff since 7 Oct 2026 (was admin/manager)
-if ($itiCanCreate) {
-    $itiSamples = $db->query("SELECT id, title_en, duration_days FROM iti_programs WHERE program_type='sample' AND status!='cancelled' ORDER BY title_en")->fetchAll();
-}
+// "Create Program with AI" (29 Nov 2026) replaces "Create from sample": open requests of this file shown here.
+$itiAiJobs = [];
+try {
+    require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+    $itiAiJobs = array_filter(aij_jobs_for_request($db, (int)$r['id']), function ($j) { return !in_array($j['status'], ['validated', 'cancelled'], true); });
+} catch (Throwable $e) { /* table created on first use of the page */ }
 ?>
 <?php if ($itiPrograms || $itiCanCreate): ?>
 <div class="section-label">Itineraries shortcut</div>
@@ -1284,21 +1287,21 @@ if ($itiCanCreate) {
     </tbody>
   </table>
   <?php endif; ?>
-  <?php if ($itiCanCreate && $itiSamples): ?>
-  <form method="GET" action="../iti/programs.php" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
-    <input type="hidden" name="action" value="duplicate">
-    <input type="hidden" name="type" value="personal">
-    <input type="hidden" name="dest_type" value="personal">
-    <input type="hidden" name="lead_request_id" value="<?= (int)$r['id'] ?>">
-    <select name="id" style="padding:6px 10px;border:1.5px solid #e5e7eb;border-radius:6px;font-size:.82rem;min-width:260px;">
-      <?php foreach ($itiSamples as $s): ?>
-      <option value="<?= (int)$s['id'] ?>"><?= h($s['title_en']) ?> (<?= (int)$s['duration_days'] ?>d)</option>
-      <?php endforeach; ?>
-    </select>
-    <button type="submit" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;">📋 Create from sample</button><?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
-    <div style="flex-basis:100%;"><a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
-       title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a></div>
-  </form>
+  <?php if ($itiCanCreate): ?>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
+    <a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+       title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
+    <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+       title="Choose a Calc template and list the changes: the AI fills the Calc and builds the programme, you check the price">🤖 Create Program with AI</a>
+    <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
+    <?php foreach ($itiAiJobs as $aj): $as = AIJ_STATUSES[$aj['status']] ?? ['label' => $aj['status'], 'color' => '#999']; ?>
+    <div style="flex-basis:100%;font-size:.78rem;">
+      <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>#job<?= (int)$aj['id'] ?>" style="text-decoration:none;">
+        <span style="display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:<?= h($as['color']) ?>;font-size:.7rem;font-weight:600;"><?= h($as['label']) ?></span>
+        AI request #<?= (int)$aj['id'] ?> · <?= h($aj['program']) ?></a>
+    </div>
+    <?php endforeach; ?>
+  </div>
   <?php endif; ?>
 </div>
 <?php endif; ?>

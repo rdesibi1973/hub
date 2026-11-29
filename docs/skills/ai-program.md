@@ -1,0 +1,101 @@
+---
+name: ai-program
+description: Worker of "Create Program with AI": claim one seller request from the Hub queue, copy the Calc template, fill the Calc with the seller's changes, build the ITI programme from the Calc, close the job (done / needs_info / failed).
+---
+
+# AI program worker (one job per run)
+
+Started by `tools/ai_program_worker.php` (Windows task on Roberto's PC) when the Hub queue has a job, or by Roberto
+("lavora la coda AI"). No human is watching: never wait for an ok, never ask in chat. Every question goes to the seller
+through the job (`needs_info`). The seller checks the Calc and validates the price afterwards; you still owe them a Calc that
+is right, with every cost's source stated.
+
+Hub: `https://hub.savannahexplorers.com/api/agent/index.php?action=<name>`, header `X-Agent-Key: <key in api.txt>`.
+Body JSON; Italian text with accents → `{"b64": "<base64 of the JSON>"}` (firewall 406). Full API: `docs/AGENT_API.md`.
+Rules that never change: no mail to agencies or clients, never passport numbers, nothing on other requests, no shared ITI data
+(no `iti_save_alias`, no `iti_create_lodge`, no `iti_update_lodge`, no rate changes): only `iti_alias_propose` for this booking.
+
+## 1. Claim
+
+`POST ai_program_claim {"worker": "pc-roberto"}` → `job` (null = queue empty: stop) and `context`:
+- `job.spec`: `program` (Calc template label for `copy_program`), `start_date`, `dates_indicative`, `lang`, `pax` {adults, teens,
+  children, teen_ages, child_ages}, `rooms` {double, twin, triple, single, family, quad}, `lodge_changes[]` {day, lodge {id, name}},
+  `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge}, `activities[]` {day, activity {id, name},
+  where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight, transfer} or null, `notes`.
+  **Day numbers = the template's day rows** (row 17 = day 1 of the first pax sheet), before any removal / addition.
+- `job.messages`: the history — earlier questions of yours and the seller's answers. Read them all: an answer overrides the spec.
+- `context.request` (folder, dropbox_path, seller), `context.price_level` (`level` rack / sto / stospec / custom, `markup`),
+  `context.lodge_costs` (costs on file for the lodges of the spec: `approved` / `confirmed` first).
+
+Heartbeat: `POST ai_program_update {"job_id", "status": "working", "note": "<step>", "confirm": true}` after each step below
+(the Hub puts a silent job back in the queue after 45 min).
+
+## 2. Enough information?
+
+Before touching Dropbox, check that you can do everything without guessing. Ask (one `needs_info` with all the points,
+numbered, in the seller's language — Italian unless the seller is Agustin) when:
+- a lodge / hotel is not in the Hub (`lodge.id` null) and its name matches no contract and no lodge you can identify;
+- days don't add up (removing a day that holds the only crater visit, nights added where no route exists, a beach extension
+  on a template that already has a beach part and no word on which one wins);
+- rooms don't fit the pax (3 adults in 1 double), a child's room is unclear with a hotel that prices children by room;
+- no contract covers the travel date for a lodge to change (and no cost on file for that date);
+- a flight is needed (beach / fly-out) and neither `get_rates` nor the exceptions file has the route.
+Do NOT ask what the house rules decide (markup, August / festive supplements, transfers per car, teen / child discounts, jeep).
+`POST ai_program_update {"job_id", "status": "needs_info", "question": "1. … 2. …", "confirm": true}` → stop. The seller's answer
+puts the job back in the queue; the next run starts again from step 1 with the answer in `messages`.
+
+## 3. Calc
+
+Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/skills/sales-agent-eccezioni.md` §D, §E, §F, plus
+`docs/KB_Quotazioni_Safari.md`. They are the costing rules; this file only says what differs for the worker.
+
+1. `copy_program` with `program` = `spec.program` (no `prognum`: next free number). A Calc already made by an earlier run of THIS
+   job (job messages / result) is reused, not copied again.
+2. Pax sheet = total pax (adults + teens + children) via `adults` / `teens` / `children` in `fill_calc`. More than the template's
+   biggest sheet → `needs_info` (Roberto prices big groups by hand).
+3. **Lodge costs.** For each lodge changed or added and the beach hotel:
+   - a cost in `context.lodge_costs` valid on the date, status `approved` or `confirmed` → use it, source = its `source_path`;
+   - our own lodges (Marera, Kifaru, Orangi Luxury, Arusha Explorers, Ndutu Naabi) → the template's J formula (or §F);
+   - else the contract in `C:\Dropbox\000_Contracts\<area>\<supplier>\` covering the travel date: the newest season file
+     (2026-27 / 2027-28), never `OLD RATES\` nor years before 2025. STO / net rates, not rack, unless §F says otherwise (Mafia:
+     rack − 20 %). Concession fees inside the park (71 pp per night Serengeti / NCA) and levies go in J as in §D / §F. Read the
+     child policy and the single supplement of the same contract.
+   - every cost read in a contract → `POST lodge_cost_propose {"job_id", "rows": [{lodge_id?, lodge_name, valid_from, valid_to,
+     basis: pppn|room|pp_stay|other, amount, currency, meal_basis, room_type, extras (child policy, single supp., levy), source_path,
+     source_page}], "confirm": true}` — the seller's validation confirms it for the next quotes.
+   - no cost found → step 2 (`needs_info`), never an invented or "similar lodge" cost.
+4. `get_rates` for flights (Arusha → Zanzibar always 235) and activities; transfers per §F only.
+5. `fill_calc` dry run with `start_date`, the days (template days kept / removed / added in order, from row 17), the lodges with
+   `accommodation`, activities on their day, beach nights, `august_supplement`, `notes` (e.g. "AI job #<id>"), guests' `room_type`
+   (A37, from `spec.rooms`: "1 DBL + 1 TWIN") and `adults_teen_chd` (A35: "2 adults, 1 teen 14 y.o., 1 child 8 y.o."). Check `rows[]`
+   as sales-agent §2 step 4 says (J on every changed night, jeep / drinks on safari days, no activity left on a moved day), then
+   `"confirm": true`, then `read_calc`.
+6. Price at `context.price_level` (sales-agent §2 step 5, exceptions §E): F9 via `price_components` / D2, teen and child discounts
+   in H13 / H14 and F10. What needs the sheet XML (D2 change, H13 / H14, extra rows, F10 / G10): do it as §D / §E describe, check
+   on a copy with a recalculation, then `read_calc`. If you are not sure the edit is right, leave it and write it in
+   `result.warnings` ("discount teen not written: H13 = …, F10 should be …") — the seller fixes it in Excel. Never leave a wrong
+   number without a warning.
+
+## 4. Programme
+
+1. `iti_calc_plan` with `request_id`, `file` (the Calc of this job), `sheet` (the pax sheet kept), `lang` = `spec.lang`,
+   `dates_indicative` = `spec.dates_indicative`, `seller` = `job.requested_by` when that user is a seller (else leave it).
+2. `blocking` / `unmapped`: map each text with **`iti_alias_propose`** (`request_id`, `type`, `text`, ids; dry run, then confirm) —
+   for this booking only. A lodge that is not in the Hub at all is never mapped to another lodge nor to "own arrangement":
+   `failed` with the reason ("lodge X not in the Hub: Roberto creates it, then Retry"). The Calc stays in the folder.
+3. No sample close enough (`sample_choice.auto` false): pass the closest `sample_id` from `ranking` only if its fit is ≥ 50 %;
+   otherwise `failed` ("no sample close enough: <ranking>"). Generating without a fitting sample leaves Roberto a memo by itself.
+4. `iti_final_from_calc` with `"confirm": true` → `program_id`. Check with `iti_program`: days, lodges, dates, price table.
+   Do not generate Word / PDF files and do not publish: the seller does that after validating.
+
+## 5. Close
+
+`POST ai_program_update {"job_id", "status": "done", "confirm": true, "result": {...}}` with:
+`calc_file`, `calc_path`, `sheet`, `program_id`, `price_pp` (F9), `price_level` (label, e.g. "STO (18 %)"), `pax_base`, `total` (F10),
+`margin` (B10), `summary` (2–4 lines in the seller's language: what you did, what differs from the template),
+`lodge_costs[]` {lodge, amount, basis, source (file + page), confirmed (true when it came from an approved / confirmed row)},
+`warnings[]` (everything the seller must look at: costs read for the first time, sheet edits not done, flags of the plan).
+The Hub mails the seller ("check the Calc") with all of this.
+
+Something breaks (API error you cannot fix, template missing, Calc refused twice): `status: "failed"`, `error` = what failed and
+what is already done (files in the folder), so the seller can finish by hand. Never leave a job in `working`.

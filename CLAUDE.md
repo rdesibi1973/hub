@@ -24,6 +24,15 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `ai_limit_chat`. Transcripts: Settings → AI. Works for quotes in the sales phase too (`iti_final_is_quote()`: request not Booked)
   as for booked trips. Room types required on quotes too (not on a quote priced on several pax sheets); the guests' own
   arrival / departure flights are never required (bought later, also after confirmation).
+- **Create Program with AI** (29 Nov 2026; logic `modules/iti/includes/iti_ai_job_service.php`, page `modules/iti/program_ai.php`
+  + `assets/program_ai.js`, Agent API `ai_program_*` / `lodge_costs` / `lodge_cost_propose` / `iti_alias_propose`, migration 090):
+  replaces "Create from sample" on the request page. The seller picks a Calc template + changes (pax with ages, rooms, lodges per
+  template day, days to remove / add, activities with day, beach extension); the job (`iti_ai_program_jobs`) is worked by Claude Code on
+  Roberto's PC (`tools/ai_program_worker.bat`, Windows task, skill `docs/skills/ai-program.md`): copy_program → fill_calc →
+  iti_final_from_calc. Questions → `needs_info` + mail, the seller answers on the page. `done` until the seller validates the Calc
+  (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
+  validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
+  shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
 - `modules/iti/` — itinerary builder. `includes/` (root) — config (server-only), auth, db, mail.
   **Shared ITI data** (logic `modules/iti/includes/iti_shared_service.php`, since 16 Nov 2026): aliases, lodges, activities,
   destinations, routes, airlines, imports and samples are changed on the Hub by an admin only (`iti_can_edit_shared()`,

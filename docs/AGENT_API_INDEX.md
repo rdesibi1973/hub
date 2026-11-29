@@ -92,6 +92,11 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | iti_publish | POST D | `program_id`, `publish` | `links.public` per il cliente | L1230 |
 | iti_calc_plan / iti_final_from_calc | GET / POST D | `request_id`, `sample_id` | programma finale dal Calc; `blocking` | L1234 |
 | iti_save_alias | POST D | `type` (lodge/activity/route), `text`, `lodge_id`/`activity_id`/… | | L1331 |
+| iti_alias_propose | POST D | `request_id*`, `type*`, `text*`, `lodge_id`/`activity_id`/… | mapping solo per quella pratica (come lo staff); usato dal worker AI | L490 |
+| ai_program_queued / ai_program_jobs | GET | — / `status`, `job_id` | coda "Create Program with AI" (skill ai-program) | L476 |
+| ai_program_claim | POST | `worker`, `job_id` | prende il job più vecchio → working; `job` + `context` (pratica, livello prezzo, costi lodge) | L486 |
+| ai_program_update | POST D | `job_id*`, `status*` (working/needs_info/done/failed), `question` / `result` / `error` | manda la mail al venditore | L499 |
+| lodge_costs / lodge_cost_propose | GET / POST D | `lodge_id`, `q`, `date` / `rows[]*` con `source_path*`, `job_id` | costi lodge letti dai contratti (proposed → confirmed dal venditore → approved da Roberto) | L510 |
 | iti_alias_proposals / iti_alias_decide / iti_aliases / iti_change_log | GET / POST D | `proposal_id`, `decision` | revisione mapping | L1343–L1363 |
 | iti_tag_sample | POST D | `sample_id`, `code` | lega un codice Calc a un sample | L1370 |
 | iti_lodges / iti_lodge | GET | `q`, `destination`, `missing` (photos/coords/…) / `lodge_id` | | L1388 |

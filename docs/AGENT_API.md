@@ -470,6 +470,56 @@ Dry run: evaluates the Incoming leads not checked yet and returns the decisions 
 → `{ok, msg, run_id, mode, synced, sync_error, results [{staging_id, customer_name, email, source, decision, agent_id, agent,
 language, direct_tag, flags[], reason, request_id}]}`; **409** when another run is in progress.
 
+### Create Program with AI (29 Nov 2026)
+The seller picks a Calc template on the request page ("🤖 Create Program with AI", `modules/iti/program_ai.php`) and lists the
+changes; the job waits in `iti_ai_program_jobs` until the worker on Roberto's PC (`tools/ai_program_worker.bat`, Windows task
+every 5 min → Claude Code with the skill `docs/skills/ai-program.md`) claims it, copies the template, fills the Calc and builds the
+programme. Logic: `modules/iti/includes/iti_ai_job_service.php`. Statuses `queued → working → needs_info | done → validated`,
+`failed`, `cancelled`. `done` = ready for the seller, who checks the Calc (price) and presses "Calc checked" (`validated`).
+A `working` job with no heartbeat for 45 min goes back to the queue (failed after 3 claims).
+
+#### `ai_program_queued` (GET)
+→ `{ok, queued}`: the worker's check before starting Claude (also puts stale jobs back in the queue).
+
+#### `ai_program_jobs` (GET)
+`status?` (one of the statuses; default: open + changed in the last 7 days), `limit?`; or `job_id` → that job + `context`.
+Job: `id, request_id, customer_name, folder, status, program, requested_by, spec, spec_lines[], messages[] {at, from seller|worker,
+user, text}, result, error, attempts, claimed_by, created_at, updated_at, validated_by, validated_at`.
+
+#### `ai_program_claim` (POST)
+`worker?` (name in the log), `job_id?` (default: the oldest queued). → `job` (null = queue empty) + `context` {`request` {id,
+customer_name, status, folder, seller, dropbox_path, channel, group_folder}, `price_level` (as `price_level_for_request()`),
+`requested_by` {username, name}, `lodge_costs[]` (costs on file for the lodges of the spec, valid on the start date)}.
+409 when `job_id` is not queued. `spec`: `program` (label for `copy_program`), `start_date`, `dates_indicative`, `lang`,
+`pax` {adults, teens, children, teen_ages[], child_ages[]}, `rooms` {double|twin|triple|single|family|quad: n},
+`lodge_changes[]` {day, lodge {id|null, name}}, `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge},
+`activities[]` {day, activity {id|null, name}, where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight,
+transfer}|null, `notes`. Day numbers = the template's day rows (row 17 = day 1), before removals / additions.
+
+#### `ai_program_update` (POST D)
+`job_id*`, `status*`: `working` (heartbeat, `note?`) | `needs_info` (`question*` → mail to the seller with the link to answer) |
+`done` (`result*` {`calc_file*`, `program_id*`, `calc_path`, `sheet`, `price_pp`, `price_level`, `pax_base`, `total`, `margin`,
+`summary`, `lodge_costs[]` {lodge, amount, basis, source, confirmed}, `warnings[]`} → mail "check the Calc") | `failed` (`error*`
+→ mail to the seller, cc Roberto). The job must be `working` (409 otherwise). Dry run returns `would_set` and the `mail`
+{to, cc, subject, body}; `"confirm": true` saves and sends (`mail.sent`). To: who asked; cc: the request's seller when another user.
+
+#### `iti_alias_propose` (POST D)
+`request_id*`, `type*` (lodge|activity|route), `text*` (the Calc text), `lodge_id` (+ `meal_basis`) | `activity_id` |
+`transfer_route_id` / `flight_route_id`. A mapping **for this booking only**, like the staff on the Hub page (pending proposal,
+approved for everyone in ITI → Aliases or `iti_alias_decide`). The AI worker uses this, never `iti_save_alias`.
+
+#### `lodge_costs` (GET)
+`lodge_id?`, `q?` (name), `date?` (valid on), `status?` (proposed|confirmed|approved|rejected; default all but rejected).
+→ `basis` (labels) + `costs[]` {id, lodge_id, lodge_name, valid_from, valid_to, basis (pppn|room|pp_stay|other), meal_basis,
+room_type, amount, currency, extras, source_path, source_page, status, job_id, proposed_by/_at, decided_by/_at, note};
+approved / confirmed first. Lodge costs are not otherwise in the Hub: they come from the contracts in `/000_Contracts`.
+
+#### `lodge_cost_propose` (POST D)
+`rows[]*` {`lodge_id?`, `lodge_name*` (or lodge_id), `valid_from*`, `valid_to*`, `basis*`, `amount*` (> 0), `currency?` (USD),
+`meal_basis?`, `room_type?`, `extras?` (child policy, single supplement, levies), `source_path*` (the contract), `source_page?`},
+`job_id?`. Status `proposed`; the seller's validation of that job turns them `confirmed`; Roberto approves / rejects on
+`program_ai.php?queue=1`. A row identical to one on file (not rejected) is skipped → `{added[], skipped[]}`.
+
 ### `pipeline_list` (GET)
 The sales Pipeline board (Hub → Pipeline) as data — same rules as the page (`pl_fetch()` / `pl_column_for()` in
 `includes/pipeline_service.php`). Columns `new` (NEW), `wip` (WIP), `quoted` (QUOTED), `hot` (HOT), `booked`
