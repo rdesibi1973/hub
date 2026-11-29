@@ -142,6 +142,7 @@ Le procedure sono in Dropbox, nel repository del Hub: `C:\Dropbox\Exchange\Savan
 (percorso Dropbox `/Exchange/Savannah-Hub/hub/docs/skills/`). Valgono solo queste: non ci sono altre copie.
 Prima di iniziare un lavoro leggi quella giusta con il connettore Dropbox e seguila:
 - giro di controllo → daily-check
+- nuove richieste di clienti privati arrivate su info@ → Incoming (le assegna il job orario) → incoming-mail
 - preventivo / proposta → sales-agent
 - conferma pratica → booking-confirmation
 - verifica prenotazioni (fatture e conferme del booking team) → booking-check
