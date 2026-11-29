@@ -24,7 +24,7 @@ Count the Incoming Leads still to assign and list them, one line each (name, sou
   (`decision` assign → `agent` + `reason`; hold → `flags` / `reason`: say why it was held). Not evaluated yet → `next` for
   its language. Mention `mode` (shadow / live) and the last run (`runs[0]`); a run older than 2 hours or with `error` /
   `sync_error` → tell Roberto. In live mode the job already created the clean ones: don't create them again.
-- Client mails on info@ are brought into Incoming with skill `incoming-mail` only when Roberto asks.
+- New requests on info@: Roberto gives the addresses → skill `incoming-mail` (create for the seller he names, else Incoming).
 - Folder naming: fam trips use the agency name and "FamTrip" as client (never the staff name, never `-Drct`); trips including Kenya show Kenya in the name.
 - Alessia and Alessandra are different agents; Roberto De Sibi (id 14) is not Roberto Capri.
 - Creating / assigning requests (rule of 9 Nov 2026): once the seller is known (Roberto names him, or approves the proposed agent), create and assign directly with `create_request` and `"confirm": true` — no dry run, no further ok. Before that, always the duplicates check with `find_requests`; a likely duplicate (409 / `dup_candidates`) → stop and tell Roberto, never `dup_override` on your own.

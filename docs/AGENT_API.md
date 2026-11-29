@@ -165,6 +165,8 @@ Same fields as the New Request form:
 `value_usd`, `commission_pct`, `date_paid`, `notes`, `date_received` (today),
 `notify_agent` (default **true**, but **false** when the agent is Roberto, id 14, or there is no agent — since
 23 Nov 2026; before, the default was false), `dup_override` (default false),
+`direct_tag` (channel direct only, letters / digits: the folder tag instead of `Drct`, e.g. `EleonoraOngaro` for the blog
+referral → `/2026/AnnaVerdi(Nuru-EleonoraOngaro)`; since 29 Nov 2026),
 `agency_contact_id` (the consultant who sent it, from `contacts[]` of `list_agencies`; omitted → the contact whose email is the
 request `email`; a contact of another agency → 400). Dry run and result show `commission_split` (provisional) and `warnings[]` —
 "Which consultant?" when the agency has consultants with their own referrer (LabTravel) and none is set.

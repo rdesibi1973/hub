@@ -1158,6 +1158,8 @@ try {
             'notify_agent'    => $notify['will_notify'],
             'creator_user_id' => (int)$agentUser['id'],
             'dry_run'         => empty($in['confirm']),          // checks + folder name only
+            // Direct client: folder tag instead of "Drct", e.g. "EleonoraOngaro" (blog referral), as Incoming approve.
+            'direct_tag'      => $channel === 'direct' ? trim((string)($in['direct_tag'] ?? '')) : '',
         ]);
         if ($res['ok'] && !empty($res['dry_run'])) {
             // Consultant + commission split the request would get (contact given, else matched by email).

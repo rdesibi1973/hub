@@ -1,69 +1,82 @@
 ---
 name: incoming-mail
-description: Read the new mails on info@ and put the first requests of private (direct) clients into the Hub's Incoming with incoming_add, so the hourly auto-assign job gives them to a seller. Not agencies, suppliers, replies on existing requests, newsletters or spam.
+description: Roberto gives one or more sender addresses (new client requests on info@); read those mails and bring each request into the Hub — straight to the seller he names with create_request, otherwise into Incoming with incoming_add so the hourly auto-assign job picks the seller. A scan of the whole inbox only when he asks for it.
 ---
 
-# Client mails on info@ → Incoming
+# Client mails on info@ → new requests
 
-Use when Roberto says "porta le richieste di info@ in Incoming", "leggi le nuove richieste su info@", "controlla info@ per
-nuovi clienti", or types /incoming-mail. Reply to Roberto in Italian, short.
+Use when Roberto gives one or more email addresses of new requests on info@ ("queste sono nuove richieste: a@x.it,
+b@y.com", "crea la richiesta per la mail di …", "assegnala a Nuru"), or types /incoming-mail. Reply in Italian, short.
 
-Hub access and fixed rules: as in the project instructions (dry run first; never passport numbers; stop and say so when
-something fails or doesn't add up). API reference: `docs/AGENT_API.md` → "Incoming: direct-client leads and automatic
-assignment". Hub page: Incoming Leads (`staging.php`), panel "Seller load".
+Hub access and fixed rules: as in the project instructions (never passport numbers; stop and say so when something fails
+or doesn't add up). API reference: `docs/AGENT_API.md` → "Incoming: direct-client leads and automatic assignment".
+Hub page: Incoming Leads (`staging.php`), panel "Seller load".
 
-## What the Hub does after you (don't redo it)
+**Roberto's list is the decision**: the addresses he gives are new client requests. You don't judge whether to take them —
+you read the mail, extract the data and bring it into the Hub. Don't read other mails of info@ unless he asks (§5).
 
-Every hour (cron-job.org, minute 10) the Hub syncs HubSpot and evaluates each new Incoming lead once: language → seller
-(Italian → Nuru / Anderson / Asia; English → Agustin, Nuru / Anderson when he has many more or is on leave; other languages →
-Agustin / Nuru / Anderson), lowest load of the last 7 days, leave from the leave sheet. Agencies, spam, duplicates and unclear
-leads are held and Roberto gets a mail. **Shadow mode** until Roberto turns it live: the job only proposes (column "Auto").
-Your job is only to bring the mail leads into Incoming — never assign them yourself, never `create_request` for them.
+## 1. Find each mail
 
-## 1. New mails
+For each address: `mail_list` on info@ (`folder` INBOX, `from` = the address, `limit` 10). Take the newest mail from that
+address that is a trip request; if the client wrote several mails, read them all (`mail_get`) and use them together.
+- `mail_get` **without** `mark_seen` and without `request_id`: Roberto reads info@ himself, the mails stay unread. No
+  `mail_flag`, no `mail_move`.
+- Not found in INBOX → try `q` = the address (it may be in Reply-To or forwarded by a colleague), then tell Roberto.
+- More than one candidate and it is not clear which → ask, don't guess.
 
-- `mail_list` on info@ (`folder` INBOX, `since` = the day of your last run or yesterday, `limit` 100). Never `mark_seen`:
-  Roberto reads info@ himself and the mails must stay unread. No `mail_flag`, no `mail_move`.
-- Skip at once (from the list): our own addresses (@savannahexplorers.com, savannah.explorers@gmail.com, dany.savexp@gmail.com),
-  HubSpot / website notifications (those leads already come from HubSpot), suppliers / lodges / airlines, banks, newsletters,
-  automatic replies, delivery failures.
+## 2. Before creating: duplicates
 
-## 2. Is it a new private client?
+`find_requests` by the client's email and by name (surname). A hit → stop for that address and tell Roberto (request
+#id, seller, status): it may be a reply for an existing request, he decides. Same for an agency (the sender writes for
+"clienti", a tour operator, an agency in `list_agencies`): say so and wait.
 
-`mail_get` (without `mark_seen`, without `request_id`) for the remaining ones. Add it only when **all** are true:
-- a person asks for a trip for themselves / family / friends (safari, Kilimanjaro, Zanzibar, Tanzania…);
-- not an agency or tour operator: no "nostri clienti", "per un cliente", "tour operator", "agenzia", net rates, a travel
-  company domain or signature, nor an agency already in the Hub (`list_agencies` by name / domain when in doubt);
-- not about an existing request: `find_requests` by the sender's email (and by name). A hit → it is a reply for that seller,
-  don't add it (tell Roberto in the report if it looks unanswered);
-- not a reply in a thread (`in_reply_to` set, "Re:" to one of our mails) — unless it is clearly a new trip from a new person.
+## 3. Extract the data
 
-When unsure, don't add it: list it in the report as "da vedere".
+- `customer_name` = the client's name and surname (signature or sender name; never the agency; no `(…)` tag). Only a first
+  name → use the email ("anna.verdi@…" → Anna Verdi) only when it is obvious, else ask.
+- `email` = the sender's address (Reply-To if set); `phone` / WhatsApp if written.
+- Request text = the client's own words (the body without the quoted thread and the signature; **delete any passport number**).
+- `destination` (Safari, Kilimanjaro, Safari+Beach, Meru Trekking, Trekking+Safari, Tailor-made, Other), `period`, `pax` —
+  only what the mail says.
+- Language the client wrote in. "Eleonora Ongaro" (the blog) mentioned → the folder tag is `EleonoraOngaro` instead of `Drct`.
 
-## 3. Add it — dry run, then confirm
+## 4a. Roberto names the seller → create the request now
 
-`incoming_add` (POST) with:
-- `customer_name` = the client's name and surname as signed / in the sender (no `(…)` tag; no agency name);
-- `email` = the sender's (or Reply-To) address; `phone` if written in the mail;
-- `text` = the client's request as written (the body without the quoted thread and the signature; **delete any passport
-  number**); `subject`; `message_id` = `message_id` from `mail_get` (mandatory: it prevents doubles); `mail_date` = YYYY-MM-DD;
-- `language` (`it`, `en`, `fr`, `es`, `de`…) — the language the client wrote in;
-- `destination` / `period` / `pax` only when the mail says them clearly.
+"assegnala a Nuru" (or a seller for each address) → `create_request` with `"confirm": true` (rule of 9 Nov 2026, as
+`daily-check` §2: no dry run once the seller is known):
+`customer_name`, `email`, `whatsapp` (phone), `source` "Email", `channel` "direct", `agent` = the seller, `destination`,
+`period`, `pax`, `initial_request` = the request text with the subject on top, `direct_tag` "EleonoraOngaro" only for the
+blog referral, `notify_agent: true` (false only when the seller is Roberto De Sibi, id 14). A 409 / `dup_candidates` →
+stop and tell Roberto, never `dup_override` on your own.
+Then `mail_get` once more **with** `request_id` = the new request (logs the client's mail in its timeline; still no `mark_seen`).
 
-First without `confirm`: check `dup_flag` (possible / definite → still add it: the job will hold it and Roberto decides,
-but say so in the report). Then the same call with `"confirm": true`. A **409** "already in Incoming / already handled" is
-fine — skip it. Mail leads are not mailed to the client; nobody answers from here.
+## 4b. No seller named → Incoming, the hourly job assigns it
 
-## 4. Report (Italian, plain text, no emoji)
+`incoming_add` (POST): `customer_name`, `email`, `phone`, `text` = the request text, `subject`, `message_id` (from
+`mail_get`, mandatory: no doubles), `mail_date` (YYYY-MM-DD), `language` (`it`, `en`, `fr`…), `destination` / `period` / `pax`
+when clear. First without `confirm` (check `dup_flag`: possible / definite → add it anyway, the job holds it, say so),
+then with `"confirm": true`. A 409 "already in Incoming / already handled" → skip it.
+The job runs every hour at minute 10: Italian → Nuru / Anderson / Asia, English → Agustin (Nuru / Anderson when he has many
+more or is on leave), other languages → Agustin / Nuru / Anderson. In **shadow mode** it only proposes (column "Auto" in
+Incoming) and Roberto approves; once live it creates the request and notifies the seller. Never `create_request` for a lead
+you put in Incoming.
+
+## 5. Whole inbox — only when Roberto asks ("controlla tu info@")
+
+`mail_list` INBOX `since` = yesterday (or the day he says), skip our own addresses (@savannahexplorers.com,
+savannah.explorers@gmail.com, dany.savexp@gmail.com), HubSpot / website notifications (they come from HubSpot already),
+suppliers, banks, newsletters, auto-replies. Don't add anything: list the mails that look like new private-client requests
+(sender, subject, one line) and wait for Roberto to confirm which ones — then §1–4 for those.
+
+## 6. Report (Italian, plain text, no emoji)
 
 ```
-info@ → Incoming del <data> (mail lette <N>, dal <data>)
+Nuove richieste da info@ — <data>
 
-Aggiunte a Incoming: <N>
+Create e assegnate: <N>
+- <nome> <email> → <venditore> — richiesta #<id> <cartella> — notifica inviata
+Messe in Incoming (le assegna il job alle <hh>:10): <N>
 - <nome> <email> — <lingua> — <oggetto breve> [duplicato possibile #id]
-
-Da vedere (non aggiunte): <N>
-- <mittente> — <oggetto> — perché: <agenzia? / risposta a richiesta #id / non chiaro>
-
-Il job orario le valuta al prossimo giro (minuto 10); proposte nella colonna Auto di Incoming.
+Non fatte: <N>
+- <indirizzo> — perché: <mail non trovata / già cliente #id / sembra agenzia / nome da confermare>
 ```
