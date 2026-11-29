@@ -17,7 +17,8 @@ Rispondimi in italiano. Mail e documenti per clienti / agenzie nella lingua del 
   accenti e "–" passano senza `b64`. Se una chiamata torna 406 o una pagina HTML invece del JSON, riprova una volta
   dopo un minuto; se insiste, fermati e dimmelo (va chiesto a BlueHost di rimettere la whitelist).
   Se la chiamata va in timeout (nessuna risposta), riprova una volta dopo un minuto; se insiste, fermati e dimmelo.
-  Elenco azioni e campi: `docs/AGENT_API.md` nel repository del Hub.
+  Elenco azioni: `docs/AGENT_API_INDEX.md` (indice, ~12 KB): leggi quello. Per i dettagli di un'azione leggi solo
+  la sua sezione di `docs/AGENT_API.md` con il comando `api_doc` dell'indice, mai il file intero.
 - **Dropbox** (pratiche), **Gmail**, **Calendar** tramite i connettori.
 - **Dropbox: prima il connettore.** Se serve il PC, chiedi accesso solo a `C:\Dropbox`, una volta a inizio
   sessione, mai alle sottocartelle. La verifica prenotazioni (`booking-check`) usa sempre il PC: deve leggere
@@ -65,6 +66,7 @@ Rispondimi in italiano. Mail e documenti per clienti / agenzie nella lingua del 
 
 ## Flusso di una pratica
 1. Mail / lead → `find_requests` → `create_request` (agenzia, agente, data, pax, richiesta iniziale).
+   Nuove richieste di clienti diretti su info@: ti do gli indirizzi → skill `incoming-mail`.
 2. Programma standard → `copy_program`; prezzi → `get_rates`; Calc → `fill_calc` (prova, poi confirm), `read_calc`.
    Programma per il cliente (proposta, PDF / Word con `iti_document`) → vedi **Programmi per il cliente** sotto.
 3. Conferma → `confirm_preview`, poi `confirm_booking` (cartella in `/001_Safari`, stato Booked) → `send_booking_email`.
