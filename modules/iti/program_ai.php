@@ -133,6 +133,11 @@ $extra_css = iti_extra_css() . '
 .aij-msg .who{font-size:.68rem;color:var(--grey-mid);display:block}
 .aij-errors{background:#fdecea;border:1px solid #f5c6cb;color:#8a1c1c;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:.82rem;max-width:980px}
 .aij-hint{font-size:.74rem;color:var(--grey-mid);margin:4px 0 10px}
+.aij-combo{position:absolute;left:0;right:0;top:100%;z-index:50;background:#fff;border:1.5px solid #d1d5db;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.12);max-height:260px;overflow-y:auto;margin-top:2px}
+.aij-combo div{padding:6px 10px;font-size:.8rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aij-combo div:hover,.aij-combo div.on{background:#fdecee}
+.aij-combo div.none{color:var(--grey-mid);cursor:default;background:none}
+.aij-card input.aij-selsearch{margin-bottom:6px}
 @media (max-width:640px){.aij-row,.aij-row.add{grid-template-columns:1fr 1fr}.aij-days td:nth-child(4){display:none}}
 ';
 include __DIR__ . '/../../includes/layout_header.php';
@@ -319,7 +324,7 @@ include __DIR__ . '/../../includes/layout_header.php';
     <div class="aij-grid">
       <div><label>Where *</label><input type="text" name="beach_where" list="aijBeachDest" value="<?= h($v('beach_where')) ?>" placeholder="Zanzibar"></div>
       <div><label>Nights *</label><input type="number" min="1" max="30" name="beach_nights" value="<?= h((string)$v('beach_nights')) ?>"></div>
-      <div style="grid-column:span 2;"><label>Hotel</label><input type="text" class="aij-lodge" data-target="beach_lodge_id" name="beach_lodge_text" list="aijLodgeList" value="<?= h($v('beach_lodge_text')) ?>"><input type="hidden" name="beach_lodge_id" value="<?= (int)$v('beach_lodge_id', 0) ?>"></div>
+      <div style="grid-column:span 2;"><label>Hotel</label><input type="text" class="aij-lodge" data-target="beach_lodge_id" name="beach_lodge_text" placeholder="type to search…" value="<?= h($v('beach_lodge_text')) ?>"><input type="hidden" name="beach_lodge_id" value="<?= (int)$v('beach_lodge_id', 0) ?>"></div>
       <div><label>Meals</label><select name="beach_meal"><option value="">—</option><?php foreach (['BB', 'HB', 'FB', 'AI'] as $m): ?><option <?= $v('beach_meal') === $m ? 'selected' : '' ?>><?= $m ?></option><?php endforeach; ?></select></div>
     </div>
     <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:.82rem;">
@@ -341,8 +346,6 @@ include __DIR__ . '/../../includes/layout_header.php';
 </div>
 </form>
 
-<datalist id="aijLodgeList"><?php foreach ($lodges as $l): ?><option value="<?= h($l['t']) ?>"></option><?php endforeach; ?></datalist>
-<datalist id="aijActList"><?php foreach ($acts as $a): ?><option value="<?= h($a['t']) ?>"></option><?php endforeach; ?></datalist>
 <script>
 window.AIJ_LODGES = <?= json_encode((object)array_column($lodges, 'id', 't'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
 window.AIJ_ACTS   = <?= json_encode((object)array_column($acts, 'id', 't'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
