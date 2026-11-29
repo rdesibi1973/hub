@@ -1,0 +1,848 @@
+<?php
+/**
+ * lead_autoassign_service.php — hourly automatic assignment of direct-client leads in Incoming (lead_staging).
+ * Roberto, 29 Nov 2026. Shared by the cron endpoint (lead_autoassign_cron.php), the Incoming page (staging.php: seller
+ * load table, proposals in the rows / drawer) and the Agent API (incoming_add, incoming_assign_status, incoming_assign_run).
+ *
+ *   la_run()            one run: HubSpot sync → evaluate the new Incoming leads → (live) create the request → alert mail
+ *   la_evaluate()       rules for one lead → assign (seller + reason) or hold (flags: duplicate, agency, spam, …)
+ *   la_detect_language()it / en / other from the free text, the form fields, the email domain / phone prefix
+ *   la_pick()           seller in a pool with the lowest load (direct requests assigned in the last 7 days), not on leave
+ *   la_status()         page / API: mode, last runs, seller load, proposals per Incoming lead, shadow accuracy
+ *   la_incoming_add()   a lead from a mail (Cowork reads info@) → lead_staging, source Email, waits for the job
+ *   la_record_outcome() Incoming approve / merge / dismiss by a person → compared with the shadow proposal
+ *
+ * Shadow mode until LEAD_AUTOASSIGN_LIVE (includes/config.php): the job only records what it would do and mails
+ * Roberto; nothing is created. Live: bs_create_request() as the Approve button (channel direct, agent notified).
+ * Every lead is evaluated once (lead_autoassign.staging_id); a held lead stays in Incoming for a person.
+ *
+ * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia; English → Agustin, Nuru and Anderson help when he
+ * has many more than them or is on leave; other languages → Agustin / Nuru / Anderson (translator / AI); Asia Italian
+ * only; Daniela and Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
+ * folder tag EleonoraOngaro. Agencies, spam, duplicates, unknown language → held + mail.
+ *
+ * Requires the leads config.php (db()) and booking_service.php.
+ */
+
+require_once __DIR__ . '/booking_service.php';
+
+const LA_PAGE_URL = 'https://hub.savannahexplorers.com/modules/leads/staging.php';
+
+/** Seller pools (agents.name). LEAD_AUTOASSIGN_POOLS in includes/config.php replaces them (same keys). */
+const LA_POOLS_DEFAULT = [
+    'it'      => ['Nuru', 'Anderson', 'Asia'],
+    'en'      => ['Agustin'],
+    'en_help' => ['Nuru', 'Anderson'],
+    'other'   => ['Agustin', 'Nuru', 'Anderson'],
+];
+// English goes to the helpers when Agustin's 7-day load > ratio × the helpers' average + margin.
+const LA_OVERFLOW_RATIO  = 1.5;
+const LA_OVERFLOW_MARGIN = 2;
+const LA_MIN_GAP_SEC     = 50 * 60;   // a cron call sooner than this after the last run does nothing (unless forced)
+const LA_BATCH           = 40;        // leads evaluated per run
+const LA_CLOSED_STATUSES = ['Booked', 'Lost', 'Cancelled', 'Parked'];
+
+const LA_FLAGS = [
+    'duplicate'     => 'Possibile duplicato / cliente già presente',
+    'agency'        => 'Sembra un\'agenzia',
+    'spam'          => 'Sembra spam',
+    'no_contact'    => 'Né email né telefono',
+    'name'          => 'Nome cliente non valido',
+    'empty'         => 'Richiesta senza dati (destinazione, periodo, persone, testo)',
+    'language'      => 'Lingua non riconosciuta',
+    'no_seller'     => 'Nessun venditore disponibile (ferie / non attivi)',
+    'create_failed' => 'Creazione della richiesta fallita',
+];
+
+const LA_LANG_NAMES = ['it' => 'italiano', 'en' => 'inglese', 'fr' => 'francese', 'es' => 'spagnolo', 'de' => 'tedesco', 'pt' => 'portoghese'];
+
+const LA_STOPWORDS = [
+    'it' => ['il', 'lo', 'gli', 'della', 'delle', 'dei', 'degli', 'che', 'non', 'per', 'siamo', 'vorremmo', 'vorrei', 'sono', 'ciao',
+             'buongiorno', 'buonasera', 'salve', 'grazie', 'viaggio', 'nostro', 'nostra', 'nostri', 'nel', 'nella', 'anche', 'come',
+             'quando', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre', 'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio',
+             'giugno', 'luglio', 'persone', 'adulti', 'bambini', 'notti', 'giorni', 'abbiamo', 'sarebbe', 'possibile', 'preventivo',
+             'informazioni', 'mare', 'viaggiare', 'luna', 'miele', 'figli', 'moglie', 'marito', 'cordiali', 'saluti', 'gradirei', 'circa'],
+    'en' => ['the', 'and', 'we', 'would', 'like', 'of', 'for', 'with', 'our', 'are', 'is', 'hello', 'hi', 'thanks', 'thank', 'please',
+             'trip', 'people', 'adults', 'children', 'kids', 'nights', 'days', 'august', 'september', 'october', 'november',
+             'december', 'january', 'february', 'march', 'april', 'june', 'july', 'interested', 'looking', 'quote', 'information',
+             'travel', 'honeymoon', 'wife', 'husband', 'regards', 'kind', 'around', 'want', 'have', 'will', 'you', 'your'],
+    'fr' => ['les', 'nous', 'pour', 'avec', 'voyage', 'bonjour', 'merci', 'personnes', 'adultes', 'enfants', 'nuits', 'jours',
+             'souhaitons', 'voudrions', 'est', 'une', 'des', 'et', 'je', 'vous', 'notre', 'aimerions', 'cordialement', 'août'],
+    'es' => ['el', 'los', 'las', 'nosotros', 'para', 'viaje', 'hola', 'gracias', 'personas', 'niños', 'noches', 'días',
+             'queremos', 'quisiéramos', 'somos', 'y', 'nuestro', 'nuestra', 'saludos', 'agosto', 'estamos', 'interesados', 'muchas'],
+    'de' => ['der', 'die', 'das', 'und', 'wir', 'für', 'mit', 'reise', 'hallo', 'danke', 'personen', 'erwachsene', 'kinder',
+             'nächte', 'tage', 'möchten', 'sind', 'eine', 'ich', 'unsere', 'grüße', 'gerne', 'bitte'],
+    'pt' => ['os', 'nós', 'viagem', 'olá', 'obrigado', 'obrigada', 'pessoas', 'crianças', 'noites', 'dias', 'gostaríamos',
+             'somos', 'uma', 'do', 'nossa', 'nosso', 'estamos', 'você'],
+];
+
+// HubSpot properties of the Italian / English forms and iBot (hubspot_sync.php): a filled one tells the form language.
+const LA_FIELDS_IT = ['ibotdestinazioni', 'ibotperiodo', 'nome_cognome', 'numero_whatsapp', 'attivita', 'durata',
+                      'livello_sistemazione', 'numero_di_persone', 'periodo', 'destinazioni'];
+const LA_FIELDS_EN = ['ibotdestinations', 'ibotperiod', 'contact_name', 'whatsapp_phone_number', 'activities', 'duration',
+                      'accommodation_level', 'number_of_people', 'period', 'other_info_and_requests', 'destinations'];
+
+// Header labels hubspot_sync.php writes in English whatever the form: removed before reading the language.
+const LA_HEADER_LABELS = ['Form', 'Name', 'Email', 'WhatsApp/Phone', 'Number of People', 'Period', 'Destinations', 'Activities',
+                          'Duration', 'Accommodation Level', 'Other Info/Requests', 'Conversation', 'Form fields'];
+
+const LA_FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.it', 'yahoo.fr', 'yahoo.co.uk', 'ymail.com', 'hotmail.com',
+    'hotmail.it', 'hotmail.fr', 'hotmail.co.uk', 'outlook.com', 'outlook.it', 'live.com', 'live.it', 'msn.com', 'icloud.com',
+    'me.com', 'mac.com', 'aol.com', 'libero.it', 'virgilio.it', 'tiscali.it', 'alice.it', 'tin.it', 'fastwebnet.it', 'email.it',
+    'gmx.com', 'gmx.de', 'gmx.net', 'web.de', 't-online.de', 'orange.fr', 'free.fr', 'wanadoo.fr', 'laposte.net', 'sfr.fr',
+    'proton.me', 'protonmail.com', 'mail.com', 'zoho.com', 'yandex.com', 'qq.com', 'bluewin.ch', 'pec.it', 'inwind.it', 'katamail.com'];
+
+// ── Schema ───────────────────────────────────────────────────────────────────
+
+function la_schema(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $db->exec("CREATE TABLE IF NOT EXISTS lead_autoassign (
+        id                 INT AUTO_INCREMENT PRIMARY KEY,
+        staging_id         INT          NOT NULL,
+        lead_key           VARCHAR(40)  DEFAULT NULL,
+        customer_name      VARCHAR(200) DEFAULT NULL,
+        email              VARCHAR(200) DEFAULT NULL,
+        source             VARCHAR(30)  DEFAULT NULL,
+        run_id             INT          DEFAULT NULL,
+        evaluated_at       DATETIME     NOT NULL,
+        mode               VARCHAR(10)  NOT NULL DEFAULT 'shadow',
+        decision           VARCHAR(10)  NOT NULL,
+        agent_id           INT          DEFAULT NULL,
+        language           VARCHAR(10)  DEFAULT NULL,
+        direct_tag         VARCHAR(40)  DEFAULT NULL,
+        reason             TEXT         DEFAULT NULL,
+        flags              TEXT         DEFAULT NULL,
+        request_id         INT          DEFAULT NULL,
+        alerted_at         DATETIME     DEFAULT NULL,
+        outcome            VARCHAR(20)  DEFAULT NULL,
+        outcome_agent_id   INT          DEFAULT NULL,
+        outcome_request_id INT          DEFAULT NULL,
+        outcome_at         DATETIME     DEFAULT NULL,
+        UNIQUE KEY uk_staging (staging_id),
+        KEY idx_eval (evaluated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $db->exec("CREATE TABLE IF NOT EXISTS lead_autoassign_run (
+        id           INT AUTO_INCREMENT PRIMARY KEY,
+        started_at   DATETIME     NOT NULL,
+        finished_at  DATETIME     DEFAULT NULL,
+        mode         VARCHAR(10)  NOT NULL DEFAULT 'shadow',
+        trigger_by   VARCHAR(20)  DEFAULT NULL,
+        synced       INT          NOT NULL DEFAULT 0,
+        sync_error   VARCHAR(500) DEFAULT NULL,
+        evaluated    INT          NOT NULL DEFAULT 0,
+        assigned     INT          NOT NULL DEFAULT 0,
+        held         INT          NOT NULL DEFAULT 0,
+        mailed       TINYINT      NOT NULL DEFAULT 0,
+        error        VARCHAR(500) DEFAULT NULL,
+        KEY idx_started (started_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+function la_live(): bool {
+    return defined('LEAD_AUTOASSIGN_LIVE') && LEAD_AUTOASSIGN_LIVE;
+}
+
+function la_pools(): array {
+    $p = (defined('LEAD_AUTOASSIGN_POOLS') && is_array(LEAD_AUTOASSIGN_POOLS)) ? LEAD_AUTOASSIGN_POOLS : [];
+    return array_merge(LA_POOLS_DEFAULT, $p);
+}
+
+/** Loads hubspot_sync.php as a library (hs_check_duplicates, hs_mark_processed, hs_sync_incremental). false = no token. */
+function la_hs_lib(): bool {
+    if (function_exists('hs_insert_lead')) return true;
+    if (!defined('HUBSPOT_TOKEN')) return false;
+    if (!defined('HS_INCLUDED')) define('HS_INCLUDED', true);
+    require_once __DIR__ . '/../hubspot_sync.php';
+    return true;
+}
+
+// ── Sellers, leave, load ─────────────────────────────────────────────────────
+
+/**
+ * Sellers of all pools: name => ['name', 'agent_id', 'agent_name', 'active', 'langs' => ['it', …], 'leave_today',
+ * 'leave_until', 'error']. agents.name exact (case-insensitive), else "<name> …" when unique; LEAD_AUTOASSIGN_AGENT_IDS
+ * (name => agent id) fixes a wrong match. Leave: leave_entries.employee_name the same way, today's date (EAT).
+ */
+function la_sellers(PDO $db): array {
+    $ids = (defined('LEAD_AUTOASSIGN_AGENT_IDS') && is_array(LEAD_AUTOASSIGN_AGENT_IDS)) ? LEAD_AUTOASSIGN_AGENT_IDS : [];
+    $out = [];
+    foreach (la_pools() as $pool => $names) {
+        foreach ($names as $n) {
+            if (!isset($out[$n])) $out[$n] = ['name' => $n, 'agent_id' => null, 'agent_name' => null, 'active' => false,
+                                              'langs' => [], 'leave_today' => false, 'leave_until' => null, 'error' => null];
+            $lang = $pool === 'en_help' ? 'en (aiuto)' : $pool;
+            if (!in_array($lang, $out[$n]['langs'], true)) $out[$n]['langs'][] = $lang;
+        }
+    }
+    $today = date('Y-m-d');
+    foreach ($out as $n => &$s) {
+        if (isset($ids[$n])) {
+            $st = $db->prepare("SELECT id, name, active FROM agents WHERE id = ?");
+            $st->execute([(int)$ids[$n]]);
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $st = $db->prepare("SELECT id, name, active FROM agents WHERE LOWER(TRIM(name)) = LOWER(?)");
+            $st->execute([$n]);
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            if (!$rows) {
+                $st = $db->prepare("SELECT id, name, active FROM agents WHERE name LIKE ?");
+                $st->execute([$n . ' %']);
+                $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+        if (count($rows) === 1) {
+            $s['agent_id'] = (int)$rows[0]['id'];
+            $s['agent_name'] = (string)$rows[0]['name'];
+            $s['active'] = (bool)$rows[0]['active'];
+        } else {
+            $s['error'] = $rows ? 'più agenti per "' . $n . '"' : 'nessun agente "' . $n . '"';
+        }
+        try {
+            $st = $db->prepare("SELECT MAX(end_date) FROM leave_entries
+                                WHERE (LOWER(TRIM(employee_name)) = LOWER(?) OR employee_name LIKE ?) AND start_date <= ? AND end_date >= ?");
+            $st->execute([$n, $n . ' %', $today, $today]);
+            $until = $st->fetchColumn();
+            if ($until) { $s['leave_today'] = true; $s['leave_until'] = (string)$until; }
+        } catch (Throwable $e) {
+            // leave module never used: no leave_entries table
+        }
+    }
+    unset($s);
+    return $out;
+}
+
+/** SQL condition: a direct-client request (channel, else the folder tag of rows without one). */
+function la_direct_sql(string $a = 'r'): string {
+    return "($a.channel = 'direct' OR ($a.channel IS NULL AND ($a.practice_code LIKE '%-Drct)' OR $a.practice_code LIKE '%-EleonoraOngaro)')))";
+}
+
+/**
+ * agent_id => ['today', 'd7', 'd30' (direct requests assigned), 'agency_d7', 'open' (open requests, all channels),
+ * 'open_direct']. Assignment date = assigned_at, else date_received (assign_date_sql()).
+ */
+function la_loads(PDO $db, array $agentIds): array {
+    $agentIds = array_values(array_filter(array_map('intval', $agentIds)));
+    $out = [];
+    foreach ($agentIds as $id) $out[$id] = ['today' => 0, 'd7' => 0, 'd30' => 0, 'agency_d7' => 0, 'open' => 0, 'open_direct' => 0];
+    if (!$agentIds) return $out;
+    assign_schema($db);
+    $in = implode(',', $agentIds);
+    $ad = assign_date_sql('r');
+    $dir = la_direct_sql('r');
+    $closed = "'" . implode("','", LA_CLOSED_STATUSES) . "'";
+    $today = date('Y-m-d');
+    $d7 = date('Y-m-d', strtotime('-6 days'));
+    $d30 = date('Y-m-d', strtotime('-29 days'));
+    $st = $db->prepare("SELECT r.agent_id,
+            SUM($dir AND $ad = ?)  AS today,
+            SUM($dir AND $ad >= ?) AS d7,
+            SUM($dir AND $ad >= ?) AS d30,
+            SUM(r.channel = 'agency' AND $ad >= ?) AS agency_d7,
+            SUM(r.status NOT IN ($closed)) AS open_all,
+            SUM($dir AND r.status NOT IN ($closed)) AS open_direct
+        FROM requests r WHERE r.agent_id IN ($in) GROUP BY r.agent_id");
+    $st->execute([$today, $d7, $d30, $d7]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $out[(int)$r['agent_id']] = ['today' => (int)$r['today'], 'd7' => (int)$r['d7'], 'd30' => (int)$r['d30'],
+            'agency_d7' => (int)$r['agency_d7'], 'open' => (int)$r['open_all'], 'open_direct' => (int)$r['open_direct']];
+    }
+    return $out;
+}
+
+/**
+ * The seller of $names with the lowest load: direct requests of the last 7 days (+ what this run already gave),
+ * then open requests, then name. Skips unknown / inactive / on leave. null when nobody is available.
+ */
+function la_pick(array $names, array $sellers, array $loads, array $extra): ?array {
+    $best = null; $bestKey = null;
+    foreach ($names as $n) {
+        $s = $sellers[$n] ?? null;
+        if (!$s || !$s['agent_id'] || !$s['active'] || $s['leave_today']) continue;
+        $l = $loads[$s['agent_id']] ?? ['d7' => 0, 'open' => 0];
+        $key = [(int)$l['d7'] + (int)($extra[$s['agent_id']] ?? 0), (int)$l['open'], $n];
+        if ($bestKey === null || $key < $bestKey) { $bestKey = $key; $best = $s + ['load' => $key[0], 'open' => $key[1]]; }
+    }
+    return $best;
+}
+
+/** Available sellers of a pool (names). */
+function la_available(array $names, array $sellers): array {
+    $out = [];
+    foreach ($names as $n) {
+        $s = $sellers[$n] ?? null;
+        if ($s && $s['agent_id'] && $s['active'] && !$s['leave_today']) $out[] = $n;
+    }
+    return $out;
+}
+
+/** Seller for a language group with the reason. → ['seller' => array|null, 'reason' => string]. */
+function la_choose(string $group, array $sellers, array $loads, array $extra): array {
+    $pools = la_pools();
+    $load = function ($n) use ($sellers, $loads, $extra) {
+        $id = $sellers[$n]['agent_id'];
+        return (int)($loads[$id]['d7'] ?? 0) + (int)($extra[$id] ?? 0);
+    };
+    if ($group === 'en') {
+        $main = la_available($pools['en'], $sellers);
+        $help = la_available($pools['en_help'], $sellers);
+        if (!$main) {
+            $s = la_pick($help, $sellers, $loads, $extra);
+            $who = implode(' / ', $pools['en']);
+            return ['seller' => $s, 'reason' => $s ? "inglese: $who in ferie / non disponibile → {$s['name']}, carico 7 gg {$s['load']}" : ''];
+        }
+        $m = la_pick($main, $sellers, $loads, $extra);
+        if ($help) {
+            $avg = array_sum(array_map($load, $help)) / count($help);
+            if ($m['load'] > LA_OVERFLOW_RATIO * $avg + LA_OVERFLOW_MARGIN) {
+                $s = la_pick($help, $sellers, $loads, $extra);
+                return ['seller' => $s, 'reason' => sprintf('inglese: %s ha %d richieste dirette in 7 gg, gli aiuti in media %.1f → %s (%d)',
+                                                             $m['name'], $m['load'], $avg, $s['name'], $s['load'])];
+            }
+        }
+        return ['seller' => $m, 'reason' => "inglese → {$m['name']}, carico 7 gg {$m['load']}"];
+    }
+    $names = $group === 'it' ? $pools['it'] : $pools['other'];
+    $s = la_pick($names, $sellers, $loads, $extra);
+    if (!$s) return ['seller' => null, 'reason' => ''];
+    $label = $group === 'it' ? 'italiano' : 'altra lingua (serve traduttore / AI)';
+    return ['seller' => $s, 'reason' => "$label → {$s['name']}, il meno carico (7 gg {$s['load']}, aperte {$s['open']})"];
+}
+
+// ── Reading the lead ─────────────────────────────────────────────────────────
+
+/** The client's own text: initial_request without the English header lines / labels hubspot_sync.php adds. */
+function la_free_text(array $lead): string {
+    $t = (string)($lead['initial_request'] ?? '');
+    $labels = implode('|', array_map(function ($l) { return preg_quote($l, '/'); }, LA_HEADER_LABELS));
+    $lines = [];
+    foreach (preg_split('/\R/u', $t) as $line) {
+        if (preg_match('/^---.*---\s*$/u', $line)) continue;
+        $line = preg_replace('/^(' . $labels . '):\s*/u', '', $line);
+        if (preg_match('/^(Email|WhatsApp\/Phone):/u', $line)) continue;
+        $lines[] = $line;
+    }
+    $email = (string)($lead['email'] ?? '');
+    $out = trim(implode("\n", $lines));
+    if ($email !== '') $out = str_ireplace($email, ' ', $out);
+    return $out;
+}
+
+/** Non-empty raw HubSpot properties (raw_data JSON), plus the Collected Forms values. */
+function la_raw(array $lead): array {
+    $raw = json_decode((string)($lead['raw_data'] ?? ''), true);
+    if (!is_array($raw)) return [];
+    $out = [];
+    foreach ($raw as $k => $v) {
+        if (is_string($v) && trim($v) !== '') $out[strtolower((string)$k)] = trim($v);
+    }
+    foreach ((array)($raw['_captured_form'] ?? []) as $k => $v) {
+        if (is_scalar($v) && trim((string)$v) !== '') $out['cf:' . strtolower((string)$k)] = trim((string)$v);
+    }
+    if (!empty($raw['_ticket']['content'])) $out['_ticket'] = (string)$raw['_ticket']['content'];
+    return $out;
+}
+
+/**
+ * Language of the lead. → ['lang' => it|en|fr|es|de|pt|'', 'group' => it|en|other|'', 'why' => string].
+ * Order: the free text (stop words, clear winner), the form fields (Italian / English HubSpot properties), the email
+ * domain (.it / .de …) or the phone prefix (+39). An explicit 'language' from the caller (Cowork) wins.
+ */
+function la_detect_language(array $lead, string $given = ''): array {
+    $grp = function ($l) { return $l === 'it' || $l === 'en' ? $l : ($l === '' ? '' : 'other'); };
+    $given = strtolower(trim($given));
+    if ($given !== '' && preg_match('/^[a-z]{2}$/', $given)) return ['lang' => $given, 'group' => $grp($given), 'why' => 'indicata da chi ha creato il lead'];
+
+    $text = mb_strtolower(la_free_text($lead));
+    $words = preg_split('/[^\p{L}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+    $score = [];
+    foreach (LA_STOPWORDS as $l => $list) {
+        $set = array_flip($list);
+        $n = 0;
+        foreach ($words as $w) if (isset($set[$w])) $n++;
+        $score[$l] = $n;
+    }
+    arsort($score);
+    $top = array_keys($score);
+    $s1 = $score[$top[0]]; $s2 = $score[$top[1]];
+    $byText = ($s1 >= 3 && $s1 >= 1.5 * $s2)
+            ? ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'testo (' . $s1 . ' parole ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'] : null;
+    // iBot: the conversation also holds the bot's own questions, so the form fields come first there.
+    $isBot = ($lead['source'] ?? '') === 'iBot';
+    if ($byText && !$isBot) return $byText;
+
+    $raw = la_raw($lead);
+    $it = 0; $en = 0;
+    foreach (LA_FIELDS_IT as $f) if (isset($raw[$f])) $it++;
+    foreach (LA_FIELDS_EN as $f) if (isset($raw[$f])) $en++;
+    foreach ($raw as $k => $v) {
+        if (strpos($k, 'cf:') !== 0) continue;
+        if (preg_match('/nome|cognome|persone|periodo|viaggio|messaggio|partenza|date_del|richiesta/', $k)) $it++;
+        elseif (preg_match('/name|surname|people|travel|arrival|departure|request/', $k)) $en++;
+    }
+    $form = strtolower((string)($raw['recent_conversion_event_name'] ?? ''));
+    if ($form !== '') {
+        if (preg_match('/\b(it|ita|italian|italiano)\b|richiesta|preventivo|contatt/', $form)) $it += 2;
+        elseif (preg_match('/\b(en|eng|english)\b|booking form|request|contact us/', $form)) $en += 2;
+    }
+    if ($it !== $en && max($it, $en) >= 1) {
+        $l = $it > $en ? 'it' : 'en';
+        return ['lang' => $l, 'group' => $l, 'why' => 'campi del modulo ' . ($l === 'it' ? 'italiano' : 'inglese')];
+    }
+    if ($byText) return $byText;
+    if ($s1 >= 2 && $s1 > $s2) {
+        return ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'testo breve (' . $s1 . ' parole ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'];
+    }
+
+    $email = strtolower((string)($lead['email'] ?? ''));
+    $tld = ($p = strrpos($email, '.')) !== false ? substr($email, $p + 1) : '';
+    $tldLang = ['it' => 'it', 'ch' => '', 'uk' => 'en', 'us' => 'en', 'au' => 'en', 'ie' => 'en', 'ca' => 'en', 'nz' => 'en',
+                'za' => 'en', 'fr' => 'fr', 'be' => '', 'es' => 'es', 'mx' => 'es', 'ar' => 'es', 'de' => 'de', 'at' => 'de',
+                'pt' => 'pt', 'br' => 'pt'];
+    if (!empty($tldLang[$tld])) return ['lang' => $tldLang[$tld], 'group' => $grp($tldLang[$tld]), 'why' => 'dominio email .' . $tld];
+    $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
+    if (preg_match('/^(\+|00)39/', $phone)) return ['lang' => 'it', 'group' => 'it', 'why' => 'telefono +39'];
+    if (preg_match('/^(\+|00)(44|1|61|353|64|27)/', $phone)) return ['lang' => 'en', 'group' => 'en', 'why' => 'prefisso telefonico'];
+    return ['lang' => '', 'group' => '', 'why' => 'nessun indizio'];
+}
+
+/** Email domains of the agencies and their contacts (lower case). */
+function la_agency_domains(PDO $db): array {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    $cache = [];
+    $add = function ($s) use (&$cache) {
+        foreach (preg_split('/[,;\s]+/', strtolower((string)$s)) as $e) {
+            if (($p = strrpos($e, '@')) === false) continue;
+            $d = trim(substr($e, $p + 1), " .>");
+            if ($d !== '' && !in_array($d, LA_FREEMAIL, true)) $cache[$d] = true;
+        }
+    };
+    try { foreach ($db->query("SELECT email FROM agencies WHERE email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_COLUMN) as $e) $add($e); }
+    catch (Throwable $e) {}
+    try { foreach ($db->query("SELECT email FROM agency_contacts WHERE email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_COLUMN) as $e) $add($e); }
+    catch (Throwable $e) {}
+    return $cache;
+}
+
+/**
+ * Rules for one Incoming lead. $ctx = ['sellers', 'loads', 'extra' (agent_id => leads given this run)].
+ * → ['decision' => assign|hold, 'agent_id', 'agent_name', 'language', 'lang_why', 'direct_tag', 'reason', 'flags' => [code => detail]].
+ */
+function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): array {
+    $flags = [];
+    $name  = trim((string)($lead['customer_name'] ?? ''));
+    $email = strtolower(trim((string)($lead['email'] ?? '')));
+    $phone = trim((string)($lead['phone'] ?? ''));
+    $text  = la_free_text($lead);
+    $all   = $name . "\n" . $text;
+
+    // Duplicates: flag of the import, or the same email on a request.
+    if (($lead['dup_flag'] ?? 'clean') !== 'clean') {
+        $refs = json_decode((string)($lead['dup_refs'] ?? ''), true) ?: [];
+        $bits = [];
+        foreach (array_slice($refs, 0, 3) as $r) {
+            $bits[] = ($r['table'] === 'requests' ? '#' . $r['id'] : 'Incoming') . ' ' . $r['name'] . ' (' . $r['match'] . ')';
+        }
+        $flags['duplicate'] = ($lead['dup_flag'] === 'definite' ? 'sicuro' : 'possibile') . ($bits ? ': ' . implode(', ', $bits) : '');
+    }
+    if ($email !== '' && !isset($flags['duplicate'])) {
+        $st = $db->prepare("SELECT r.id, r.customer_name, a.name AS agent FROM requests r LEFT JOIN agents a ON a.id = r.agent_id
+                            WHERE LOWER(r.email) = ? ORDER BY r.id DESC LIMIT 2");
+        $st->execute([$email]);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows) {
+            $flags['duplicate'] = 'stessa email: ' . implode(', ', array_map(function ($r) {
+                return '#' . $r['id'] . ' ' . $r['customer_name'] . ($r['agent'] ? ' (' . $r['agent'] . ')' : '');
+            }, $rows));
+        }
+    }
+
+    // Agency: the email domain of an agency, a travel-trade domain, or trade words in the text.
+    $domain = ($p = strrpos($email, '@')) !== false ? substr($email, $p + 1) : '';
+    if ($domain !== '' && isset(la_agency_domains($db)[$domain])) {
+        $flags['agency'] = 'dominio ' . $domain . ' di un\'agenzia in anagrafica';
+    } elseif ($domain !== '' && !in_array($domain, LA_FREEMAIL, true)
+              && preg_match('/viagg|travel|tour|voyage|reise|viaje|vacanz|holiday|trip|safari|turism|tourism/i', $domain)) {
+        $flags['agency'] = 'dominio aziendale di viaggi: ' . $domain;
+    }
+    if (!isset($flags['agency']) && preg_match('/\b(agenzia (di )?viaggi|tour ?operator|nostr[io] client[ei]|per (un|una|dei|delle|alcuni) (nostr[aio] )?client[ei]|'
+            . 'our clients?|my clients?|on behalf of (a |my |our )?clients?|travel agen(t|cy)|agence de voyages?|reisebüro|agencia de viajes|'
+            . 'net rates?|tariffe nette|b2b|commissionabil)/iu', $all, $m)) {
+        $flags['agency'] = 'testo: "' . $m[0] . '"';
+    }
+
+    // Spam.
+    $urls = preg_match_all('#https?://|www\.#i', $all);
+    if ($urls >= 2) $flags['spam'] = $urls . ' link nel testo';
+    elseif (preg_match('/\b(seo|backlinks?|guest post|crypto|bitcoin|casino|viagra|cialis|loan|forex|investment opportunit\w*|marketing services|'
+                     . 'web ?design|website design|google first page|lead generation|ranking|porn|escort)\b/iu', $all, $m)) {
+        $flags['spam'] = 'parola "' . $m[0] . '"';
+    } elseif (preg_match('/[\x{0400}-\x{04FF}\x{4E00}-\x{9FFF}\x{0600}-\x{06FF}]/u', $all)) {
+        $flags['spam'] = 'caratteri cirillici / cinesi / arabi';
+    }
+
+    if ($email === '' && preg_replace('/\D/', '', $phone) === '') $flags['no_contact'] = 'manca il contatto';
+    if ($name === '' || strpos($name, '@') !== false || preg_match('#https?://|www\.|\d{3,}#', $name) || mb_strlen($name) > 60
+        || bs_customer_name_error($name)) {
+        $flags['name'] = '"' . mb_substr($name, 0, 60) . '"';
+    }
+    $dest = trim((string)($lead['destination'] ?? ''));
+    if (trim((string)($lead['period'] ?? '')) === '' && empty($lead['pax']) && ($dest === '' || $dest === 'Other')
+        && mb_strlen(preg_replace('/\s+/u', ' ', $text)) < 40) {
+        $flags['empty'] = 'nessun dato utile';
+    }
+
+    $lg = la_detect_language($lead, $givenLang);
+    $directTag = preg_match('/eleonora\s*ongaro/iu', $all) ? 'EleonoraOngaro' : '';
+
+    $out = ['decision' => 'hold', 'agent_id' => null, 'agent_name' => null, 'language' => $lg['lang'], 'lang_why' => $lg['why'],
+            'direct_tag' => $directTag, 'reason' => '', 'flags' => []];
+    if ($lg['group'] === '') $flags['language'] = $lg['why'];
+    if (!$flags) {
+        $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra']);
+        if ($c['seller']) {
+            $out['decision'] = 'assign';
+            $out['agent_id'] = (int)$c['seller']['agent_id'];
+            $out['agent_name'] = (string)$c['seller']['agent_name'];
+            $out['reason'] = $c['reason'] . ' · lingua da ' . $lg['why'] . ($directTag ? ' · referral Eleonora Ongaro' : '');
+        } else {
+            $flags['no_seller'] = 'gruppo ' . $lg['group'];
+        }
+    }
+    $out['flags'] = $flags;
+    if ($flags) $out['reason'] = implode(' · ', array_map(function ($k, $v) { return (LA_FLAGS[$k] ?? $k) . ': ' . $v; }, array_keys($flags), $flags));
+    return $out;
+}
+
+// ── Live creation ────────────────────────────────────────────────────────────
+
+/** Creates the request as the Approve button does. → ['ok', 'request_id', 'folder_name', 'error']. */
+function la_create(PDO $db, array $lead, array $ev): array {
+    $name = trim((string)$lead['customer_name']);
+    $guess = bs_guess_surname_from_email($name, (string)($lead['email'] ?? ''));
+    $name = $guess !== '' ? $guess : bs_fix_name_case($name);
+    $owner = null;
+    if (is_file(__DIR__ . '/../../memo/memo_lib.php')) {
+        require_once __DIR__ . '/../../memo/memo_lib.php';
+        $owner = memo_owner($db);
+    }
+    $res = bs_create_request($db, [
+        'date_received'   => $lead['date_received'],
+        'customer_name'   => $name,
+        'email'           => $lead['email'] ?? '',
+        'whatsapp'        => $lead['phone'] ?? '',
+        'source'          => $lead['source'],
+        'channel'         => 'direct',
+        'agency_id'       => '',
+        'agent_id'        => $ev['agent_id'],
+        'destination'     => $lead['destination'] ?? '',
+        'period'          => $lead['period'] ?? '',
+        'pax'             => $lead['pax'] ?? '',
+        'status'          => 'Inquiry',
+        'initial_request' => $lead['initial_request'] ?? '',
+        'notes'           => $lead['notes'] ?? '',
+    ], [
+        'dup_override'             => true,   // checked by la_evaluate()
+        'notify_agent'             => true,
+        'creator_user_id'          => $owner ? (int)$owner['id'] : 0,
+        'direct_tag'               => $ev['direct_tag'] ?: 'Drct',
+        'initial_request_optional' => true,
+    ]);
+    if (!$res['ok']) return ['ok' => false, 'error' => implode(' ', $res['errors'])];
+    $rid = (int)$res['request_id'];
+    if (la_hs_lib()) hs_mark_processed($db, $lead['hubspot_id'] ?? null, 'approved', $name);
+    $db->prepare("DELETE FROM lead_staging WHERE id = ?")->execute([(int)$lead['id']]);
+    timeline_log($rid, 'note', 'Assigned automatically to ' . $ev['agent_name'], ['body' => tl_cut($ev['reason'], 500)]);
+    return ['ok' => true, 'request_id' => $rid, 'folder_name' => $res['folder_name'], 'error' => null];
+}
+
+// ── Run ──────────────────────────────────────────────────────────────────────
+
+/**
+ * One run. $opt: sync (bool, default true: HubSpot incremental sync first), force (bool: ignore LA_MIN_GAP_SEC),
+ * trigger (cron | api | page), mail (bool, default true), dry_run (bool: evaluate and return, write nothing).
+ * → ['ok', 'msg', 'run_id', 'mode', 'synced', 'sync_error', 'results' => [{staging_id, customer_name, decision, agent, reason, request_id}]].
+ */
+function la_run(PDO $db, array $opt = []): array {
+    la_schema($db);
+    $dry = !empty($opt['dry_run']);
+    $mode = la_live() ? 'live' : 'shadow';
+    $out = ['ok' => true, 'msg' => '', 'run_id' => null, 'mode' => $mode, 'synced' => 0, 'sync_error' => null, 'results' => []];
+
+    if (!$dry) {
+        if ((int)$db->query("SELECT GET_LOCK('lead_autoassign', 0)")->fetchColumn() !== 1) {
+            return ['ok' => false, 'msg' => 'Another run is in progress'] + $out;
+        }
+        if (empty($opt['force'])) {
+            $last = $db->query("SELECT MAX(started_at) FROM lead_autoassign_run WHERE error IS NULL")->fetchColumn();
+            if ($last && strtotime($last) > time() - LA_MIN_GAP_SEC) {
+                $db->query("SELECT RELEASE_LOCK('lead_autoassign')");
+                return ['ok' => true, 'msg' => 'Skipped: last run at ' . $last] + $out;
+            }
+        }
+        $db->prepare("INSERT INTO lead_autoassign_run (started_at, mode, trigger_by) VALUES (?, ?, ?)")
+           ->execute([date('Y-m-d H:i:s'), $mode, (string)($opt['trigger'] ?? 'cron')]);
+        $out['run_id'] = (int)$db->lastInsertId();
+    }
+
+    try {
+        if (!$dry && ($opt['sync'] ?? true)) {
+            if (la_hs_lib()) {
+                try {
+                    $s = hs_sync_incremental($db);
+                    $out['synced'] = $s['staged'];
+                } catch (Throwable $e) {
+                    $out['sync_error'] = mb_substr($e->getMessage(), 0, 480);
+                }
+            } else {
+                $out['sync_error'] = 'HUBSPOT_TOKEN not defined';
+            }
+        }
+
+        $sellers = la_sellers($db);
+        $ctx = ['sellers' => $sellers, 'loads' => la_loads($db, array_column($sellers, 'agent_id')), 'extra' => []];
+        $rows = $db->query("SELECT s.* FROM lead_staging s LEFT JOIN lead_autoassign la ON la.staging_id = s.id
+                            WHERE la.id IS NULL ORDER BY s.created_at, s.id LIMIT " . LA_BATCH)->fetchAll(PDO::FETCH_ASSOC);
+        $ins = $db->prepare("INSERT INTO lead_autoassign (staging_id, lead_key, customer_name, email, source, run_id, evaluated_at, mode,
+                                 decision, agent_id, language, direct_tag, reason, flags, request_id, outcome, outcome_agent_id, outcome_request_id, outcome_at)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        $assigned = 0; $held = 0;
+        foreach ($rows as $lead) {
+            $raw = json_decode((string)($lead['raw_data'] ?? ''), true);
+            $ev = la_evaluate($db, $lead, $ctx, is_array($raw) ? (string)($raw['_language'] ?? '') : '');
+            $rid = null; $outcome = null;
+            if ($ev['decision'] === 'assign') {
+                $ctx['extra'][$ev['agent_id']] = ($ctx['extra'][$ev['agent_id']] ?? 0) + 1;
+                if ($mode === 'live' && !$dry) {
+                    $c = la_create($db, $lead, $ev);
+                    if ($c['ok']) {
+                        $rid = $c['request_id']; $outcome = 'auto';
+                    } else {
+                        $ev['decision'] = 'hold';
+                        $ev['flags']['create_failed'] = $c['error'];
+                        $ev['reason'] = LA_FLAGS['create_failed'] . ': ' . $c['error'] . ' · era: ' . $ev['reason'];
+                        $ctx['extra'][$ev['agent_id']]--;
+                    }
+                }
+            }
+            $ev['decision'] === 'assign' ? $assigned++ : $held++;
+            $out['results'][] = ['staging_id' => (int)$lead['id'], 'customer_name' => $lead['customer_name'], 'email' => $lead['email'],
+                                 'source' => $lead['source'], 'decision' => $ev['decision'], 'agent_id' => $ev['agent_id'],
+                                 'agent' => $ev['agent_name'], 'language' => $ev['language'], 'direct_tag' => $ev['direct_tag'] ?: null,
+                                 'flags' => array_keys($ev['flags']), 'reason' => $ev['reason'], 'request_id' => $rid];
+            if ($dry) continue;
+            $now = date('Y-m-d H:i:s');
+            $ins->execute([(int)$lead['id'], $lead['hubspot_id'] ?: ('s' . $lead['id']), mb_substr((string)$lead['customer_name'], 0, 200),
+                           $lead['email'] ? mb_substr((string)$lead['email'], 0, 200) : null, $lead['source'], $out['run_id'], $now, $mode,
+                           $ev['decision'], $ev['agent_id'], $ev['language'] ?: null, $ev['direct_tag'] ?: null, $ev['reason'],
+                           $ev['flags'] ? json_encode($ev['flags'], JSON_UNESCAPED_UNICODE) : null, $rid,
+                           $outcome, $outcome ? $ev['agent_id'] : null, $rid, $outcome ? $now : null]);
+        }
+
+        if (!$dry) {
+            $mailed = ($opt['mail'] ?? true) ? la_alert($db, $out) : 0;
+            $db->prepare("UPDATE lead_autoassign_run SET finished_at = ?, synced = ?, sync_error = ?, evaluated = ?, assigned = ?, held = ?, mailed = ?
+                          WHERE id = ?")
+               ->execute([date('Y-m-d H:i:s'), $out['synced'], $out['sync_error'], count($rows), $assigned, $held, $mailed, $out['run_id']]);
+        }
+        $out['msg'] = count($rows) . ' evaluated, ' . $assigned . ($mode === 'live' ? ' assigned' : ' would be assigned') . ', ' . $held . ' held'
+                    . ($out['sync_error'] ? ' — HubSpot sync failed: ' . $out['sync_error'] : '');
+    } catch (Throwable $e) {
+        if ($out['run_id']) {
+            $db->prepare("UPDATE lead_autoassign_run SET finished_at = ?, error = ? WHERE id = ?")
+               ->execute([date('Y-m-d H:i:s'), mb_substr($e->getMessage(), 0, 480), $out['run_id']]);
+        }
+        $out['ok'] = false;
+        $out['msg'] = 'Run failed: ' . $e->getMessage();
+    }
+    if (!$dry) $db->query("SELECT RELEASE_LOCK('lead_autoassign')");
+    return $out;
+}
+
+/** Where the alerts go: LEAD_AUTOASSIGN_ALERT_TO (comma-separated), else the memo owner (Roberto). */
+function la_alert_to(PDO $db): array {
+    if (defined('LEAD_AUTOASSIGN_ALERT_TO') && trim((string)LEAD_AUTOASSIGN_ALERT_TO) !== '') {
+        return array_values(array_filter(array_map('trim', preg_split('/[,;]+/', (string)LEAD_AUTOASSIGN_ALERT_TO))));
+    }
+    if (is_file(__DIR__ . '/../../memo/memo_lib.php')) {
+        require_once __DIR__ . '/../../memo/memo_lib.php';
+        $u = memo_owner($db);
+        if ($u && filter_var($u['email'], FILTER_VALIDATE_EMAIL)) return [$u['email']];
+    }
+    return ['savannah.explorers@gmail.com'];
+}
+
+/**
+ * One mail per run when there is something new: held leads (to look at), and the shadow proposals / live assignments
+ * not mailed yet; a HubSpot sync error only when the run before synced fine. → 1 if a mail was sent.
+ */
+function la_alert(PDO $db, array $run): int {
+    $rows = $db->query("SELECT la.*, a.name AS agent_name FROM lead_autoassign la LEFT JOIN agents a ON a.id = la.agent_id
+                        WHERE la.alerted_at IS NULL ORDER BY la.decision DESC, la.id")->fetchAll(PDO::FETCH_ASSOC);
+    $syncErr = '';
+    if (!empty($run['sync_error'])) {
+        $st = $db->prepare("SELECT sync_error FROM lead_autoassign_run WHERE id < ? AND error IS NULL ORDER BY id DESC LIMIT 1");
+        $st->execute([(int)$run['run_id']]);
+        $prev = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$prev || $prev['sync_error'] === null) $syncErr = (string)$run['sync_error'];
+    }
+    if (!$rows && $syncErr === '') return 0;
+
+    $hold = []; $assign = [];
+    foreach ($rows as $r) { if ($r['decision'] === 'hold') $hold[] = $r; else $assign[] = $r; }
+    $live = la_live();
+    $lines = [];
+    if ($syncErr !== '') $lines[] = "ATTENZIONE: la sincronizzazione con HubSpot non è riuscita: $syncErr\n";
+    if ($hold) {
+        $lines[] = 'DA GUARDARE — non assegnate, restano in Incoming (' . count($hold) . '):';
+        foreach ($hold as $r) {
+            $lines[] = '- ' . $r['customer_name'] . ($r['email'] ? ' <' . $r['email'] . '>' : '') . ' · ' . $r['source'];
+            $lines[] = '  ' . $r['reason'];
+        }
+        $lines[] = '';
+    }
+    if ($assign) {
+        $lines[] = ($live ? 'ASSEGNATE' : 'IN OMBRA — avrei assegnato (nulla è stato creato)') . ' (' . count($assign) . '):';
+        foreach ($assign as $r) {
+            $lines[] = '- ' . $r['customer_name'] . ' → ' . ($r['agent_name'] ?: '?') . ($r['request_id'] ? ' (richiesta #' . $r['request_id'] . ')' : '')
+                     . ($r['direct_tag'] ? ' [' . $r['direct_tag'] . ']' : '');
+            $lines[] = '  ' . $r['reason'];
+        }
+        $lines[] = '';
+    }
+    $lines[] = 'Incoming e carico dei venditori: ' . LA_PAGE_URL;
+    if (!$live) $lines[] = 'Modalità ombra: il job non crea richieste finché LEAD_AUTOASSIGN_LIVE non è attivo.';
+    $subject = 'Incoming' . ($live ? '' : ' (ombra)') . ': '
+             . ($hold ? count($hold) . ' da guardare' : '')
+             . ($hold && $assign ? ', ' : '')
+             . ($assign ? count($assign) . ($live ? ' assegnate' : ' proposte') : '')
+             . (!$hold && !$assign ? 'sincronizzazione HubSpot fallita' : '');
+    $res = bs_send_mail(la_alert_to($db), [], $subject, implode("\n", $lines), 0);
+    if (empty($res['success'])) return 0;
+    if ($rows) {
+        $ids = implode(',', array_map('intval', array_column($rows, 'id')));
+        $db->prepare("UPDATE lead_autoassign SET alerted_at = ? WHERE id IN ($ids)")->execute([date('Y-m-d H:i:s')]);
+    }
+    return 1;
+}
+
+// ── Outcome of a person's action (shadow accuracy) ───────────────────────────
+
+/** Incoming approve / merge / dismiss: what the person did with a lead the job had evaluated. Never throws. */
+function la_record_outcome(PDO $db, int $stagingId, string $action, ?int $agentId = null, ?int $requestId = null): void {
+    try {
+        la_schema($db);
+        $db->prepare("UPDATE lead_autoassign SET outcome = ?, outcome_agent_id = ?, outcome_request_id = ?, outcome_at = ?
+                      WHERE staging_id = ? AND outcome IS NULL")
+           ->execute([$action, $agentId ?: null, $requestId ?: null, date('Y-m-d H:i:s'), $stagingId]);
+    } catch (Throwable $e) {
+        error_log('la_record_outcome: ' . $e->getMessage());
+    }
+}
+
+// ── Status (page, Agent API) ─────────────────────────────────────────────────
+
+/**
+ * → ['mode', 'pools', 'sellers' => [{name, agent_id, agent_name, active, langs, leave_today, leave_until, error, today, d7,
+ *    d30, agency_d7, open, open_direct}], 'next' => {it, en, other: {agent, reason}|null}, 'runs' => [last 8],
+ *    'proposals' => [staging_id => {decision, agent_id, agent, language, direct_tag, reason, flags, evaluated_at}],
+ *    'accuracy' => {days, compared, same, held_then_approved, assigned_then_dismissed}].
+ */
+function la_status(PDO $db, int $days = 30): array {
+    la_schema($db);
+    $sellers = la_sellers($db);
+    $loads = la_loads($db, array_column($sellers, 'agent_id'));
+    $list = [];
+    foreach ($sellers as $s) {
+        $l = $s['agent_id'] ? ($loads[$s['agent_id']] ?? []) : [];
+        $list[] = $s + ['today' => $l['today'] ?? 0, 'd7' => $l['d7'] ?? 0, 'd30' => $l['d30'] ?? 0,
+                        'agency_d7' => $l['agency_d7'] ?? 0, 'open' => $l['open'] ?? 0, 'open_direct' => $l['open_direct'] ?? 0];
+    }
+    $next = [];
+    foreach (['it', 'en', 'other'] as $g) {
+        $c = la_choose($g, $sellers, $loads, []);
+        $next[$g] = $c['seller'] ? ['agent' => $c['seller']['agent_name'], 'reason' => $c['reason']] : null;
+    }
+    $runs = $db->query("SELECT * FROM lead_autoassign_run ORDER BY id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC);
+    $props = [];
+    foreach ($db->query("SELECT la.*, a.name AS agent_name FROM lead_autoassign la LEFT JOIN agents a ON a.id = la.agent_id
+                         JOIN lead_staging s ON s.id = la.staging_id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $props[(int)$r['staging_id']] = ['decision' => $r['decision'], 'agent_id' => $r['agent_id'] ? (int)$r['agent_id'] : null,
+            'agent' => $r['agent_name'], 'language' => $r['language'], 'direct_tag' => $r['direct_tag'], 'reason' => $r['reason'],
+            'flags' => array_keys(json_decode((string)$r['flags'], true) ?: []), 'evaluated_at' => $r['evaluated_at'], 'mode' => $r['mode']];
+    }
+    $st = $db->prepare("SELECT
+            SUM(decision = 'assign' AND outcome = 'approved') AS compared,
+            SUM(decision = 'assign' AND outcome = 'approved' AND outcome_agent_id = agent_id) AS same,
+            SUM(decision = 'hold' AND outcome = 'approved') AS held_then_approved,
+            SUM(decision = 'hold' AND outcome IN ('dismissed', 'merged')) AS held_then_removed,
+            SUM(decision = 'assign' AND outcome IN ('dismissed', 'merged')) AS assigned_then_removed
+        FROM lead_autoassign WHERE mode = 'shadow' AND evaluated_at >= ?");
+    $st->execute([date('Y-m-d H:i:s', strtotime("-$days days"))]);
+    $acc = array_map('intval', $st->fetch(PDO::FETCH_ASSOC) ?: []);
+    return ['mode' => la_live() ? 'live' : 'shadow', 'pools' => la_pools(), 'sellers' => $list, 'next' => $next, 'runs' => $runs,
+            'proposals' => $props, 'accuracy' => ['days' => $days] + $acc];
+}
+
+// ── Lead from a mail (Cowork reads info@) ────────────────────────────────────
+
+/**
+ * A direct-client lead read from a mail → lead_staging (source Email), evaluated by the next hourly run.
+ * $in: customer_name, email, phone, destination, period, pax, text (the client's request, required), message_id
+ * (the mail's Message-ID: the same mail is never added twice), mail_date (YYYY-MM-DD), language (it / en / …, optional),
+ * subject, note. Dry run unless $confirm. → ['ok', 'error', 'staging_id', 'lead_key', 'dup_flag', 'dup_refs', 'lead' (dry run)].
+ */
+function la_incoming_add(PDO $db, array $in, bool $confirm): array {
+    $v = [];
+    foreach (['customer_name', 'email', 'phone', 'destination', 'period', 'text', 'message_id', 'mail_date', 'language', 'subject', 'note'] as $k) {
+        $v[$k] = trim((string)($in[$k] ?? ''));
+    }
+    $pax = (int)($in['pax'] ?? 0);
+    if ($v['customer_name'] === '') return ['ok' => false, 'error' => 'customer_name is required'];
+    if ($e = bs_customer_name_error($v['customer_name'])) return ['ok' => false, 'error' => $e];
+    if ($v['email'] === '' && $v['phone'] === '') return ['ok' => false, 'error' => 'email or phone is required'];
+    if ($v['email'] !== '' && !filter_var($v['email'], FILTER_VALIDATE_EMAIL)) return ['ok' => false, 'error' => 'email is not valid'];
+    if ($v['text'] === '') return ['ok' => false, 'error' => 'text (the client\'s request) is required'];
+    if ($v['mail_date'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v['mail_date'])) return ['ok' => false, 'error' => 'mail_date must be YYYY-MM-DD'];
+    if ($v['language'] !== '' && !preg_match('/^[a-z]{2}$/i', $v['language'])) return ['ok' => false, 'error' => 'language must be a 2-letter code (it, en, fr …)'];
+    if ($pax < 0 || $pax > 99) return ['ok' => false, 'error' => 'pax must be 1–99'];
+
+    $key = 'm_' . substr(sha1($v['message_id'] !== '' ? $v['message_id'] : strtolower($v['email'] . '|' . $v['phone'] . '|' . $v['text'])), 0, 28);
+    $st = $db->prepare("SELECT id FROM lead_staging WHERE hubspot_id = ?");
+    $st->execute([$key]);
+    if ($id = $st->fetchColumn()) return ['ok' => false, 'error' => 'This mail is already in Incoming (#' . $id . ')', 'staging_id' => (int)$id, 'lead_key' => $key];
+    try {
+        $st = $db->prepare("SELECT action FROM lead_processed WHERE hubspot_id = ?");
+        $st->execute([$key]);
+        if ($a = $st->fetchColumn()) return ['ok' => false, 'error' => 'This mail was already handled in Incoming (' . $a . ')', 'lead_key' => $key];
+    } catch (Throwable $e) { /* table created by the first approve */ }
+
+    $dest = $v['destination'];
+    if (la_hs_lib() && ($dest === '' || !in_array($dest, ['Safari', 'Kilimanjaro', 'Safari+Beach', 'Meru Trekking', 'Trekking+Safari', 'Tailor-made', 'Other'], true))) {
+        $dest = hs_map_destination($dest . ' ' . $v['text']);
+    }
+    $lines = ['--- Mail (info@) ---'];
+    if ($v['subject'] !== '') $lines[] = 'Subject: ' . $v['subject'];
+    $lines[] = '';
+    $lines[] = $v['text'];
+    $lead = [
+        'hubspot_id' => $key, 'date_received' => $v['mail_date'] ?: date('Y-m-d'), 'customer_name' => $v['customer_name'],
+        'email' => $v['email'] ?: null, 'phone' => $v['phone'] ?: null, 'source' => 'Email', 'destination' => $dest ?: null,
+        'period' => $v['period'] ?: null, 'pax' => $pax ?: null, 'initial_request' => implode("\n", $lines),
+        'notes' => 'From a mail on info@' . ($v['message_id'] !== '' ? ' | Message-ID: ' . mb_substr($v['message_id'], 0, 200) : '') . ($v['note'] !== '' ? ' | ' . $v['note'] : ''),
+        'raw_data' => json_encode(['_mail' => ['message_id' => $v['message_id'], 'subject' => $v['subject']], '_language' => strtolower($v['language'])], JSON_UNESCAPED_UNICODE),
+    ];
+    $dup = ['flag' => 'clean', 'refs' => []];
+    if (function_exists('hs_check_duplicates')) $dup = hs_check_duplicates($db, $v['customer_name'], $v['email'], $v['phone'], $key);
+    $lead['dup_flag'] = $dup['flag'] === 'definite' || $dup['flag'] === 'possible' ? $dup['flag'] : 'clean';
+    $lead['dup_refs'] = $dup['refs'] ? json_encode($dup['refs']) : null;
+    if (!$confirm) return ['ok' => true, 'dry_run' => true, 'lead_key' => $key, 'dup_flag' => $lead['dup_flag'], 'dup_refs' => $dup['refs'], 'lead' => $lead];
+
+    if (function_exists('hs_ensure_table')) hs_ensure_table($db);
+    $cols = array_keys($lead);
+    $db->prepare("INSERT INTO lead_staging (" . implode(', ', $cols) . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")")
+       ->execute(array_values($lead));
+    return ['ok' => true, 'staging_id' => (int)$db->lastInsertId(), 'lead_key' => $key, 'dup_flag' => $lead['dup_flag'], 'dup_refs' => $dup['refs']];
+}

@@ -117,6 +117,12 @@ outdated — this file wins where they disagree (PHP version, local lint).
   and `gi_import()`, cleared by rollback); a new path that books a request calls `comm_snapshot()`. `agencies.type` / `-PS` stay as they are.
   A GRP member's agency / `-PS` / `-LAM` = its own subfolder tag, not the group's (`folder_own_agency()`; `folder_agency()` stays the
   parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates).
+- **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
+  from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):
+  direct-client leads in `lead_staging` (HubSpot Form / iBot, info@ mails added by Cowork as source `Email`) evaluated once each
+  (`lead_autoassign`): IT → Nuru / Anderson / Asia, EN → Agustin (+ Nuru / Anderson on overflow / leave), other → Agustin / Nuru /
+  Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto. Shadow until
+  `LEAD_AUTOASSIGN_LIVE`; live = `bs_create_request()` as Approve. Approve / merge / dismiss call `la_record_outcome()` (shadow accuracy).
 - **Calc sheets hidden in Excel** (24 Nov 2026) are not part of the Calc: `sc_xlsx_sheets()` (safari_check.php) leaves them out
   (`true` as 2nd arg = all), SafariCheck `parse_excel.visible_sheets()` too. A new reader of a Calc's sheet list uses these.
 - `migrations/NNN_name.sql` — not applied by deploy. `docs/` — AGENT_API, FOLDER_NAMING,

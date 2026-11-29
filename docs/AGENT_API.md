@@ -421,6 +421,53 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=notify_request_agent" -d '{"request_id
 curl -sA "$UA" -H "$H" -X POST "$U?action=notify_request_agent" -d '{"request_id":3511,"note":"Sorry, this one was not notified on Sunday.","confirm":true}'
 ```
 
+### Incoming: direct-client leads and automatic assignment (29 Nov 2026)
+Direct-client leads wait in **Incoming** (`lead_staging`, page `staging.php`): Form / iBot from HubSpot, and — new — client
+mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoassign_cron.php` from cron-job.org, logic
+`includes/lead_autoassign_service.php`, `la_run()`) syncs HubSpot, evaluates every new lead once and assigns it:
+
+- **Italian** → Nuru / Anderson / Asia; **English** → Agustin, with Nuru / Anderson when he has many more direct requests
+  in 7 days (> 1.5 × their average + 2) or is on leave; **other languages** → Agustin / Nuru / Anderson (translator / AI).
+  Inside a pool: the seller with the fewest direct requests assigned in the last 7 days, then fewest open requests.
+  Leave = `leave_entries` today. Daniela and Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS`.
+- Language: the client's text (stop words), else the Italian / English form fields, else the email domain / +39; iBot uses
+  the form fields first (the conversation holds the bot's questions). `"Eleonora Ongaro"` in the text → folder tag `EleonoraOngaro`.
+- **Held** (stays in Incoming, Roberto gets a mail): duplicate / same email on a request, agency (agency email domain,
+  travel-trade domain, "nostri clienti", "tour operator" …), spam, no email nor phone, bad name, no data, language unknown,
+  nobody available.
+- **Shadow mode** until `LEAD_AUTOASSIGN_LIVE` (includes/config.php): proposals only (column "Auto" on Incoming, pre-selected
+  in Approve), compared with what the person then does. Live: `bs_create_request()` as Approve (channel direct, seller notified,
+  timeline note "Assigned automatically to …"). One mail per run with what is new; a HubSpot sync error once.
+
+#### `incoming_add` (POST)
+**Dry-run unless `"confirm": true`.** A direct client's mail on info@ → Incoming (source `Email`), assigned by the next run.
+For Cowork: add only first requests of **private clients** (a person asking for a trip). Not: agencies / tour operators,
+suppliers, replies in a thread of an existing request (client already in the Hub → `find_requests` by email first),
+newsletters, spam, staff. When unsure, leave the mail for a person.
+- `customer_name`* (the client only, no `(…)` tag), `email` or `phone`*, `text`* (the client's request, as written —
+  no passport numbers), `message_id` (the mail's Message-ID: the same mail is never added twice), `mail_date` (YYYY-MM-DD),
+  `subject`, `language` (`it`, `en`, `fr` … when you know it; else detected), `destination`, `period`, `pax`, `note`.
+- Duplicate check as HubSpot leads (`hs_check_duplicates()`): `dup_flag` clean / possible / definite — a non-clean lead is held.
+- **409** when the mail is already in Incoming or was already handled (`lead_key` = `m_` + hash of the Message-ID); **400** on invalid input.
+- → `{ok, staging_id, lead_key, dup_flag, dup_refs}`; dry run → `{ok, dry_run, lead_key, dup_flag, dup_refs, lead}`.
+
+```bash
+curl -sA "$UA" -H "$H" -X POST "$U?action=incoming_add" -d '{"customer_name":"Anna Verdi","email":"anna.verdi@gmail.com","text":"Buongiorno, siamo due adulti…","message_id":"<abc@mail.gmail.com>","mail_date":"2026-11-29","subject":"Safari agosto"}'   # dry run
+```
+
+#### `incoming_assign_status` (GET)
+`days` (default 30, for the accuracy). → `{ok, mode (shadow|live), pools, sellers [{name, agent_id, agent_name, active, langs,
+leave_today, leave_until, error, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other:
+{agent, reason}|null}, runs [last 8 lead_autoassign_run rows], proposals {staging_id: {decision assign|hold, agent_id, agent,
+language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
+held_then_removed, assigned_then_removed}}`.
+
+#### `incoming_assign_run` (POST)
+Dry run: evaluates the Incoming leads not checked yet and returns the decisions — nothing written, no HubSpot sync.
+`"confirm": true`: a real run now (sync, record, mail; creates requests only with `LEAD_AUTOASSIGN_LIVE`).
+→ `{ok, msg, run_id, mode, synced, sync_error, results [{staging_id, customer_name, email, source, decision, agent_id, agent,
+language, direct_tag, flags[], reason, request_id}]}`; **409** when another run is in progress.
+
 ### `pipeline_list` (GET)
 The sales Pipeline board (Hub → Pipeline) as data — same rules as the page (`pl_fetch()` / `pl_column_for()` in
 `includes/pipeline_service.php`). Columns `new` (NEW), `wip` (WIP), `quoted` (QUOTED), `hot` (HOT), `booked`

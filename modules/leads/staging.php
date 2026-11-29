@@ -52,6 +52,15 @@ foreach ($leads as &$lead) {
 }
 unset($lead);
 
+// Automatic assignment (includes/lead_autoassign_service.php): seller load, proposals per lead, last runs.
+require_once __DIR__ . '/includes/lead_autoassign_service.php';
+$la = null;
+try { $la = la_status($db); } catch (Throwable $e) { error_log('staging la_status: ' . $e->getMessage()); }
+foreach ($leads as &$lead) {
+    $lead['auto'] = $la['proposals'][(int)$lead['id']] ?? null;
+}
+unset($lead);
+
 $agents = $db->query("SELECT * FROM agents WHERE active=1 ORDER BY name")->fetchAll();
 
 // Agency list for the searchable picker (same list as request_add.php).
@@ -82,6 +91,36 @@ include 'includes/header.php';
 .src-pill{display:inline-flex;padding:2px 8px;border-radius:10px;font-size:.68rem;font-weight:700;}
 .src-Form{background:#EFF6FF;color:#1E3A8A;}
 .src-iBot{background:#F5F3FF;color:#4C1D95;}
+.src-Email{background:#FEF3C7;color:#78350F;}
+/* ── Automatic assignment / seller load ── */
+.la-panel{background:#fff;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.07);margin-bottom:20px;overflow:hidden;border-left:4px solid #059669;}
+.la-head{padding:13px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.82rem;cursor:pointer;user-select:none;}
+.la-head:hover{background:#F7FBF9;}
+.la-head strong{color:#065F46;}
+.la-mode{display:inline-flex;padding:2px 9px;border-radius:10px;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;}
+.la-mode-shadow{background:#EEF2FF;color:#3730A3;}
+.la-mode-live{background:#D1FAE5;color:#065F46;}
+.la-sub{color:#888;font-size:.75rem;}
+.la-body{display:none;padding:4px 20px 18px;border-top:1px solid #E8E8E8;}
+.la-body.open{display:block;}
+.la-table{width:100%;border-collapse:collapse;font-size:.8rem;margin-top:12px;}
+.la-table th{background:#F3F4F6;padding:7px 10px;text-align:left;font-size:.65rem;text-transform:uppercase;letter-spacing:.07em;color:#6B7280;white-space:nowrap;}
+.la-table th.num,.la-table td.num{text-align:right;}
+.la-table td{padding:7px 10px;border-bottom:.5px solid #F3F4F6;}
+.la-table tr.off td{color:#9CA3AF;}
+.la-lang{display:inline-block;padding:1px 7px;border-radius:8px;font-size:.66rem;font-weight:700;background:#F3F4F6;color:#374151;margin-right:3px;}
+.la-leave{display:inline-block;padding:1px 7px;border-radius:8px;font-size:.66rem;font-weight:700;background:#FEF3C7;color:#92400E;}
+.la-next{margin-top:12px;font-size:.78rem;color:#444;display:flex;gap:16px;flex-wrap:wrap;}
+.la-note{margin-top:8px;font-size:.74rem;color:#6B7280;line-height:1.5;}
+.la-btn{border:none;border-radius:6px;padding:6px 13px;font-size:.75rem;font-weight:700;cursor:pointer;background:#059669;color:#fff;}
+.la-btn:disabled{opacity:.6;cursor:default;}
+.auto-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:.68rem;font-weight:700;white-space:nowrap;}
+.auto-assign{background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;}
+.auto-hold{background:#FFF7ED;color:#9A3412;border:1px solid #FED7AA;}
+.auto-none{color:#9CA3AF;font-size:.72rem;}
+.auto-box{border-radius:8px;padding:10px 14px;font-size:.8rem;line-height:1.5;}
+.auto-box.assign{background:#ECFDF5;border:1.5px solid #A7F3D0;}
+.auto-box.hold{background:#FFF7ED;border:1.5px solid #FED7AA;}
 /* ── Drawer ── */
 .drawer-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:900;}
 .drawer-overlay.open{display:block;}
@@ -155,7 +194,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
         <span style="background:#C0211B;color:#fff;border-radius:12px;padding:2px 10px;font-size:.75rem;font-weight:700;margin-left:8px;vertical-align:middle"><?= $total ?></span>
       <?php endif; ?>
     </h2>
-    <div class="sub">Auto-imported from HubSpot — review before adding to Requests</div>
+    <div class="sub">Auto-imported from HubSpot and from mails on info@ — direct clients are assigned every hour (see Seller load)</div>
   </div>
   <a href="request_add.php" class="btn btn-red">+ New Request</a>
 </div>
@@ -186,6 +225,90 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
   </div>
 </div>
 
+<!-- Seller load + automatic assignment (includes/lead_autoassign_service.php) -->
+<?php if ($la):
+    $laRun = $la['runs'][0] ?? null;
+    $acc = $la['accuracy'];
+    $langLabel = ['it' => 'IT', 'en' => 'EN', 'en (aiuto)' => 'EN help', 'other' => 'Other'];
+?>
+<div class="la-panel">
+  <div class="la-head" onclick="laToggle()">
+    <span>⚖️</span>
+    <strong>Seller load &amp; automatic assignment</strong>
+    <span class="la-mode la-mode-<?= $la['mode'] ?>"><?= $la['mode'] === 'live' ? 'Live' : 'Shadow' ?></span>
+    <span class="la-sub">
+      <?php if ($laRun): ?>
+        last run <?= h(date('d M H:i', strtotime($laRun['started_at']))) ?> —
+        <?= (int)$laRun['evaluated'] ?> evaluated, <?= (int)$laRun['assigned'] ?> <?= $laRun['mode'] === 'live' ? 'assigned' : 'proposed' ?>, <?= (int)$laRun['held'] ?> held
+        <?php if ($laRun['error']): ?> · <span style="color:#C0211B">failed: <?= h($laRun['error']) ?></span><?php endif; ?>
+        <?php if ($laRun['sync_error']): ?> · <span style="color:#C0211B" title="<?= h($laRun['sync_error']) ?>">HubSpot sync failed</span><?php endif; ?>
+      <?php else: ?>
+        no run yet — the hourly job is not scheduled
+      <?php endif; ?>
+    </span>
+    <span id="laChevron" style="margin-left:auto;color:#888;font-size:.8rem">▲</span>
+  </div>
+  <div class="la-body open" id="laBody">
+    <div style="overflow-x:auto">
+    <table class="la-table">
+      <thead><tr>
+        <th>Seller</th><th>Languages</th>
+        <th class="num" title="Direct-client requests assigned today">Direct today</th>
+        <th class="num" title="Direct-client requests assigned in the last 7 days — the job gives the next lead to the lowest">Direct 7 days</th>
+        <th class="num">Direct 30 days</th>
+        <th class="num" title="Agency requests assigned in the last 7 days">Agency 7 days</th>
+        <th class="num" title="Open requests (all channels): not Booked, Lost, Cancelled or Parked">Open</th>
+        <th>Status</th>
+      </tr></thead>
+      <tbody>
+      <?php foreach ($la['sellers'] as $s):
+          $off = !$s['agent_id'] || !$s['active'] || $s['leave_today']; ?>
+        <tr class="<?= $off ? 'off' : '' ?>">
+          <td><strong><?= h($s['agent_name'] ?: $s['name']) ?></strong></td>
+          <td><?php foreach ($s['langs'] as $lg): ?><span class="la-lang"><?= h($langLabel[$lg] ?? $lg) ?></span><?php endforeach; ?></td>
+          <td class="num"><?= (int)$s['today'] ?></td>
+          <td class="num"><strong><?= (int)$s['d7'] ?></strong></td>
+          <td class="num"><?= (int)$s['d30'] ?></td>
+          <td class="num"><?= (int)$s['agency_d7'] ?></td>
+          <td class="num"><?= (int)$s['open'] ?></td>
+          <td>
+            <?php if ($s['error']): ?><span style="color:#C0211B"><?= h($s['error']) ?></span>
+            <?php elseif (!$s['active']): ?>Inactive
+            <?php elseif ($s['leave_today']): ?><span class="la-leave">On leave until <?= h(date('d M', strtotime($s['leave_until']))) ?></span>
+            <?php else: ?><span style="color:#059669">Available</span><?php endif; ?>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+    <div class="la-next">
+      <span><b>Next lead →</b></span>
+      <?php foreach (['it' => 'Italian', 'en' => 'English', 'other' => 'Other languages'] as $g => $lbl): $n = $la['next'][$g]; ?>
+        <span title="<?= h($n['reason'] ?? 'nobody available') ?>"><?= $lbl ?>: <b><?= h($n['agent'] ?? '— nobody') ?></b></span>
+      <?php endforeach; ?>
+      <?php if (in_array($currentUser['role_name'] ?? '', ['admin'], true)): ?>
+        <button type="button" class="la-btn" id="laRunBtn" style="margin-left:auto" onclick="laRunNow(this)"
+                title="Sync HubSpot and evaluate the new leads now (<?= $la['mode'] === 'live' ? 'creates the requests' : 'shadow: creates nothing' ?>)">Run now</button>
+      <?php endif; ?>
+    </div>
+    <div class="la-note">
+      Rules: Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
+      (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is on leave);
+      other languages → <?= h(implode(' / ', $la['pools']['other'])) ?>. Agencies, spam, duplicates and unclear leads stay here and Roberto gets a mail.
+      <?php if ($la['mode'] === 'shadow'): ?>
+        <br><b>Shadow mode</b>: the job creates nothing, it only proposes (column "Auto").
+        <?php if (!empty($acc['compared'])): ?>
+          Last <?= (int)$acc['days'] ?> days: same seller as yours on <b><?= (int)$acc['same'] ?> / <?= (int)$acc['compared'] ?></b> leads<?php
+          if (!empty($acc['held_then_approved'])) echo ' · held but you approved: ' . (int)$acc['held_then_approved'];
+          if (!empty($acc['assigned_then_removed'])) echo ' · proposed but you merged / dismissed: ' . (int)$acc['assigned_then_removed']; ?>.
+        <?php endif; ?>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>
+<?php endif; ?>
+
 <!-- Toolbar -->
 <div class="stage-toolbar">
   <a href="staging.php" class="stage-badge badge-all <?= !$filterDup&&!$filterSrc?'':'inactive' ?>">All <?= $total ?></a>
@@ -203,6 +326,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
       <option value="">All Sources</option>
       <option value="Form" <?= $filterSrc==='Form'?'selected':'' ?>>Form</option>
       <option value="iBot" <?= $filterSrc==='iBot'?'selected':'' ?>>iBot</option>
+      <option value="Email" <?= $filterSrc==='Email'?'selected':'' ?>>Email</option>
     </select>
   </div>
 </div>
@@ -224,6 +348,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
       <th>Period</th>
       <th>Destination</th>
       <th>Dup?</th>
+      <th title="Proposal of the hourly automatic assignment">Auto</th>
     </tr>
   </thead>
   <tbody>
@@ -245,6 +370,12 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
         <?php if (!empty($lead['email_matches'])): ?>
           <span class="dup-pill dup-definite" title="Same email already in Requests">📧 Email</span>
         <?php endif; ?>
+      </td>
+      <td>
+        <?php $au = $lead['auto']; ?>
+        <?php if (!$au): ?><span class="auto-none">not checked yet</span>
+        <?php elseif ($au['decision'] === 'assign'): ?><span class="auto-pill auto-assign" title="<?= h($au['reason']) ?>">→ <?= h($au['agent'] ?? '?') ?><?= $au['language'] ? ' · ' . h(strtoupper($au['language'])) : '' ?></span>
+        <?php else: ?><span class="auto-pill auto-hold" title="<?= h($au['reason']) ?>">⚠ <?= h(implode(', ', $au['flags']) ?: 'held') ?></span><?php endif; ?>
       </td>
     </tr>
     <?php endforeach; ?>
@@ -440,6 +571,25 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
 <!-- Lead data for JS -->
 <script>
 const LEADS = <?= json_encode(array_column($leads, null, 'id'), JSON_UNESCAPED_UNICODE) ?>;
+
+// Seller load panel: collapsed state remembered per browser; "Run now" = one run of the hourly job (staging_action.php).
+function laToggle(force) {
+  const b = document.getElementById('laBody');
+  if (!b) return;
+  const open = typeof force === 'boolean' ? force : !b.classList.contains('open');
+  b.classList.toggle('open', open);
+  document.getElementById('laChevron').textContent = open ? '▲' : '▼';
+  try { localStorage.setItem('laPanelOpen', open ? '1' : '0'); } catch (e) {}
+}
+try { if (localStorage.getItem('laPanelOpen') === '0') laToggle(false); } catch (e) {}
+function laRunNow(btn) {
+  btn.disabled = true; btn.textContent = 'Running…';
+  fetch('staging_action.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                                body: new URLSearchParams({ action: 'autoassign_run' }) })
+    .then(r => r.json())
+    .then(j => { alert(j.msg || j.error || 'Done'); location.reload(); })
+    .catch(e => { alert('Run failed: ' + e.message); btn.disabled = false; btn.textContent = 'Run now'; });
+}
 window.AGENCIES = <?= json_encode($agencyJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 // Folder name preview — mirrors bs_request_folder_name() / bs_camel_case() in
@@ -729,6 +879,15 @@ function openDrawer(id) {
     if (ds.options[i].value === l.destination) { ds.selectedIndex=i; break; }
   }
 
+  // Proposal of the automatic assignment: pre-select its seller (and the Eleonora Ongaro tag)
+  const au = l.auto;
+  if (au && au.decision === 'assign' && au.agent_id) {
+    const sel = document.getElementById('approveAgent');
+    if ([...sel.options].some(o => o.value === String(au.agent_id))) sel.value = String(au.agent_id);
+    if (au.direct_tag === 'EleonoraOngaro') document.getElementById('eleonoraFlag').checked = true;
+    updateFolderPreview();
+  }
+
   // Resolve the best-matching existing Request ID (email match wins, then name match)
   let dupTargetId = '';
   if (l.email_matches && l.email_matches.length) {
@@ -745,6 +904,15 @@ function openDrawer(id) {
 
   // Build body HTML
   let html = '';
+
+  if (au) {
+    const ok = au.decision === 'assign';
+    html += '<div class="drawer-section">Automatic assignment' + (au.mode === 'shadow' ? ' (shadow)' : '') + '</div>';
+    html += '<div class="auto-box ' + (ok ? 'assign' : 'hold') + '">'
+          + (ok ? '→ <b>' + esc(au.agent || '?') + '</b>' + (au.direct_tag ? ' · ' + esc(au.direct_tag) : '') + '<br>'
+                : '<b>⚠ Held — a person decides</b><br>')
+          + esc(au.reason || '') + '</div>';
+  }
 
   // Info grid
   html += '<div class="drawer-section">Contact Info</div><dl class="info-grid">';

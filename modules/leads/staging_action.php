@@ -2,7 +2,8 @@
 require_once 'config.php';
 require_once 'dropbox_helper.php';
 require_once 'notifications.php';
-require_once 'includes/booking_service.php';   // bs_camel_case, bs_customer_name_error
+require_once 'includes/booking_service.php';   // bs_camel_case, bs_customer_name_error, bs_fix_name_case
+require_once 'includes/lead_autoassign_service.php';   // la_record_outcome(): shadow proposal vs what the person did
 
 // Load the HubSpot sync as a library (skips its CLI block). Gives us
 // hs_mark_processed() / hs_ensure_processed_table() for the anti-reimport suppression list.
@@ -106,6 +107,21 @@ if ($action === 'hubspot_import') {
     exit;
 }
 
+// Seller load panel "Run now" (admin): one run of the hourly automatic assignment (shadow unless LEAD_AUTOASSIGN_LIVE).
+if ($action === 'autoassign_run') {
+    ob_start();
+    $out = ['ok' => false, 'msg' => 'Admins only.'];
+    if (($currentUser['role_name'] ?? '') === 'admin') {
+        @set_time_limit(300);
+        try { $out = la_run($db, ['force' => true, 'trigger' => 'page']); }
+        catch (Throwable $e) { $out = ['ok' => false, 'msg' => 'Run failed: ' . $e->getMessage()]; }
+    }
+    ob_end_clean();
+    header('Content-Type: application/json');
+    echo json_encode(['ok' => !empty($out['ok']), 'msg' => $out['msg']], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 if (!$stagingId) { flash('Invalid request.','error'); header('Location: staging.php'); exit; }
@@ -114,17 +130,6 @@ $lead = $db->prepare("SELECT * FROM lead_staging WHERE id = ? LIMIT 1");
 $lead->execute([$stagingId]);
 $lead = $lead->fetch();
 if (!$lead) { flash('Lead not found in staging.','error'); header('Location: staging.php'); exit; }
-
-/** "MARIO ROSSI" / "mario rossi" → "Mario Rossi" (mixed-case words kept; "-" and "'" parts capitalised). */
-function fix_name_case(string $name): string {
-    $words = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY);
-    foreach ($words as &$w) {
-        if ($w !== mb_strtolower($w) && $w !== mb_strtoupper($w)) continue; // mixed case: keep
-        $w = preg_replace_callback("/(^|[-'’])(\S)/u",
-            fn($m) => $m[1] . mb_strtoupper($m[2]), mb_strtolower($w));
-    }
-    return implode(' ', $words);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 if ($action === 'approve') {
@@ -136,7 +141,7 @@ if ($action === 'approve') {
     // Allow overriding the customer name from the form.
     // An empty field falls back to the lead's name, case-fixed like the form
     // pre-fill (fixNameCase() in staging.php). A typed name is kept as entered.
-    $customerName = trim($_POST['customer_name_override'] ?? '') ?: fix_name_case($lead['customer_name']);
+    $customerName = trim($_POST['customer_name_override'] ?? '') ?: bs_fix_name_case($lead['customer_name']);
 
     $dest = trim($_POST['destination'] ?? '') ?: $lead['destination'];
 
@@ -205,6 +210,7 @@ if ($action === 'approve') {
     $folderName = $res['folder_name'];
     $notif      = $res['notify'];
     hs_mark_processed($db, $lead['hubspot_id'] ?? null, 'approved', $customerName);
+    la_record_outcome($db, $stagingId, 'approved', $agentId, $newId);
     $db->prepare("DELETE FROM lead_staging WHERE id = ?")->execute([$stagingId]);
 
     // ── Check for email duplicate (warn only, request already created) ────────
@@ -250,6 +256,7 @@ if ($action === 'approve') {
     $db->prepare("UPDATE requests SET notes = ?, initial_request = ? WHERE id = ?")
        ->execute([$newNotes, $newInitReq, $targetId]);
     hs_mark_processed($db, $lead['hubspot_id'] ?? null, 'merged', $lead['customer_name'] ?? '');
+    la_record_outcome($db, $stagingId, 'merged', null, $targetId);
     $db->prepare("DELETE FROM lead_staging WHERE id = ?")->execute([$stagingId]);
 
     $notif = notify_agent_duplicate_lead($db, $targetId, $lead, $doNotify);
@@ -293,6 +300,7 @@ if ($action === 'approve') {
     }
 
     hs_mark_processed($db, $lead['hubspot_id'] ?? null, 'dismissed', $lead['customer_name'] ?? '');
+    la_record_outcome($db, $stagingId, 'dismissed', null, $targetId ?: null);
     $db->prepare("DELETE FROM lead_staging WHERE id = ?")->execute([$stagingId]);
 
     flash('Lead dismissed.' . ($notif['sent'] ? ' — ✉ Notification sent to agent.' : ''), 'success');

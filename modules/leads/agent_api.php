@@ -4403,6 +4403,33 @@ try {
                   + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
     }
 
+    // ── Incoming: direct-client leads from info@ mails + hourly automatic assignment (includes/lead_autoassign_service.php) ──
+    // Cowork reads a client's mail on info@ and adds it to Incoming (source Email); the hourly job assigns it.
+    case 'incoming_add': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/lead_autoassign_service.php';
+        $res = la_incoming_add($db, $in, !empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error'], isset($res['lead_key']) ? 409 : 400, array_intersect_key($res, ['staging_id' => 1, 'lead_key' => 1]));
+        agent_out($res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing added. Resend with "confirm": true.'] : []));
+    }
+
+    // Seller load, mode (shadow / live), last runs, the proposal for each lead in Incoming, shadow accuracy.
+    case 'incoming_assign_status': {
+        require_once __DIR__ . '/includes/lead_autoassign_service.php';
+        agent_out(['ok' => true] + la_status($db, max(1, min(180, (int)($in['days'] ?? 30)))));
+    }
+
+    // One run now. Dry run: evaluate the leads not checked yet and return the decisions, nothing written (no HubSpot sync).
+    // confirm: a real run (sync, record, mail; creates the requests only with LEAD_AUTOASSIGN_LIVE).
+    case 'incoming_assign_run': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/lead_autoassign_service.php';
+        @set_time_limit(300);
+        $res = la_run($db, empty($in['confirm']) ? ['dry_run' => true] : ['force' => true, 'trigger' => 'api']);
+        if (empty($res['ok'])) agent_fail($res['msg'], 409);
+        agent_out($res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true for a real run.'] : []));
+    }
+
     default:
         agent_fail('Unknown action "' . $agentAction . '"', 400, ['actions' => [
             'find_requests', 'list_agencies', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact', 'create_request', 'update_request', 'import_group_folder', 'move_group_folder', 'list_standard_programs',
@@ -4429,6 +4456,7 @@ try {
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
+            'incoming_add', 'incoming_assign_status', 'incoming_assign_run',
         ]]);
     }
 } catch (Throwable $e) {

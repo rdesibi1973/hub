@@ -112,6 +112,49 @@ function bs_customer_name_error(string $name): ?string {
 }
 
 /**
+ * "MARIO ROSSI" / "mario rossi" → "Mario Rossi": only words typed all-lower or all-upper are fixed (mixed case kept);
+ * parts joined by "-" or "'" are capitalised too. Same as fixNameCase() in staging.php (Incoming approve, auto-assign).
+ */
+function bs_fix_name_case(string $name): string {
+    $words = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY);
+    foreach ($words as &$w) {
+        if ($w !== mb_strtolower($w) && $w !== mb_strtoupper($w)) continue;
+        $w = preg_replace_callback("/(^|[-'’])(\S)/u", function ($m) { return $m[1] . mb_strtoupper($m[2]); }, mb_strtolower($w));
+    }
+    unset($w);
+    return implode(' ', $words);
+}
+
+/**
+ * Single first name + "firstname.surname@" / "firstnamesurname91@" / "s.surname@" → "Firstname Surname"; '' when the
+ * email gives no safe guess. Same as guessSurnameFromEmail() in staging.php.
+ */
+function bs_guess_surname_from_email(string $name, string $email): string {
+    $first = trim($name);
+    if ($first === '' || preg_match('/\s/u', $first) || !preg_match("/^[a-zà-ÿ'-]{2,}$/iu", $first)) return '';
+    $local = mb_strtolower((string)strtok($email, '@'));
+    $f = mb_strtolower($first);
+    $tokens = array();
+    foreach (preg_split('/[._\-+]+/', $local) as $t) {
+        $t = preg_replace('/[^a-zà-ÿ]/u', '', $t);
+        if ($t !== '') $tokens[] = $t;
+    }
+    $surname = '';
+    if (count($tokens) >= 2) {
+        $i = -1;
+        foreach ($tokens as $j => $t) if ($t === $f || $t === mb_substr($f, 0, 1)) { $i = $j; break; }
+        $rest = array();
+        foreach ($tokens as $j => $t) if ($j !== $i && mb_strlen($t) >= 3) $rest[] = $t;
+        if ($i !== -1 && count($rest) === 1) $surname = $rest[0];
+    } elseif (count($tokens) === 1) {
+        $t = $tokens[0]; $lt = mb_strlen($t); $lf = mb_strlen($f);
+        if (mb_substr($t, 0, $lf) === $f && $lt - $lf >= 3) $surname = mb_substr($t, $lf);
+        elseif (mb_substr($t, -$lf) === $f && $lt - $lf >= 3) $surname = mb_substr($t, 0, $lt - $lf);
+    }
+    return $surname !== '' ? bs_fix_name_case($first . ' ' . $surname) : '';
+}
+
+/**
  * Folder name for a new request, e.g. "PatriziaFiorini(TVT-PS-Roberto)".
  * $directTag replaces "Drct" for a direct client, e.g. "EleonoraOngaro" (blog referral).
  */

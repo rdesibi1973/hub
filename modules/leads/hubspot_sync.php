@@ -810,6 +810,42 @@ function hs_mark_processed(PDO $db, ?string $hubspotId, string $action, string $
        ->execute([$hubspotId, $action, $name ?: null]);
 }
 
+/** Incremental sync window: last sync time (hubspot_last_sync.txt), floored by HS_LAG_FLOOR_SEC; 24 h on the first run. ms. */
+function hs_sync_since_default(): int {
+    $syncFile = __DIR__ . '/hubspot_last_sync.txt';
+    if (!file_exists($syncFile)) return (time() - 86400) * 1000;
+    $since = (int)trim((string)file_get_contents($syncFile));
+    $lagFloor = (time() - HS_LAG_FLOOR_SEC) * 1000;
+    return $since > $lagFloor ? $lagFloor : $since;
+}
+
+/** Saves the sync time with a 5-minute overlap (contacts created just before the run, not yet indexed). */
+function hs_sync_save(int $runStartMs): void {
+    @file_put_contents(__DIR__ . '/hubspot_last_sync.txt', $runStartMs - 300000);
+}
+
+/**
+ * One incremental sync (CLI normal run, hourly auto-assign job lead_autoassign_service.php):
+ * fetch → hs_insert_lead() each → save the sync time. → ['staged', 'skipped', 'errors', 'messages' => []].
+ * Throws RuntimeException on a HubSpot error (sync time not saved).
+ */
+function hs_sync_incremental(PDO $db): array {
+    $since = hs_sync_since_default();
+    $runStart = time() * 1000;
+    $leads = hs_fetch_all($since);
+    $out = ['staged' => 0, 'skipped' => 0, 'errors' => 0, 'messages' => []];
+    if ($leads) hs_ensure_table($db);
+    foreach ($leads as $lead) {
+        $r = hs_insert_lead($db, $lead, false);
+        $out['messages'][] = $r['message'];
+        if ($r['status'] === 'staged') $out['staged']++;
+        elseif ($r['status'] === 'skipped') $out['skipped']++;
+        else $out['errors']++;
+    }
+    hs_sync_save($runStart);
+    return $out;
+}
+
 /** Creates lead_staging table if it does not exist. */
 function hs_ensure_table(PDO $db): void {
     $db->exec("CREATE TABLE IF NOT EXISTS lead_staging (
@@ -962,14 +998,10 @@ if (!defined('HS_INCLUDED')) {
     } elseif ($resetSync) {
         $since = (time() - 86400) * 1000;
         echo "[RESET] Ignoring last sync timestamp, looking back 24 hours.\n";
-    } elseif (file_exists($syncFile)) {
-        $since = (int)trim(file_get_contents($syncFile));
-        // Floor the window to outlast search-index lag (see HS_LAG_FLOOR_SEC).
-        $lagFloor = (time() - HS_LAG_FLOOR_SEC) * 1000;
-        if ($since > $lagFloor) $since = $lagFloor;
-        echo "[INFO] Last sync (lag-floored): " . date('Y-m-d H:i:s', (int)($since / 1000)) . "\n";
     } else {
-        $since = (time() - 86400) * 1000;
+        // Last sync floored to outlast search-index lag (see HS_LAG_FLOOR_SEC); 24 h on the first run.
+        $since = hs_sync_since_default();
+        echo "[INFO] Last sync (lag-floored): " . date('Y-m-d H:i:s', (int)($since / 1000)) . "\n";
     }
 
     $runStart = time() * 1000;
@@ -1006,7 +1038,7 @@ if (!defined('HS_INCLUDED')) {
 
     if (empty($allLeads)) {
         echo "[" . date('Y-m-d H:i:s') . "] No new leads.\n";
-        if (!$dryRun) file_put_contents($syncFile, $runStart - 300000);
+        if (!$dryRun) hs_sync_save($runStart);
         exit(0);
     }
 
@@ -1034,6 +1066,6 @@ if (!defined('HS_INCLUDED')) {
     // Save with 5-minute overlap so the next run re-checks contacts that may
     // have been created just before $runStart but not yet indexed by HubSpot.
     // hs_insert_lead handles re-encounters safely via hubspot_id uniqueness.
-    if (!$dryRun) file_put_contents($syncFile, $runStart - 300000);
+    if (!$dryRun) hs_sync_save($runStart);
     echo "[" . date('Y-m-d H:i:s') . "] Done — staged: $staged | skipped: $skipped | errors: $errors\n";
 }
