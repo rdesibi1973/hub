@@ -1121,6 +1121,61 @@ include 'includes/header.php';
 </div>
 <?php endif; ?>
 
+<!-- ITINERARIES (ITI programs linked via iti_programs.lead_request_id) -->
+<?php
+$itiPrograms = []; $itiSamples = [];
+try {
+    $st = $db->prepare("SELECT id, title_en, status, start_date, is_published FROM iti_programs WHERE lead_request_id = ? ORDER BY id DESC");
+    $st->execute([$r['id']]);
+    $itiPrograms = $st->fetchAll();
+} catch (PDOException $e) { /* column created on first use of the ITI module */ }
+$itiCanCreate = true;   // all staff since 7 Oct 2026 (was admin/manager)
+// "Create Program with AI" (29 Nov 2026) replaces "Create from sample": open requests of this file shown here.
+$itiAiJobs = [];
+try {
+    require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+    $itiAiJobs = array_filter(aij_jobs_for_request($db, (int)$r['id']), function ($j) { return !in_array($j['status'], ['validated', 'cancelled'], true); });
+} catch (Throwable $e) { /* table created on first use of the page */ }
+?>
+<?php if ($itiPrograms || $itiCanCreate): ?>
+<div class="section-label">Itineraries shortcut</div>
+<div class="table-wrap" style="max-width:860px;margin-bottom:20px">
+  <?php if ($itiPrograms): ?>
+  <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+    <tbody>
+      <?php foreach ($itiPrograms as $ip): ?>
+      <tr style="border-bottom:1px solid #f3f4f6;">
+        <td style="padding:8px 14px;font-weight:600;"><a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title_en']) ?></a></td>
+        <td style="padding:8px 14px;color:var(--grey-mid);font-size:.8rem;"><?= $ip['start_date'] ? date('d M Y', strtotime($ip['start_date'])) : '—' ?></td>
+        <td style="padding:8px 14px;font-size:.78rem;"><?= h($ip['status']) ?><?= $ip['is_published'] ? ' · published' : '' ?></td>
+        <td style="padding:8px 14px;display:flex;gap:8px;justify-content:flex-end;">
+          <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">✏️ Edit</a>
+          <a href="../iti/program_doc.php?id=<?= (int)$ip['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">👁 Preview</a>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
+  <?php endif; ?>
+  <?php if ($itiCanCreate): ?>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
+    <a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+       title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
+    <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+       title="Choose a Calc template and list the changes: the AI fills the Calc and builds the programme, you check the price">🤖 Create Program with AI</a>
+    <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
+    <?php foreach ($itiAiJobs as $aj): $as = AIJ_STATUSES[$aj['status']] ?? ['label' => $aj['status'], 'color' => '#999']; ?>
+    <div style="flex-basis:100%;font-size:.78rem;">
+      <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>#job<?= (int)$aj['id'] ?>" style="text-decoration:none;">
+        <span style="display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:<?= h($as['color']) ?>;font-size:.7rem;font-weight:600;"><?= h($as['label']) ?></span>
+        AI request #<?= (int)$aj['id'] ?> · <?= h($aj['program']) ?></a>
+    </div>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <!-- STANDARD PROGRAMS (Copy Programs) -->
 <?php if ($canEdit && $dbxPath): ?>
 <?php $stdPrograms = bs_std_programs(); $stdDisabled = bs_std_programs_disabled(); ?>
@@ -1248,61 +1303,6 @@ loadNextProg();
 <div class="section-label">Internal Notes</div>
 <div class="table-wrap" style="max-width:860px;margin-bottom:20px">
   <div style="padding:20px 22px;font-size:.85rem;line-height:1.7;white-space:pre-wrap;color:var(--grey-dk)"><?= h($r['notes']) ?></div>
-</div>
-<?php endif; ?>
-
-<!-- ITINERARIES (ITI programs linked via iti_programs.lead_request_id) -->
-<?php
-$itiPrograms = []; $itiSamples = [];
-try {
-    $st = $db->prepare("SELECT id, title_en, status, start_date, is_published FROM iti_programs WHERE lead_request_id = ? ORDER BY id DESC");
-    $st->execute([$r['id']]);
-    $itiPrograms = $st->fetchAll();
-} catch (PDOException $e) { /* column created on first use of the ITI module */ }
-$itiCanCreate = true;   // all staff since 7 Oct 2026 (was admin/manager)
-// "Create Program with AI" (29 Nov 2026) replaces "Create from sample": open requests of this file shown here.
-$itiAiJobs = [];
-try {
-    require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
-    $itiAiJobs = array_filter(aij_jobs_for_request($db, (int)$r['id']), function ($j) { return !in_array($j['status'], ['validated', 'cancelled'], true); });
-} catch (Throwable $e) { /* table created on first use of the page */ }
-?>
-<?php if ($itiPrograms || $itiCanCreate): ?>
-<div class="section-label">Itineraries shortcut</div>
-<div class="table-wrap" style="max-width:860px;margin-bottom:20px">
-  <?php if ($itiPrograms): ?>
-  <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
-    <tbody>
-      <?php foreach ($itiPrograms as $ip): ?>
-      <tr style="border-bottom:1px solid #f3f4f6;">
-        <td style="padding:8px 14px;font-weight:600;"><a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title_en']) ?></a></td>
-        <td style="padding:8px 14px;color:var(--grey-mid);font-size:.8rem;"><?= $ip['start_date'] ? date('d M Y', strtotime($ip['start_date'])) : '—' ?></td>
-        <td style="padding:8px 14px;font-size:.78rem;"><?= h($ip['status']) ?><?= $ip['is_published'] ? ' · published' : '' ?></td>
-        <td style="padding:8px 14px;display:flex;gap:8px;justify-content:flex-end;">
-          <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">✏️ Edit</a>
-          <a href="../iti/program_doc.php?id=<?= (int)$ip['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">👁 Preview</a>
-        </td>
-      </tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
-  <?php endif; ?>
-  <?php if ($itiCanCreate): ?>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
-    <a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
-       title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
-    <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
-       title="Choose a Calc template and list the changes: the AI fills the Calc and builds the programme, you check the price">🤖 Create Program with AI</a>
-    <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
-    <?php foreach ($itiAiJobs as $aj): $as = AIJ_STATUSES[$aj['status']] ?? ['label' => $aj['status'], 'color' => '#999']; ?>
-    <div style="flex-basis:100%;font-size:.78rem;">
-      <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>#job<?= (int)$aj['id'] ?>" style="text-decoration:none;">
-        <span style="display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:<?= h($as['color']) ?>;font-size:.7rem;font-weight:600;"><?= h($as['label']) ?></span>
-        AI request #<?= (int)$aj['id'] ?> · <?= h($aj['program']) ?></a>
-    </div>
-    <?php endforeach; ?>
-  </div>
-  <?php endif; ?>
 </div>
 <?php endif; ?>
 
