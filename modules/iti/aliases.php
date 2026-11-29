@@ -311,4 +311,5 @@ include __DIR__ . '/../../includes/layout_header.php';
   </table>
 </div>
 </main>
+<script src="assets/select_search.js?v=1"></script>
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>

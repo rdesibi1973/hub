@@ -1158,14 +1158,16 @@ try {
   </table>
   <?php endif; ?>
   <?php if ($itiCanCreate): ?>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
-    <a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
-       title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
+  <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">
+    <div style="display:flex;gap:8px;align-items:center;">
+      <a href="../iti/program_final.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+         title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
+      <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
+    </div>
     <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
        title="Choose a Calc template and list the changes: the AI fills the Calc and builds the programme, you check the price">🤖 Create Program with AI</a>
-    <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
     <?php foreach ($itiAiJobs as $aj): $as = AIJ_STATUSES[$aj['status']] ?? ['label' => $aj['status'], 'color' => '#999']; ?>
-    <div style="flex-basis:100%;font-size:.78rem;">
+    <div style="font-size:.78rem;">
       <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>#job<?= (int)$aj['id'] ?>" style="text-decoration:none;">
         <span style="display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:<?= h($as['color']) ?>;font-size:.7rem;font-weight:600;"><?= h($as['label']) ?></span>
         AI request #<?= (int)$aj['id'] ?> · <?= h($aj['program']) ?></a>

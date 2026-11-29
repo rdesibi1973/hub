@@ -617,4 +617,5 @@ $mapRow = function (string $type, string $text, array $pre, string $extra = '') 
 <?php endif; ?>
 <?php endif; ?>
 </main>
+<script src="assets/select_search.js?v=1"></script>
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>
