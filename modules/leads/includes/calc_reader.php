@@ -28,6 +28,9 @@ class CalcSheetException extends InvalidArgumentException {
     public function __construct($msg, array $data = array()) { parent::__construct($msg); $this->data = $data; }
 }
 
+/** The Calc file asked for ("file") is not in the folder (renamed / deleted since the link was made). */
+class CalcFileNotFoundException extends InvalidArgumentException {}
+
 /**
  * The sheets a user can pick: the pax sheets ("2PAX", "4PAX CONF", "2PAX Fabio Zanelli")
  * and RECAP, in workbook order; every sheet when none of them says PAX or RECAP.
@@ -55,7 +58,7 @@ function calc_pick_file(array $names, string $file = '', string $dir = ''): arra
     $file = trim($file);
     if ($file !== '') {
         if (!in_array($file, $cands, true)) {
-            throw new InvalidArgumentException('File "' . $file . '" not found. Calc files: ' . ($cands ? implode(', ', $cands) : 'none'));
+            throw new CalcFileNotFoundException('File "' . $file . '" not found. Calc files: ' . ($cands ? implode(', ', $cands) : 'none'));
         }
     } else {
         if (!$cands) throw new InvalidArgumentException('No *_Calc.xlsx in ' . ($dir !== '' ? $dir : 'the folder') . ' — run copy_program first.');
@@ -528,7 +531,8 @@ function calc_locate_request(string $token, array $r, string $file = ''): array 
         }
     }
     if (count($dirs) > 1) {
-        throw new InvalidArgumentException($err->getMessage() . ' Not in the group folder ' . $dirs[1] . ' either.');
+        $msg = $err->getMessage() . ' Not in the group folder ' . $dirs[1] . ' either.';
+        throw $err instanceof CalcFileNotFoundException ? new CalcFileNotFoundException($msg) : new InvalidArgumentException($msg);
     }
     throw $err;
 }

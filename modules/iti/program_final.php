@@ -54,6 +54,14 @@ try {
 } catch (CalcSheetException $e) {
     $calcErr  = $e->getMessage();
     $calcPick = $e->data;
+} catch (CalcFileNotFoundException $e) {
+    // Stale link: the Calc was renamed / deleted since (e.g. a 02 saved from 01 and then renamed). Back to the
+    // Calc choice of the folder; the sheet and the sample belonged to that file, so they go too.
+    if ($file !== '' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+        iti_flash_set('error', 'The Calc "' . $file . '" is no longer in the folder (renamed or deleted) — choose the Calc again.');
+        iti_redirect('program_final.php?request_id=' . $rid . (isset($_REQUEST['lang']) ? '&lang=' . rawurlencode((string)$_REQUEST['lang']) : ''));
+    }
+    $calcErr = $e->getMessage();
 } catch (Throwable $e) {
     $calcErr = $e->getMessage();
 }
