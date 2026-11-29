@@ -355,7 +355,7 @@ window.AIJ_PREV   = <?= json_encode($formIn ? [
     'add_after' => $formIn['add_after'] ?? [], 'add_nights' => $formIn['add_nights'] ?? [], 'add_where' => $formIn['add_where'] ?? [], 'add_lodge_text' => $formIn['add_lodge_text'] ?? [],
     'teen_ages' => $formIn['teen_ages'] ?? [], 'child_ages' => $formIn['child_ages'] ?? []] : null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
 </script>
-<script src="assets/program_ai.js?v=1"></script>
+<script src="assets/program_ai.js?v=2"></script>
 <?php endif; ?>
 </main>
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>
