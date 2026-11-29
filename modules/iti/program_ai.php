@@ -153,6 +153,17 @@ include __DIR__ . '/../../includes/layout_header.php';
   <?php if ($admin && !$queue): ?><a class="btn btn-outline btn-sm" href="program_ai.php?queue=1">Queue</a><?php endif; ?>
 </div>
 
+<?php if ($queue): $workers = aij_workers($db); ?>
+<div class="aij-card">
+  <h3>Workers (PCs)</h3>
+  <?php if (!$workers): ?><p class="aij-hint" style="margin:0;">No PC has checked the queue yet (tools\ai_program_worker.bat).</p><?php endif; ?>
+  <?php foreach ($workers as $w): ?>
+    <div style="font-size:.82rem;margin:3px 0;"><?= $w['online'] ? '🟢' : '⚪' ?> <strong><?= h($w['name']) ?></strong>
+      — last check <?= h(substr($w['last_seen'], 0, 16)) ?><?= $w['last_claim'] ? ', last job taken ' . h(substr($w['last_claim'], 0, 16)) : '' ?>
+      <?= $w['info'] ? '<span style="color:var(--grey-mid);">· ' . h($w['info']) . '</span>' : '' ?></div>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
 <?php // ── Jobs ───────────────────────────────────────────── ?>
 <?php if ($jobs): ?>
 <div class="aij-card">

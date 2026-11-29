@@ -12,13 +12,16 @@
  *          --claude=<path of claude.exe> (default: "claude" on PATH, else %USERPROFILE%\.local\bin\claude.exe)
  *          --log-dir=C:\Dropbox\Exchange\Savannah-Hub\ai_program_logs  --max-turns=150  --timeout=2400 (s)
  *          --cainfo=<CA bundle>  --check (only print the queue count)  --dry (print the Claude command, do not run it)
+ *          --worker=<name> (default: the PC name, e.g. RDESIBI-DESKTOP; shown on program_ai.php?queue=1)
+ * Two PCs (office + home) can both run it: the Hub gives each job to one worker only (atomic claim).
  */
 date_default_timezone_set('Africa/Dar_es_Salaam');
 
 $repo = realpath(__DIR__ . '/..');
 $opt = ['key-file' => $repo . '\\api.txt', 'url' => 'https://hub.savannahexplorers.com/api/agent/index.php',
         'claude' => '', 'log-dir' => 'C:\\Dropbox\\Exchange\\Savannah-Hub\\ai_program_logs', 'max-turns' => '150',
-        'timeout' => '2400', 'cainfo' => 'C:\\Utility\\Git\\mingw64\\etc\\ssl\\certs\\ca-bundle.crt', 'check' => false, 'dry' => false];
+        'timeout' => '2400', 'cainfo' => 'C:\\Utility\\Git\\mingw64\\etc\\ssl\\certs\\ca-bundle.crt', 'check' => false, 'dry' => false,
+        'worker' => ''];
 foreach (array_slice($argv, 1) as $a) {
     if (!preg_match('/^--([a-z\-]+)(?:=(.*))?$/', $a, $m) || !array_key_exists($m[1], $opt)) { fwrite(STDERR, "Unknown option $a\n"); exit(2); }
     $opt[$m[1]] = isset($m[2]) ? $m[2] : true;
@@ -31,8 +34,11 @@ if (preg_match('/[A-Za-z0-9_\-]{20,}/', $key, $m)) $key = $m[0];
 if ($key === '') { fwrite(STDERR, "No agent key: set HUB_AGENT_KEY or --key-file\n"); exit(2); }
 if (!function_exists('curl_init')) { fwrite(STDERR, "PHP curl extension missing — run tools\\ai_program_worker.bat\n"); exit(2); }
 
+// Worker name = this PC (seen on program_ai.php?queue=1, and claimed jobs carry it).
+$worker = preg_replace('/[^A-Za-z0-9_.\-]/', '', (string)($opt['worker'] !== '' ? $opt['worker'] : (getenv('COMPUTERNAME') ?: php_uname('n')))) ?: 'pc';
+
 // ── 1. Queue ──
-$ch = curl_init($opt['url'] . '?action=ai_program_queued');
+$ch = curl_init($opt['url'] . '?action=ai_program_queued&worker=' . rawurlencode($worker) . '&info=' . rawurlencode('PHP ' . PHP_VERSION));
 curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_HTTPHEADER => ['X-Agent-Key: ' . $key],
                         CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; SavannahHubAgent/1.0)']);
 if (is_file($opt['cainfo'])) curl_setopt($ch, CURLOPT_CAINFO, $opt['cainfo']);
@@ -58,7 +64,7 @@ if ($claude === '') {
 
 // No double quotes, % or ! in the prompt: escapeshellarg() on Windows turns them into spaces.
 $prompt = 'You are the Program-with-AI worker of the Savannah Hub. Read docs/skills/ai-program.md in this folder and follow it '
-        . 'exactly: claim ONE job with the Agent API action ai_program_claim, do it, and close it with ai_program_update (done, needs_info or failed). '
+        . 'exactly: claim ONE job with the Agent API action ai_program_claim (worker: ' . $worker . '), do it, and close it with ai_program_update (done, needs_info or failed; worker: ' . $worker . '). '
         . 'The agent key is in api.txt in this folder. Never send mail to agencies or clients; never touch other requests.';
 $tools = 'Bash(curl:*) Bash(python:*) Bash(C:/Utility/PHP/php.exe:*) Read Write Edit Glob Grep';
 $cmd = escapeshellarg($claude) . ' -p ' . escapeshellarg($prompt)

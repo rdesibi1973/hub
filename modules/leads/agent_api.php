@@ -4436,6 +4436,7 @@ try {
     // The worker on Roberto's PC: ai_program_queued (cheap check) → ai_program_claim → work → ai_program_update.
     case 'ai_program_queued': {
         require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        if (trim((string)($in['worker'] ?? '')) !== '') aij_worker_seen($db, (string)$in['worker'], (string)($in['info'] ?? ''));
         agent_out(['ok' => true, 'queued' => aij_queued_count($db)]);
     }
 

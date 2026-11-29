@@ -479,7 +479,8 @@ programme. Logic: `modules/iti/includes/iti_ai_job_service.php`. Statuses `queue
 A `working` job with no heartbeat for 45 min goes back to the queue (failed after 3 claims).
 
 #### `ai_program_queued` (GET)
-→ `{ok, queued}`: the worker's check before starting Claude (also puts stale jobs back in the queue).
+`worker?` (the PC name), `info?`. → `{ok, queued}`: the worker's check before starting Claude (also puts stale jobs back in
+the queue). With `worker` the PC is recorded as alive (`iti_ai_workers`, shown on `program_ai.php?queue=1`: online = seen in 15 min).
 
 #### `ai_program_jobs` (GET)
 `status?` (one of the statuses; default: open + changed in the last 7 days), `limit?`; or `job_id` → that job + `context`.

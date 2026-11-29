@@ -17,7 +17,7 @@ Rules that never change: no mail to agencies or clients, never passport numbers,
 
 ## 1. Claim
 
-`POST ai_program_claim {"worker": "pc-roberto"}` → `job` (null = queue empty: stop) and `context`:
+`POST ai_program_claim {"worker": "<the worker name given in the prompt, e.g. RDESIBI-DESKTOP>"}` → `job` (null = queue empty: stop) and `context`:
 - `job.spec`: `program` (Calc template label for `copy_program`), `start_date`, `dates_indicative`, `lang`, `pax` {adults, teens,
   children, teen_ages, child_ages}, `rooms` {double, twin, triple, single, family, quad}, `lodge_changes[]` {day, lodge {id, name}},
   `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge}, `activities[]` {day, activity {id, name},

@@ -62,6 +62,32 @@ function aij_schema(PDO $db): void {
         proposed_at DATETIME NOT NULL, decided_by VARCHAR(60) DEFAULT NULL, decided_at DATETIME DEFAULT NULL, note VARCHAR(500) DEFAULT NULL,
         KEY idx_lodge (lodge_id, valid_from), KEY idx_status (status), KEY idx_job (job_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // The PCs running the worker: one row per worker name, touched at every queue check (who is alive).
+    $db->exec("CREATE TABLE IF NOT EXISTS iti_ai_workers (
+        name VARCHAR(80) NOT NULL PRIMARY KEY, last_seen DATETIME NOT NULL, last_claim DATETIME DEFAULT NULL,
+        info VARCHAR(200) DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+/** A worker checked the queue (ai_program_queued) or claimed a job. */
+function aij_worker_seen(PDO $db, string $name, string $info = '', bool $claim = false): void {
+    $name = mb_substr(trim($name), 0, 80);
+    if ($name === '') return;
+    aij_schema($db);
+    $now = aij_now();
+    $db->prepare('INSERT INTO iti_ai_workers (name, last_seen, last_claim, info) VALUES (?, ?, ?, ?)
+                  ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen), info = COALESCE(VALUES(info), info)'
+                  . ($claim ? ', last_claim = VALUES(last_claim)' : ''))
+       ->execute([$name, $now, $claim ? $now : null, mb_substr($info, 0, 200) ?: null]);
+}
+
+/** Workers with their state: online = seen in the last 15 minutes. */
+function aij_workers(PDO $db): array {
+    aij_schema($db);
+    $rows = $db->query('SELECT * FROM iti_ai_workers ORDER BY last_seen DESC')->fetchAll(PDO::FETCH_ASSOC);
+    $lim = date('Y-m-d H:i:s', strtotime('-15 minutes'));
+    foreach ($rows as &$r) $r['online'] = $r['last_seen'] >= $lim;
+    return $rows;
 }
 
 function aij_now(): string { return date('Y-m-d H:i:s'); }
@@ -405,7 +431,7 @@ function aij_claim(PDO $db, string $worker, int $jobId = 0): ?array {
         $st = $db->prepare("UPDATE iti_ai_program_jobs SET status = 'working', claimed_by = ?, claimed_at = ?, heartbeat_at = ?, attempts = attempts + 1, updated_at = ?
                             WHERE id = ? AND status = 'queued'");
         $st->execute([mb_substr($worker, 0, 80), $now, $now, $now, $id]);
-        if ($st->rowCount() === 1) return aij_get($db, $id);
+        if ($st->rowCount() === 1) { aij_worker_seen($db, $worker, '', true); return aij_get($db, $id); }
         if ($jobId) throw new RuntimeException('Job #' . $jobId . ' is not in the queue.');
     }
     return null;
