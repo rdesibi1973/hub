@@ -30,7 +30,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   makes a client program in a chosen language calls it. Source language: `iti_texts_sources()` (not the display language when that is the target).
 - **Create Program with AI** (29 Nov 2026; logic `modules/iti/includes/iti_ai_job_service.php`, page `modules/iti/program_ai.php`
   + `assets/program_ai.js`, Agent API `ai_program_*` / `lodge_costs` / `lodge_cost_propose` / `iti_alias_propose`, migration 090):
-  replaces "Create from sample" on the request page. The seller picks a Calc template + changes (pax with ages, rooms, lodges per
+  replaces "Create from sample" on the request page. The seller picks a Calc template — or a Calc already in the request folder
+  (`spec.base_calc`, `aij_folder_calcs()`, 30 Nov 2026: kept as it is, only the changes done) — + changes (pax with ages, rooms, lodges per
   template day, days to remove / add, activities with day, beach extension); the job (`iti_ai_program_jobs`) is worked by Claude Code on
   Roberto's PC (`tools/ai_program_worker.bat`, Windows task, skill `docs/skills/ai-program.md`): copy_program → fill_calc →
   iti_final_from_calc. Questions → `needs_info` + mail, the seller answers on the page. `done` until the seller validates the Calc

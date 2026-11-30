@@ -3,6 +3,7 @@
  * modules/iti/program_ai.php — "Create Program with AI" (29 Nov 2026; logic includes/iti_ai_job_service.php).
  *   ?request_id=N            the request's AI jobs (status, questions, answer, validate) + the form for a new one
  *   ?ajax=template&program=X the template's days (JSON) for the form
+ *   ?ajax=calc&request_id=N&file=X  the days of a Calc already in the request folder (JSON)
  *   ?queue=1                 every job (admin) + lodge costs to approve
  * The worker on Roberto's PC does the work through the Agent API (ai_program_*); this page never runs the AI.
  */
@@ -18,12 +19,14 @@ $user = $_cu['username'] ?? 'system';
 $admin = is_admin();
 aij_schema($db);
 
-// ── AJAX: template days ─────────────────────────────────────
-if (($_GET['ajax'] ?? '') === 'template') {
+// ── AJAX: template days / days of a Calc in the folder ──────
+if (in_array($_GET['ajax'] ?? '', ['template', 'calc'], true)) {
     header('Content-Type: application/json; charset=utf-8');
     try {
         require_once __DIR__ . '/../leads/dropbox_constants.php';
-        $out = ['ok' => true] + aij_template_days((string)($_GET['program'] ?? ''));
+        $out = ['ok' => true] + ($_GET['ajax'] === 'calc'
+            ? aij_folder_calc_days($db, (int)($_GET['request_id'] ?? 0), (string)($_GET['file'] ?? ''))
+            : aij_template_days((string)($_GET['program'] ?? '')));
     } catch (Throwable $e) {
         $out = ['ok' => false, 'error' => $e->getMessage()];
     }
@@ -58,7 +61,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         switch ($action) {
             case 'create':
-                $r = aij_spec_from_input($db, $_POST, (int)($_POST['day_count'] ?? 0));
+                $names = null;
+                if (trim((string)($_POST['base_calc'] ?? '')) !== '') {
+                    try { $names = array_column(aij_folder_calcs($db, $rid), 'name'); } catch (Throwable $e) { $names = null; }
+                }
+                $r = aij_spec_from_input($db, $_POST, (int)($_POST['day_count'] ?? 0), $names);
                 if ($r['errors']) { $formErrors = $r['errors']; $formIn = $_POST; break; }
                 $id = aij_create($db, $rid, $user, $r['spec']);
                 iti_flash_set('success', 'Request #' . $id . ' sent to the AI queue. You get a mail when the Calc and the programme are ready, or if the AI needs an answer.');
@@ -110,6 +117,12 @@ if (!$queue) {
     }
 }
 $programs = $queue ? [] : aij_programs();
+// Calcs the seller already made in the folder: the AI can start from one of them instead of a fresh template copy.
+$folderCalcs = []; $folderCalcErr = '';
+if (!$queue) {
+    try { $folderCalcs = aij_folder_calcs($db, $rid); } catch (Throwable $e) { $folderCalcErr = $e->getMessage(); }
+}
+$baseSel = $formIn ? (string)($formIn['base_calc'] ?? '') : ($folderCalcs[0]['name'] ?? '');
 $v = function (string $k, $def = '') use ($formIn) { return $formIn[$k] ?? $def; };
 
 $page_title = 'Program with AI — Itinerary Builder';
@@ -152,7 +165,7 @@ include __DIR__ . '/../../includes/layout_header.php';
     <div class="sub">
       <?php if ($queue): ?>Every request to the AI worker, and the lodge costs it read in the contracts.
       <?php else: ?><a href="../leads/request_view.php?id=<?= (int)$req['id'] ?>"><?= h($req['customer_name']) ?></a> · <?= h($req['practice_code'] ?? '') ?> · <?= h($req['status']) ?>
-        — choose a Calc template, list the changes: the AI copies the template, fills the Calc and builds the programme. You check the Calc (prices) before anything goes to the agency.<?php endif; ?>
+        — choose a Calc template (or the Calc you already made in the folder), list the changes: the AI fills the Calc and builds the programme. You check the Calc (prices) before anything goes to the agency.<?php endif; ?>
     </div>
   </div>
   <?php if ($admin && !$queue): ?><a class="btn btn-outline btn-sm" href="program_ai.php?queue=1">Queue</a><?php endif; ?>
@@ -268,9 +281,20 @@ include __DIR__ . '/../../includes/layout_header.php';
 <input type="hidden" name="day_count" id="aijDayCount" value="<?= (int)$v('day_count', 0) ?>">
 
 <div class="aij-card">
-  <h3>1 · Calc template and dates</h3>
+  <h3>1 · Calc and dates</h3>
+  <?php if ($folderCalcs): ?>
+  <div style="margin-bottom:10px;max-width:560px;"><label style="display:block;font-size:.72rem;color:var(--grey-mid);margin-bottom:3px;">Start from *</label>
+    <select name="base_calc" id="aijBase">
+      <?php foreach ($folderCalcs as $c): ?><option value="<?= h($c['name']) ?>" <?= strcasecmp($baseSel, $c['name']) === 0 ? 'selected' : '' ?>>The Calc already in the folder: <?= h($c['name']) ?></option><?php endforeach; ?>
+      <option value="" <?= $baseSel === '' ? 'selected' : '' ?>>A new copy of a Calc template</option>
+    </select>
+    <div class="aij-hint">The AI keeps what you already wrote in that Calc (pax sheet, jeeps, prices) and only does the changes below.</div>
+  </div>
+  <?php elseif ($folderCalcErr !== ''): ?>
+  <div class="aij-hint" style="color:#e65100;">Folder not readable (<?= h($folderCalcErr) ?>): if you already made a Calc, say it in "Anything else".</div>
+  <?php endif; ?>
   <div class="aij-grid">
-    <div style="grid-column:span 2;"><label>Calc template *</label>
+    <div style="grid-column:span 2;" id="aijProgramBox"><label>Calc template *</label>
       <select name="program" id="aijProgram" required>
         <option value="">— choose —</option>
         <?php foreach ($programs as $group => $list): ?>
@@ -299,8 +323,8 @@ include __DIR__ . '/../../includes/layout_header.php';
 </div>
 
 <div class="aij-card">
-  <h3>3 · Days of the template — lodges to change, days to remove</h3>
-  <div class="aij-hint">Leave the lodge empty to keep the template's. Start typing to pick a lodge of the Hub; a lodge not in the list can be typed as text (the AI will look for it).</div>
+  <h3>3 · Days — lodges to change, days to remove</h3>
+  <div class="aij-hint">Leave the lodge empty to keep the one in the Calc. Start typing to pick a lodge of the Hub; a lodge not in the list can be typed as text (the AI will look for it).</div>
   <div id="aijDaysBox"><p class="aij-hint">Choose a Calc template to see its days.</p></div>
 </div>
 
@@ -338,7 +362,7 @@ include __DIR__ . '/../../includes/layout_header.php';
 
 <div class="aij-card">
   <h3>7 · Anything else</h3>
-  <textarea name="notes" rows="3" placeholder="Only what does not fit above (e.g. honeymoon, a dietary need that changes the lodges)…"><?= h($v('notes')) ?></textarea>
+  <textarea name="notes" rows="3" placeholder="Anything the AI must know: the day-by-day route as the client wants it, transfers / flights, own arrangements, honeymoon, dietary needs…"><?= h($v('notes')) ?></textarea>
   <div style="margin-top:12px;display:flex;gap:10px;align-items:center;">
     <button type="submit" class="btn btn-red">🤖 Send to the AI</button>
     <span class="aij-hint" style="margin:0;">The AI works the queue every few minutes. You get a mail when it is ready, or if it needs an answer.</span>
@@ -349,13 +373,14 @@ include __DIR__ . '/../../includes/layout_header.php';
 <script>
 window.AIJ_LODGES = <?= json_encode((object)array_column($lodges, 'id', 't'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
 window.AIJ_ACTS   = <?= json_encode((object)array_column($acts, 'id', 't'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+window.AIJ_RID    = <?= (int)$rid ?>;
 window.AIJ_PREV   = <?= json_encode($formIn ? [
     'lodge_day' => $formIn['lodge_day'] ?? [], 'lodge_text' => $formIn['lodge_text'] ?? [], 'remove_days' => $formIn['remove_days'] ?? [],
     'act_day' => $formIn['act_day'] ?? [], 'act_text' => $formIn['act_text'] ?? [], 'act_when' => $formIn['act_when'] ?? [],
     'add_after' => $formIn['add_after'] ?? [], 'add_nights' => $formIn['add_nights'] ?? [], 'add_where' => $formIn['add_where'] ?? [], 'add_lodge_text' => $formIn['add_lodge_text'] ?? [],
     'teen_ages' => $formIn['teen_ages'] ?? [], 'child_ages' => $formIn['child_ages'] ?? []] : null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
 </script>
-<script src="assets/program_ai.js?v=2"></script>
+<script src="assets/program_ai.js?v=3"></script>
 <?php endif; ?>
 </main>
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>

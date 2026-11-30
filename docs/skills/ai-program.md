@@ -1,6 +1,6 @@
 ---
 name: ai-program
-description: Worker of "Create Program with AI": claim one seller request from the Hub queue, copy the Calc template, fill the Calc with the seller's changes, build the ITI programme from the Calc, close the job (done / needs_info / failed).
+description: Worker of "Create Program with AI": claim one seller request from the Hub queue, copy the Calc template (or take the seller's Calc already in the folder), fill the Calc with the seller's changes, build the ITI programme from the Calc, close the job (done / needs_info / failed).
 ---
 
 # AI program worker (one job per run)
@@ -18,11 +18,13 @@ Rules that never change: no mail to agencies or clients, never passport numbers,
 ## 1. Claim
 
 `POST ai_program_claim {"worker": "<the worker name given in the prompt, e.g. RDESIBI-DESKTOP>"}` → `job` (null = queue empty: stop) and `context`:
-- `job.spec`: `program` (Calc template label for `copy_program`), `start_date`, `dates_indicative`, `lang`, `pax` {adults, teens,
+- `job.spec`: `program` (Calc template label for `copy_program`; with `base_calc` only the template the Calc came from, or ''),
+  `base_calc` (a Calc the seller already made in the request folder, or null — see §3.1), `start_date`, `dates_indicative`, `lang`, `pax` {adults, teens,
   children, teen_ages, child_ages}, `rooms` {double, twin, triple, single, family, quad}, `lodge_changes[]` {day, lodge {id, name}},
   `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge}, `activities[]` {day, activity {id, name},
   where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight, transfer} or null, `notes`.
-  **Day numbers = the template's day rows** (row 17 = day 1 of the first pax sheet), before any removal / addition.
+  **Day numbers = the template's day rows** (row 17 = day 1 of the first pax sheet), before any removal / addition — with
+  `base_calc`, the day rows of that Calc.
 - `job.messages`: the history — earlier questions of yours and the seller's answers. Read them all: an answer overrides the spec.
 - `context.request` (folder, dropbox_path, seller), `context.price_level` (`level` rack / sto / stospec / custom, `markup`),
   `context.lodge_costs` (costs on file for the lodges of the spec: `approved` / `confirmed` first).
@@ -49,10 +51,19 @@ puts the job back in the queue; the next run starts again from step 1 with the a
 Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/skills/sales-agent-eccezioni.md` §D, §E, §F, plus
 `docs/KB_Quotazioni_Safari.md`. They are the costing rules; this file only says what differs for the worker.
 
-1. `copy_program` with `program` = `spec.program` (no `prognum`: next free number). A Calc already made by an earlier run of THIS
-   job (job messages / result) is reused, not copied again.
-2. Pax sheet = total pax (adults + teens + children) via `adults` / `teens` / `children` in `fill_calc`. More than the template's
-   biggest sheet → `needs_info` (Roberto prices big groups by hand).
+1. **Which Calc.**
+   - `spec.base_calc` set → that file in the request folder IS the Calc: no `copy_program`. The seller made it (often already
+     priced: pax sheet, jeeps, transfers, lodge costs, F9). Keep everything they wrote; do only what the spec and the notes ask
+     that is not already in it (a lodge change already in K, a day already removed → nothing to do). Day numbers of the spec are
+     its days. Where the spec / notes contradict the Calc and you cannot tell which wins → `needs_info`.
+   - no `base_calc`, but the request folder already holds a `*_Calc.xlsx` the seller made for this quote (its name holds
+     `spec.program`, or it has the pax sheet of the spec) → treat it as `base_calc` (jobs sent before 30 Nov 2026 had no choice
+     on the page) and say so in `summary`. Several candidates → `needs_info` (which one).
+   - otherwise `copy_program` with `program` = `spec.program` (no `prognum`: next free number). A Calc already made by an earlier
+     run of THIS job (job messages / result) is reused, not copied again.
+2. Pax sheet = total pax (adults + teens + children) via `adults` / `teens` / `children` in `fill_calc`. The Calc already has a
+   sheet for that total (e.g. `11PAX` the seller prepared) → use it, it is not a "big group" question. More than the biggest
+   sheet → `needs_info` (Roberto prices big groups by hand).
 3. **Lodge costs.** For each lodge changed or added and the beach hotel:
    - a cost in `context.lodge_costs` valid on the date, status `approved` or `confirmed` → use it, source = its `source_path`;
    - our own lodges (Marera, Kifaru, Orangi Luxury, Arusha Explorers, Ndutu Naabi) → the template's J formula (or §F);

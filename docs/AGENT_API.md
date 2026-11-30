@@ -502,7 +502,8 @@ user, text}, result, error, attempts, claimed_by, created_at, updated_at, valida
 `worker?` (name in the log), `job_id?` (default: the oldest queued). → `job` (null = queue empty) + `context` {`request` {id,
 customer_name, status, folder, seller, dropbox_path, channel, group_folder}, `price_level` (as `price_level_for_request()`),
 `requested_by` {username, name}, `lodge_costs[]` (costs on file for the lodges of the spec, valid on the start date)}.
-409 when `job_id` is not queued. `spec`: `program` (label for `copy_program`), `start_date`, `dates_indicative`, `lang`,
+409 when `job_id` is not queued. `spec`: `program` (label for `copy_program`), `base_calc` (30 Nov 2026: a Calc the seller
+already made in the request folder — the worker starts from it, no `copy_program`, day numbers = its days; null = template), `start_date`, `dates_indicative`, `lang`,
 `pax` {adults, teens, children, teen_ages[], child_ages[]}, `rooms` {double|twin|triple|single|family|quad: n},
 `lodge_changes[]` {day, lodge {id|null, name}}, `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge},
 `activities[]` {day, activity {id|null, name}, where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight,

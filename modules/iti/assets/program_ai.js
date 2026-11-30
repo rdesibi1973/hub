@@ -95,13 +95,15 @@
   }
 
   // ── Template days ──
+  var paxNote = '';       // base Calc of the folder: its pax sheets
   function renderDays() {
     var box = document.getElementById('aijDaysBox');
-    if (!days.length) { box.innerHTML = '<p class="aij-hint">Choose a Calc template to see its days.</p>'; return; }
+    if (!days.length) { box.innerHTML = '<p class="aij-hint">Choose a Calc to see its days.</p>'; return; }
     var pLodge = {};
     if (prev) (prev.lodge_day || []).forEach(function (d, i) { pLodge[d] = (prev.lodge_text || [])[i] || ''; });
     var pRemove = prev ? (prev.remove_days || []).map(String) : [];
-    var h = '<table class="aij-days"><thead><tr><th>Day</th><th>Overnight</th><th>Template lodge</th><th>Template activities</th><th>New lodge</th><th>Remove</th></tr></thead><tbody>';
+    var h = (paxNote ? '<p class="aij-hint">' + esc(paxNote) + '</p>' : '')
+      + '<table class="aij-days"><thead><tr><th>Day</th><th>Overnight</th><th>Lodge in the Calc</th><th>Activities in the Calc</th><th>New lodge</th><th>Remove</th></tr></thead><tbody>';
     days.forEach(function (d) {
       var rm = pRemove.indexOf(String(d.n)) >= 0;
       h += '<tr' + (rm ? ' class="removed"' : '') + '><td>' + d.n + '</td><td>' + esc(d.label) + '</td><td>' + esc(d.hotel || '—') + '</td>'
@@ -118,19 +120,24 @@
     document.querySelectorAll('select.aij-day').forEach(function (s) { var v = s.value; s.innerHTML = dayOptions(v, s.dataset.zero === '1'); });
   }
 
-  function loadTemplate(program) {
+  // A Calc template (program) or, with baseCalc, a Calc already in the request folder.
+  function loadTemplate(program, baseCalc) {
     document.getElementById('aijDayCount').value = 0;
     days = [];
+    paxNote = '';
     var box = document.getElementById('aijDaysBox');
-    if (!program) { renderDays(); return; }
-    box.innerHTML = '<p class="aij-hint">Reading the template…</p>';
+    if (!program && !baseCalc) { renderDays(); return; }
+    box.innerHTML = '<p class="aij-hint">Reading the Calc…</p>';
     var x = new XMLHttpRequest();
-    x.open('GET', 'program_ai.php?ajax=template&program=' + encodeURIComponent(program));
+    x.open('GET', baseCalc
+      ? 'program_ai.php?ajax=calc&request_id=' + encodeURIComponent(window.AIJ_RID || 0) + '&file=' + encodeURIComponent(baseCalc)
+      : 'program_ai.php?ajax=template&program=' + encodeURIComponent(program));
     x.onload = function () {
       var j = null;
       try { j = JSON.parse(x.responseText); } catch (e) {}
-      if (!j || !j.ok) { box.innerHTML = '<p class="aij-hint" style="color:#c62828;">Template not readable: ' + esc(j ? j.error : 'server error') + '. You can still send the request: say the changes in "Anything else".</p>'; return; }
+      if (!j || !j.ok) { box.innerHTML = '<p class="aij-hint" style="color:#c62828;">Calc not readable: ' + esc(j ? j.error : 'server error') + '. You can still send the request: say the changes in "Anything else".</p>'; return; }
       days = j.days || [];
+      if (baseCalc && j.pax_sheets) paxNote = 'Pax sheets in this Calc: ' + (j.pax_sheets.join(', ') || '—') + '. Day numbers below are the days of this Calc.';
       document.getElementById('aijDayCount').value = days.length;
       renderDays();
       prev = prev ? Object.assign({}, prev, {lodge_day: [], remove_days: []}) : null;   // used once
@@ -190,7 +197,16 @@
     var prog = document.getElementById('aijProgram');
     if (!prog) return;
     filterSelect(prog, 'search a template (e.g. simba beach)…');
-    prog.addEventListener('change', function () { loadTemplate(prog.value); });
+    var base = document.getElementById('aijBase');
+    var progBox = document.getElementById('aijProgramBox');
+    var reload = function () {
+      var b = base ? base.value : '';
+      progBox.style.display = b ? 'none' : '';
+      prog.required = !b;
+      if (b || prog.value) loadTemplate(prog.value, b); else loadTemplate('', '');
+    };
+    prog.addEventListener('change', reload);
+    if (base) base.addEventListener('change', reload);
     ['aijTeens', 'aijChildren'].forEach(function (id) { document.getElementById(id).addEventListener('input', renderAges); });
     renderAges();
     document.querySelectorAll('#aijBeach input.aij-lodge').forEach(function (i) { bindPicker(i, window.AIJ_LODGES || {}); });
@@ -200,6 +216,6 @@
       (prev.act_day || []).forEach(function (d, i) { aijAddAct({day: d, text: (prev.act_text || [])[i], when: (prev.act_when || [])[i]}); });
       (prev.add_after || []).forEach(function (d, i) { aijAddNights({after: d, nights: (prev.add_nights || [])[i], where: (prev.add_where || [])[i], lodge: (prev.add_lodge_text || [])[i]}); });
     }
-    if (prog.value) loadTemplate(prog.value);
+    reload();
   });
 })();

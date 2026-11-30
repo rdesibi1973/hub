@@ -5,7 +5,8 @@
  * The seller picks a Calc template on the request page and lists the changes (pax, rooms, lodges to change,
  * activities with day, nights to add / remove, beach extension). The request goes in a queue
  * (iti_ai_program_jobs); the AI worker on Roberto's PC (tools/ai_program_worker.php → Claude Code, skill
- * docs/skills/ai-program.md) claims it through the Agent API, copies the template into the request folder,
+ * docs/skills/ai-program.md) claims it through the Agent API, copies the template into the request folder (or starts
+ * from a Calc the seller already made in the folder, spec base_calc — 30 Nov 2026),
  * fills the Calc (fill_calc), builds the programme from the Calc (iti_final_from_calc) and closes the job.
  * Missing information → the worker asks the seller (needs_info, mail); the seller answers on the page and the
  * job goes back to the queue. A finished job is "done" until the seller validates the Calc (price check):
@@ -134,11 +135,19 @@ function aij_template_days(string $label): array {
         if ($bytes !== null) { $src = $c; break; }
     }
     if ($bytes === null) throw new RuntimeException('Calc template of "' . $label . '" not found in Dropbox.');
-    $tmp = tempnam(sys_get_temp_dir(), 'aijtpl_') . '.xlsx';
+    $data = ['program' => $label, 'template' => $src] + aij_calc_days_from_bytes($bytes);
+    if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['aij_tpl'][$label] = ['at' => time(), 'data' => $data];
+    return $data;
+}
+
+/** Days of a Calc (its first visible pax sheet) → ['sheet', 'pax_sheets' => [..], 'days' => [{n, label, hotel, activity}]]. */
+function aij_calc_days_from_bytes(string $bytes, string $wantSheet = ''): array {
+    $tmp = tempnam(sys_get_temp_dir(), 'aijcalc_') . '.xlsx';
     file_put_contents($tmp, $bytes);
     try {
-        $sheet = '';
-        foreach (sc_xlsx_sheets($tmp) as $s) { if (stripos($s, 'PAX') !== false) { $sheet = $s; break; } }
+        $paxSheets = [];
+        foreach (sc_xlsx_sheets($tmp) as $s) { if (stripos($s, 'PAX') !== false) $paxSheets[] = trim($s); }
+        $sheet = $wantSheet !== '' && in_array($wantSheet, $paxSheets, true) ? $wantSheet : ($paxSheets[0] ?? '');
         $calc = calc_read_file($tmp, $sheet);
     } finally {
         @unlink($tmp);
@@ -147,9 +156,58 @@ function aij_template_days(string $label): array {
     foreach ($calc['days'] as $i => $d) {
         $days[] = ['n' => $i + 1, 'label' => $d['label'], 'hotel' => $d['hotel_text'], 'activity' => $d['activity_desc']];
     }
-    $data = ['program' => $label, 'template' => $src, 'sheet' => trim($sheet), 'days' => $days];
-    if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['aij_tpl'][$label] = ['at' => time(), 'data' => $data];
-    return $data;
+    return ['sheet' => $sheet, 'pax_sheets' => $paxSheets, 'days' => $days];
+}
+
+/**
+ * Calc files already in the request folder (made by the seller by hand or with copy_program, before asking the AI):
+ * [{name, path, modified}], highest NN_ first. The seller can start the AI job from one of them instead of a template.
+ * Dropbox errors throw.
+ */
+function aij_folder_calcs(PDO $db, int $rid): array {
+    require_once __DIR__ . '/../../leads/dropbox_constants.php';
+    require_once __DIR__ . '/../../leads/dropbox_helper.php';
+    require_once __DIR__ . '/../../leads/includes/booking_service.php';
+    require_once __DIR__ . '/../../leads/includes/folder_link_service.php';
+    $st = $db->prepare('SELECT * FROM requests WHERE id = ?');
+    $st->execute([$rid]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r || trim((string)$r['practice_code']) === '') return [];
+    $token = dropbox_get_access_token();
+    try { $r = folder_heal($db, $token, $r); } catch (Throwable $e) { /* listing below with the stored path */ }
+    $out = [];
+    foreach (dropbox_list_file_entries($token, req_folder_path($r)) ?? [] as $f) {
+        if (!preg_match('/_calc[^\\/]*\.xlsx$/i', $f['name']) || strpos($f['name'], '~$') === 0
+            || stripos($f['name'], 'conflicted copy') !== false) continue;
+        $out[] = ['name' => $f['name'], 'path' => $f['path'], 'modified' => $f['modified']];
+    }
+    usort($out, function ($a, $b) { return strnatcasecmp($b['name'], $a['name']); });
+    return $out;
+}
+
+/** Days of a Calc already in the request folder (form of program_ai.php). */
+function aij_folder_calc_days(PDO $db, int $rid, string $name): array {
+    $name = basename(trim($name));
+    foreach (aij_folder_calcs($db, $rid) as $c) {
+        if (strcasecmp($c['name'], $name) !== 0) continue;
+        require_once __DIR__ . '/../../leads/includes/safari_check.php';
+        require_once __DIR__ . '/../../leads/includes/calc_service.php';
+        $bytes = dropbox_download_text(dropbox_get_access_token(), $c['path']);
+        if ($bytes === null) throw new RuntimeException('Calc "' . $name . '" not readable in Dropbox.');
+        return ['base_calc' => $c['name'], 'program' => aij_program_from_name($c['name'])] + aij_calc_days_from_bytes($bytes);
+    }
+    throw new InvalidArgumentException('Calc "' . $name . '" is not in the folder of this request.');
+}
+
+/** The Calc template a file name was made from (longest template label in the name), '' when none. */
+function aij_program_from_name(string $file): string {
+    $best = '';
+    foreach (aij_programs() as $progs) {
+        foreach (array_keys($progs) as $label) {
+            if (strlen($label) > strlen($best) && stripos($file, $label) !== false) $best = $label;
+        }
+    }
+    return $best;
 }
 
 // ── Spec (the seller's form) ─────────────────────────────────────────────────
@@ -179,12 +237,20 @@ function aij_ref(PDO $db, string $table, $id, $text): array {
 
 /**
  * Normalises and checks the form. $in = the posted fields (arrays as the form sends them).
- * → ['spec' => array, 'errors' => string[]]. $dayCount = days of the template (0 = not known: day numbers not checked).
+ * → ['spec' => array, 'errors' => string[]]. $dayCount = days of the template / base Calc (0 = not known: day numbers
+ * not checked). $base_calc (a Calc already in the request folder) replaces the template: the day numbers are its days.
+ * $folderCalcs = names of the Calcs in the folder (null = not checked).
  */
-function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0): array {
+function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0, ?array $folderCalcs = null): array {
     $e = [];
+    $base = basename(aij_str($in['base_calc'] ?? '', 200));
+    if ($base !== '') {
+        if (!preg_match('/_calc[^\\/]*\.xlsx$/i', $base)) { $e[] = 'The Calc to start from is not a Calc file.'; $base = ''; }
+        elseif ($folderCalcs !== null && !in_array(strtolower($base), array_map('strtolower', $folderCalcs), true)) $e[] = 'The Calc "' . $base . '" is no longer in the folder: reload the page.';
+    }
     $program = aij_str($in['program'] ?? '', 60);
-    if ($program === '' || !aij_program_ok($program)) $e[] = 'Choose the Calc template.';
+    if ($base !== '') { if (!aij_program_ok($program)) $program = aij_program_from_name($base); }
+    elseif ($program === '' || !aij_program_ok($program)) $e[] = 'Choose the Calc template.';
     $date = (string)($in['start_date'] ?? '');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $e[] = 'Start date is required.'; $date = ''; }
     elseif ($date < date('Y-m-d')) $e[] = 'The start date is in the past.';
@@ -266,7 +332,7 @@ function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0): array {
     }
 
     $spec = [
-        'program' => $program, 'start_date' => $date, 'dates_indicative' => !empty($in['dates_indicative']), 'lang' => $lang,
+        'program' => $program, 'base_calc' => $base !== '' ? $base : null, 'start_date' => $date, 'dates_indicative' => !empty($in['dates_indicative']), 'lang' => $lang,
         'pax' => $pax, 'rooms' => $rooms, 'lodge_changes' => $lodges, 'remove_days' => $remove, 'add_nights' => $add,
         'activities' => $acts, 'beach' => $beach, 'notes' => mb_substr(trim((string)($in['notes'] ?? '')), 0, 3000),
     ];
@@ -276,7 +342,8 @@ function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0): array {
 /** The spec in plain lines (page, mails, worker prompt). */
 function aij_spec_lines(array $s): array {
     $l = [];
-    $l[] = 'Calc template: ' . $s['program'];
+    if (!empty($s['base_calc'])) $l[] = 'Start from the Calc already in the folder: ' . $s['base_calc'] . ($s['program'] !== '' ? ' (template ' . $s['program'] . ')' : '') . ' — day numbers = its days';
+    else $l[] = 'Calc template: ' . $s['program'];
     $l[] = 'Start: ' . $s['start_date'] . (!empty($s['dates_indicative']) ? ' (indicative)' : '') . ' — programme language ' . strtoupper($s['lang']);
     $p = $s['pax'];
     $px = $p['adults'] . ' adult' . ($p['adults'] > 1 ? 's' : '');
@@ -346,7 +413,9 @@ function aij_create(PDO $db, int $rid, string $user, array $spec): int {
     $msg = [['at' => $now, 'from' => 'seller', 'user' => $user, 'text' => 'Request sent']];
     $st = $db->prepare('INSERT INTO iti_ai_program_jobs (request_id, requested_by, mode, program, spec_json, status, messages_json, created_at, updated_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    $st->execute([$rid, $user, 'calc_template', $spec['program'], json_encode($spec, JSON_UNESCAPED_UNICODE), 'queued',
+    $base = (string)($spec['base_calc'] ?? '');
+    $st->execute([$rid, $user, $base !== '' ? 'calc_folder' : 'calc_template',
+                  mb_substr($spec['program'] !== '' ? $spec['program'] : $base, 0, 60), json_encode($spec, JSON_UNESCAPED_UNICODE), 'queued',
                   json_encode($msg, JSON_UNESCAPED_UNICODE), $now, $now]);
     return (int)$db->lastInsertId();
 }
