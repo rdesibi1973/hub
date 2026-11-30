@@ -24,6 +24,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `ai_limit_chat`. Transcripts: Settings → AI. Works for quotes in the sales phase too (`iti_final_is_quote()`: request not Booked)
   as for booked trips. Room types required on quotes too (not on a quote priced on several pax sheets); the guests' own
   arrival / departure flights are never required (bought later, also after confirmation).
+- **Missing translations** (30 Nov 2026; `modules/iti/includes/iti_translate.php`): most samples have no ES / DE texts; a program
+  generated from the Calc, created from a sample or switched to another language fills what it lacks with `iti_translate_fill()`
+  (`iti_ai_call()` action `translate`, never throws; the editor shows "Translate missing texts" while some are missing). A new path that
+  makes a client program in a chosen language calls it. Source language: `iti_texts_sources()` (not the display language when that is the target).
 - **Create Program with AI** (29 Nov 2026; logic `modules/iti/includes/iti_ai_job_service.php`, page `modules/iti/program_ai.php`
   + `assets/program_ai.js`, Agent API `ai_program_*` / `lodge_costs` / `lodge_cost_propose` / `iti_alias_propose`, migration 090):
   replaces "Create from sample" on the request page. The seller picks a Calc template + changes (pax with ages, rooms, lodges per

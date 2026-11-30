@@ -506,6 +506,12 @@ function iti_ps_create_personal(PDO $db, array $in, string $who, bool $go): arra
         }
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
     if ($tv !== 'auto' || !empty($set['lead_request_id'])) iti_terms_apply($db, $id, $tv !== 'auto' ? $tv : null);
+    // A copy in a language the sample does not have (most samples: no Spanish / German): fill it with AI (30 Nov 2026).
+    $translation = null;
+    if ($s) {
+        require_once __DIR__ . '/iti_translate.php';
+        $translation = iti_translate_fill($id, $lang, ['request_id' => $set['lead_request_id'] ?? null, 'user' => ['id' => null, 'username' => $who]]);
+    }
     if (!empty($set['lead_request_id'])) {
         require_once __DIR__ . '/../../leads/includes/timeline_service.php';
         timeline_log((int)$set['lead_request_id'], 'program_update', 'Personal program created (#' . $id . ')',
@@ -514,7 +520,7 @@ function iti_ps_create_personal(PDO $db, array $in, string $who, bool $go): arra
     }
     $out = iti_ps_program_out($db, $id, $lang);
     // program_id + links at the top too: callers looked for them there and found null.
-    return $plan + ['program_id' => $id, 'links' => $out['links'], 'terms' => $out['terms'], 'program' => $out];
+    return $plan + ['program_id' => $id, 'links' => $out['links'], 'terms' => $out['terms'], 'translation' => $translation, 'program' => $out];
 }
 
 /**
@@ -772,6 +778,7 @@ function iti_ps_calc_generate(PDO $db, int $rid, array $plan, array $who): array
         iti_final_nofit_memo($db, (string)$plan['_calc']['file'], (int)$plan['_sample_id'], $rid, (string)($who['username'] ?? 'The agent'), $plan['_ranking'] ?? []);
     }
     return ['program_id' => (int)$res['program_id'], 'superseded' => $res['superseded'],
+            'translation' => $res['translation'] ?? null,   // texts the sample lacked in the language, translated with AI
             'program' => iti_ps_program_out($db, (int)$res['program_id'], $plan['_lang'])];
 }
 

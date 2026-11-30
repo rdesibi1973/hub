@@ -139,7 +139,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
             if (!$sample) throw new RuntimeException('Choose the sample program first.');
             $res = iti_final_generate($db, $rid, $calc, (int)$sample['id'], $lang, ['id' => $_cu['id'] ?? null, 'username' => $user, 'seller' => $sellerReq]);
             $msg = 'Itinerary program #' . $res['program_id'] . ' generated'
-                 . ($res['superseded'] ? ' — it replaces #' . implode(', #', $res['superseded']) : '') . '. Review the flagged days.';
+                 . ($res['superseded'] ? ' — it replaces #' . implode(', #', $res['superseded']) : '') . '. Review the flagged days.'
+                 . (!empty($res['translation']['message']) ? ' ' . $res['translation']['message'] : '');
             // The client document into the request folder: PDF for a direct client, Word for an agency.
             try {
                 require_once __DIR__ . '/includes/iti_program_service.php';

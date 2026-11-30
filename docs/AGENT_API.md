@@ -1180,14 +1180,20 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=move_group_folder" -d '{"source":"09_1
 ITI programs: id, title, lead_request_id, language, days, published, public_url.
 
 ### `iti_texts` (GET)
-`program_id`, `lang` (`en`|`it`|`fr`|`es`|`de`), `all?` → `from` (source language) and `items[]` `{key, source, target}`:
+`program_id`, `lang` (`en`|`it`|`fr`|`es`|`de`), `all?`, `from?` (source language; default: the program's display language when it
+is not `lang`, else the first of it / en / fr… with the title or intro written — 30 Nov 2026: a program set to Spanish with its texts
+still in Italian returned nothing) → `from` (source language) and `items[]` `{key, source, target}`:
 the texts to translate — program title/route/intro, day titles and texts, activity notes, day transfers (`t<id>`), included / not included,
 and the descriptions of the program's lodges and destinations. Without `all`, only those still empty in `lang`.
 
 ### `iti_save_texts` (POST)
-`program_id`, `lang`, `texts` `{"<key>": "<translation>", …}`, `overwrite?` (default false: only empty fields are written,
+`program_id`, `lang`, `texts` `{"<key>": "<translation>", …}`, `from?` (the same as given to `iti_texts`), `overwrite?` (default false: only empty fields are written,
 so edited translations are kept). Dry-run unless `"confirm": true`. Lets Claude translate programs in a session
-(no Anthropic API billing). The Hub "Translate" button was removed from the program preview on 8 Nov 2026 (`iti_translate.php` is kept, unused).
+(no Anthropic API billing). **Automatic translation (30 Nov 2026):** most samples have no Spanish / German, so a program made in
+those languages came out in English with Italian pieces. `iti_final_from_calc`, `iti_create_personal` (from a sample) and a language
+change in the Hub editor now fill the missing texts with AI (`iti_translate_fill()` in `modules/iti/includes/iti_translate.php`,
+Sonnet through `iti_ai_call()`, action `translate`, Hub limits) and return `translation` `{filled, missing, error, message}`;
+`missing` > 0 = still not translated (AI off / limit / error): translate them with `iti_texts` / `iti_save_texts`.
 
 ### ITI personal programs (Cowork)
 Code: `modules/iti/includes/iti_program_service.php` (+ `iti_final.php` for the Calc). **Personal** programs

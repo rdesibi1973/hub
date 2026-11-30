@@ -2039,7 +2039,8 @@ try {
     case 'iti_texts': {
         $pid = (int)($in['program_id'] ?? 0);
         $to  = (string)($in['lang'] ?? '');
-        try { $c = iti_texts_collect($db, $pid, $to, !empty($in['all'])); }
+        $from = isset($in['from']) && $in['from'] !== '' ? (string)$in['from'] : null;   // default: iti_texts_source() for $to
+        try { $c = iti_texts_collect($db, $pid, $to, !empty($in['all']), $from); }
         catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
         $items = [];
         foreach ($c['items'] as $k => $it) $items[] = ['key' => $k, 'source' => $it['source'], 'target' => $it['target']];
@@ -2055,15 +2056,16 @@ try {
         agent_iti_lib();
         try { iti_im_guard_input($db, $pid, $texts); }   // imported programme: no supplier name
         catch (ItiImportException $e) { agent_fail($e->getMessage(), $e->http, $e->data); }
+        $from = isset($in['from']) && $in['from'] !== '' ? (string)$in['from'] : null;   // the same `from` given to iti_texts
         try {
             if (empty($in['confirm'])) {
-                $c = iti_texts_collect($db, $pid, $to, true);
+                $c = iti_texts_collect($db, $pid, $to, true, $from);
                 $known = array_intersect(array_keys($texts), array_keys($c['targets']));
                 agent_out(['ok' => true, 'dry_run' => true, 'would_write' => count($known),
                            'unknown' => array_values(array_diff(array_keys($texts), array_keys($c['targets']))),
                            'message' => 'Dry run — nothing saved. Resend with "confirm": true to save.']);
             }
-            $r = iti_texts_save($db, $pid, $to, $texts, !empty($in['overwrite']));
+            $r = iti_texts_save($db, $pid, $to, $texts, !empty($in['overwrite']), $from);
         } catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
         agent_out(array_merge(['ok' => true, 'dry_run' => false], $r));
     }

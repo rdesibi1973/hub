@@ -1303,7 +1303,8 @@ function iti_final_ref_number(PDO $db, int $requestId, array $calc) {
  * Build the final programme. $calc must come from calc_read_request() (calc_path,
  * calc_rev). Throws RuntimeException when the plan still has blocking items.
  * $who = ['id' => users.id, 'username' => ..., 'seller' => username of the program's owner ('' = the request's seller)]:
- * the owner goes in created_by (the consultant), who presses the button in generated_by. Returns ['program_id', 'superseded' => int[], 'plan'].
+ * the owner goes in created_by (the consultant), who presses the button in generated_by. Returns ['program_id', 'superseded' => int[], 'plan',
+ * 'translation' => iti_translate_fill() (texts the sample lacks in $lang, translated with AI)].
  */
 function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId, string $lang, array $who): array {
     iti_ensure_final_schema();
@@ -1609,7 +1610,12 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
     timeline_log($requestId, 'program_update', 'Final program generated from the Calc (#' . $newId . ')',
                  array('body' => 'Calc: ' . (isset($calc['file']) ? $calc['file'] : '?') . ($old ? "\nReplaces program #" . implode(', #', (array)$old) : ''),
                        'refs' => array('program_id' => $newId, 'calc_file' => isset($calc['file']) ? $calc['file'] : null)));
-    return array('program_id' => $newId, 'superseded' => $old, 'plan' => $plan);
+    // The sample's texts in $lang: most samples have no Spanish / German, and the program came out in English with
+    // Italian pieces (30 Nov 2026). Before the caller saves the client document. Never throws.
+    require_once __DIR__ . '/iti_translate.php';
+    $tr = iti_translate_fill((int)$newId, $lang, array('request_id' => $requestId,
+        'user' => array('id' => !empty($who['id']) ? (int)$who['id'] : null, 'username' => (string)($who['username'] ?? 'system'))));
+    return array('program_id' => $newId, 'superseded' => $old, 'plan' => $plan, 'translation' => $tr);
 }
 
 /**

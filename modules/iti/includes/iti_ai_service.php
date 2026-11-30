@@ -42,6 +42,9 @@ function iti_ai_actions(): array {
                           'help'  => 'Writes the texts of the days the sample does not cover, for you to review.'],
         'check_rules' => ['label' => 'Check client rules', 'where' => 'program', 'state' => 'planned',
                           'help'  => 'Checks prices, names and wording against the rules for client documents. Reports only, changes nothing.'],
+        // Automatic, no button (iti_translate.php, 30 Nov 2026): a program made in a language its sample does not have.
+        'translate'   => ['label' => 'Translate missing texts', 'where' => 'auto', 'state' => 'live',
+                          'help'  => 'Translates the texts a program does not have in its language yet (samples without Spanish / German). Runs by itself when a program is generated, created from a sample or its language changes; a button in the editor retries.'],
         // Program from Calc page: a chat panel of its own (iti_ai_chat_service.php), not a button of the card.
         'program_chat' => ['label' => 'Program assistant', 'where' => 'chat', 'state' => 'live',
                            'help'  => 'Chat that guides the seller from the Calc to the program: explains what to fix, proposes mappings and the sample for the seller to confirm.'],

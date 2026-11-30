@@ -143,7 +143,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
-        iti_flash_set('success','Program header saved.' . ($tMsg ?? '') . (isset($trekNote) ? ' ' . $trekNote : ''));
+        // Language changed on a client program: the texts it does not have in the new language, translated with AI (30 Nov 2026).
+        $newLang = (string)($_POST['display_language'] ?? '');
+        $trMsg = '';
+        if ($program['program_type'] === 'personal' && $newLang !== (string)($program['display_language'] ?? '') && in_array($newLang, ITI_LANGS, true)) {
+            require_once __DIR__ . '/includes/iti_translate.php';
+            $trMsg = iti_translate_fill($id, $newLang)['message'];
+        }
+        iti_flash_set('success','Program header saved.' . ($tMsg ?? '') . (isset($trekNote) ? ' ' . $trekNote : '') . ($trMsg !== '' ? ' ' . $trMsg : ''));
+        iti_redirect("program_edit.php?id={$id}&tab=info");
+    }
+
+    // ── Translate the texts still missing in the program's language (retry of the automatic step) ──
+    if ($sub === 'translate_missing') {
+        $trLang = in_array($program['display_language'] ?? '', ITI_LANGS, true) ? $program['display_language'] : 'it';
+        require_once __DIR__ . '/includes/iti_translate.php';
+        $tr = iti_translate_fill($id, $trLang);
+        iti_flash_set($tr['missing'] ? 'error' : 'success', $tr['message'] !== '' ? $tr['message'] : 'Nothing to translate: every text is in ' . strtoupper($trLang) . '.');
         iti_redirect("program_edit.php?id={$id}&tab=info");
     }
 
@@ -722,6 +738,12 @@ $transfer_map    = iti_transfer_routes_map();
 $flight_map      = iti_flight_routes_map();
 // Transfer list of the day editor: catalogue routes labelled in the programme language (iti_transfer_service.php).
 $tr_lang = in_array($program['display_language'] ?? '', ITI_LANGS, true) ? $program['display_language'] : 'it';
+// Texts of a client program still missing in its language (they print in another one): notice + "Translate missing texts".
+$tr_missing = 0;
+if ($program['program_type'] === 'personal') {
+    require_once __DIR__ . '/includes/iti_translate.php';
+    $tr_missing = iti_translate_missing($id, $tr_lang);
+}
 
 /** "Own arr." box of a transfer / flight row: a hidden <name> (0|1) kept on the same row index as the other arrays. */
 function iti_oa_toggle(string $name, bool $on): string {
@@ -932,6 +954,20 @@ include __DIR__ . '/../../includes/layout_header.php';
 </div>
 
 <?php iti_ai_panel('program'); ?>
+
+<?php if ($tr_missing): ?>
+<div class="form-card" id="tr-missing-card" style="margin-bottom:16px;border-left:4px solid var(--red);display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+  <span style="flex:1;min-width:240px;font-size:.88rem;">
+    <b><?= $tr_missing ?> text<?= $tr_missing > 1 ? 's' : '' ?> not in <?= h(ITI_LANG_LABELS[$tr_lang] ?? strtoupper($tr_lang)) ?></b> —
+    the sample does not have them in this language, so the documents show them in another one.
+  </span>
+  <form method="POST" action="program_edit.php?id=<?= $id ?>&tab=info" style="margin:0;"
+        onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Translating… (up to a minute)';">
+    <input type="hidden" name="_sub" value="translate_missing">
+    <button type="submit" class="btn btn-red btn-sm">Translate missing texts</button>
+  </form>
+</div>
+<?php endif; ?>
 
 <!-- Main tabs -->
 <!-- ── Program Details collapsible panel ── -->

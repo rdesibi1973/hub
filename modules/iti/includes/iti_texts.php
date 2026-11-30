@@ -8,7 +8,7 @@
  *
  * Keys: p_title / p_subtitle / p_intro, d<dayId>_t (title) / d<dayId>_n (narrative),
  * a<activityRowId>, t<transferRowId>, i<inclusionId>, iti_lodges<id>, iti_destinations<id> (descriptions).
- * Used by iti_translate.php (Claude button) and the Agent API (iti_texts / iti_save_texts).
+ * Used by iti_translate.php (automatic translation of missing texts) and the Agent API (iti_texts / iti_save_texts).
  *
  * Day transfers: `description` is the text in the programme's language, `description_<lang>`
  * the translations (columns added lazily by iti_transfers_schema()).
@@ -106,23 +106,44 @@ function iti_transfers_replace(PDO $db, int $dayId, array $items): void {
     }
 }
 
-/** Source language of a programme (display_language, else Italian). */
-function iti_texts_source(array $p): string {
-    return in_array($p['display_language'] ?? '', ITI_TEXT_LANGS, true) ? $p['display_language'] : 'it';
+/**
+ * Languages to translate a programme into $to from, best first: its display_language when that is not $to,
+ * then Italian, English, French… that have the title or intro written. A programme copied from an Italian sample
+ * and set to Spanish has display_language "es" with its texts still in Italian / English (30 Nov 2026: such a
+ * programme could not be translated at all, the source was "es" too).
+ */
+function iti_texts_sources(array $p, string $to = ''): array {
+    $out = [];
+    $dl = (string)($p['display_language'] ?? '');
+    if (in_array($dl, ITI_TEXT_LANGS, true) && $dl !== $to && trim((string)($p['title_' . $dl] ?? '') . ($p['intro_' . $dl] ?? '')) !== '') $out[] = $dl;
+    foreach (['it', 'en', 'fr', 'es', 'de'] as $l) {
+        if ($l === $to || in_array($l, $out, true)) continue;
+        if (trim((string)($p['title_' . $l] ?? '') . ($p['intro_' . $l] ?? '')) !== '') $out[] = $l;
+    }
+    if (!$out) $out[] = $to === 'it' ? 'en' : 'it';
+    return $out;
+}
+
+/** Main source language of a programme for $to ('' = its display_language, else Italian). */
+function iti_texts_source(array $p, string $to = ''): string {
+    if ($to === '') return in_array($p['display_language'] ?? '', ITI_TEXT_LANGS, true) ? $p['display_language'] : 'it';
+    return iti_texts_sources($p, $to)[0];
 }
 
 /**
  * Texts of programme $id to translate into $to.
  * $all = false → only those whose target is empty; true → every text (with the current target).
+ * $from = source language (null = iti_texts_source() for $to).
  * Returns ['from', 'items' => [key => ['source', 'target']], 'targets' => [key => [table, id, column]]].
  */
-function iti_texts_collect(PDO $db, int $id, string $to, bool $all = false): array {
+function iti_texts_collect(PDO $db, int $id, string $to, bool $all = false, ?string $from = null): array {
     if (!in_array($to, ITI_TEXT_LANGS, true)) throw new InvalidArgumentException('Unknown language "' . $to . '".');
+    if ($from !== null && !in_array($from, ITI_TEXT_LANGS, true)) throw new InvalidArgumentException('Unknown language "' . $from . '".');
     $st = $db->prepare('SELECT * FROM iti_programs WHERE id = ?');
     $st->execute([$id]);
     $p = $st->fetch(PDO::FETCH_ASSOC);
     if (!$p) throw new InvalidArgumentException('Program ' . $id . ' not found.');
-    $from = iti_texts_source($p);
+    $from = $from ?? iti_texts_source($p, $to);
     $out = ['from' => $from, 'items' => [], 'targets' => []];
     if ($from === $to) return $out;
     iti_transfers_schema($db);
@@ -186,10 +207,11 @@ function iti_texts_collect(PDO $db, int $id, string $to, bool $all = false): arr
 /**
  * Write translations [key => text] into language $to. Unknown keys are ignored.
  * $overwrite = false → only empty targets are written (edited translations kept).
+ * $from = the source language the texts were collected from (null = the default, as iti_texts_collect()).
  * Returns ['written' => n, 'skipped' => [keys], 'unknown' => [keys]].
  */
-function iti_texts_save(PDO $db, int $id, string $to, array $texts, bool $overwrite = false): array {
-    $c = iti_texts_collect($db, $id, $to, true);
+function iti_texts_save(PDO $db, int $id, string $to, array $texts, bool $overwrite = false, ?string $from = null): array {
+    $c = iti_texts_collect($db, $id, $to, true, $from);
     $res = ['written' => 0, 'skipped' => [], 'unknown' => []];
     foreach ($texts as $key => $txt) {
         $key = (string)$key; $txt = trim((string)$txt);
