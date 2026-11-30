@@ -1,6 +1,6 @@
 ---
 name: ai-program
-description: Worker of "Create Program with AI": claim one seller request from the Hub queue, copy the Calc template (or take the seller's Calc already in the folder), fill the Calc with the seller's changes, build the ITI programme from the Calc, close the job (done / needs_info / failed).
+description: Worker of "Create Program with AI": claim one seller request from the Hub queue, copy the Calc template (or take the seller's Calc already in the folder), fill the Calc with the seller's changes, build the ITI program from the Calc on the closest sample and rewrite the days that differ, close the job (done / needs_info / failed).
 ---
 
 # AI program worker (one job per run)
@@ -91,22 +91,46 @@ Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/sk
 
 1. `iti_calc_plan` with `request_id`, `file` (the Calc of this job), `sheet` (the pax sheet kept), `lang` = `spec.lang`,
    `dates_indicative` = `spec.dates_indicative`, `seller` = `job.requested_by` when that user is a seller (else leave it).
-2. `blocking` / `unmapped`: map each text with **`iti_alias_propose`** (`request_id`, `type`, `text`, ids; dry run, then confirm) —
-   for this booking only. A lodge that is not in the Hub at all is never mapped to another lodge nor to "own arrangement":
-   `failed` with the reason ("lodge X not in the Hub: Roberto creates it, then Retry"). The Calc stays in the folder.
-3. No sample close enough (`sample_choice.auto` false): pass the closest `sample_id` from `ranking` only if its fit is ≥ 50 %;
-   otherwise `failed` ("no sample close enough: <ranking>"). Generating without a fitting sample leaves Roberto a memo by itself.
-4. `iti_final_from_calc` with `"confirm": true` → `program_id`. Check with `iti_program`: days, lodges, dates, price table.
+2. **Sample.** `sample_choice.auto` true → keep it. Otherwise pick yourself from `ranking` (never `failed` for this):
+   the best fit, and on a tie / within 5 points the one of the same Calc template (`spec.program` / the Calc name, e.g.
+   "ZANZIBAR DUMA SHORT" for a ZNZDumaShort Calc) and the same start / end (fly-in / fly-out Zanzibar). Pass it as `sample_id`
+   and run `iti_calc_plan` again with it: the blocking texts depend on the sample. Fit under 50 % → every day gets rewritten in
+   step 5 (the sample only gives the frame: inclusions, terms, intro); say it in `warnings`. Generating without a fitting sample
+   leaves Roberto a memo by itself (a sample is missing): nothing else to do about it.
+3. `blocking` / `unmapped` (lodges, activities **and routes**): map each text with **`iti_alias_propose`** (`request_id`, `type`,
+   `text`, ids; dry run, then confirm) — for this booking only. A route text that joins several legs ("Crater-Tarangire-Arusha/ZNZ")
+   → the road leg that ends the day (`iti_transfer_routes`: here Tarangire – Arusha); the other legs and the flight go on the day in
+   step 5. A lodge that is not in the Hub at all is never mapped to another lodge nor to "own arrangement": `failed` with the
+   reason ("lodge X not in the Hub: Roberto creates it, then Retry"). The Calc stays in the folder.
+4. `iti_final_from_calc` with `sample_id` and `"confirm": true` → `program_id`. It takes prices, pax, rooms and dates from the
+   Calc; the day texts come from the sample.
+5. **Make the days say the trip that was asked.** Read the program back (`iti_program`, `structure[]`) and compare each day with
+   the Calc row and the seller's notes / spec (the notes win on the route and the order of the visits when the Calc labels say
+   otherwise — the Calc's prices stay). A day whose title, text, destination, transfers, flights or activities name another park,
+   lodge, town or flight than the trip (e.g. the sample's Tarangire on a Manyara day, "Karatu" in the title, a day with only the
+   Calc label and no text) → rewrite it with `iti_update_day` (dry run, then confirm): `day_title_<lang>`, `narrative_<lang>`
+   (2–3 sentences in the house style of the samples: what the clients do, the meals that matter, the lodge of the night),
+   `destination_id`, and the lists — `transfers` from `iti_transfer_routes` (one per road leg; free text with `text_<lang>` only
+   when no route fits; `own_arrangement: 1` for what the clients arrange), `flights` from `iti_flight_routes`, `activities`
+   (catalogue ids, e.g. "Ngorongoro Crater game drive"; else `{custom: "Fotosafari", text_<lang>}`), meals. Write the texts in
+   **all five languages** (it, en, fr, es, de), so no sample text stays in another language. Then the program's `title_<lang>` and
+   `subtitle_<lang>` with `iti_update_program` when they are the sample's: title = "Safari <parks in order> – <client>", subtitle =
+   the parks / areas in order. Read it back once more: days, lodges, dates, price table, no name of the old sample left.
    Do not generate Word / PDF files and do not publish: the seller does that after validating.
+6. Calc labels that disagree with the notes (a day called "Crater" whose night is at Manyara): never change the seller's Calc
+   for that; write it in `warnings` ("Calc day 2 label 'Crater' — program follows the notes; fix the label before regenerating,
+   or the corrected texts are lost").
 
 ## 5. Close
 
 `POST ai_program_update {"job_id", "status": "done", "confirm": true, "result": {...}}` with:
 `calc_file`, `calc_path`, `sheet`, `program_id`, `price_pp` (F9), `price_level` (label, e.g. "STO (18 %)"), `pax_base`, `total` (F10),
-`margin` (B10), `summary` (2–4 lines in the seller's language: what you did, what differs from the template),
+`margin` (B10), `summary` (2–4 lines in the seller's language: what you did, what differs from the template, the sample used
+and its fit, which days you rewrote),
 `lodge_costs[]` {lodge, amount, basis, source (file + page), confirmed (true when it came from an approved / confirmed row)},
 `warnings[]` (everything the seller must look at: costs read for the first time, sheet edits not done, flags of the plan).
 The Hub mails the seller ("check the Calc") with all of this.
 
+A weak sample is not a failure: with the Calc done, the job closes `done` with the program and its warnings.
 Something breaks (API error you cannot fix, template missing, Calc refused twice): `status: "failed"`, `error` = what failed and
 what is already done (files in the folder), so the seller can finish by hand. Never leave a job in `working`.

@@ -34,7 +34,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   (`spec.base_calc`, `aij_folder_calcs()`, 30 Nov 2026: kept as it is, only the changes done) — + changes (pax with ages, rooms, lodges per
   template day, days to remove / add, activities with day, beach extension); the job (`iti_ai_program_jobs`) is worked by Claude Code on
   Roberto's PC (`tools/ai_program_worker.bat`, Windows task, skill `docs/skills/ai-program.md`): copy_program → fill_calc →
-  iti_final_from_calc. Questions → `needs_info` + mail, the seller answers on the page. `done` until the seller validates the Calc
+  iti_final_from_calc on the closest sample (never failed for a weak fit, 30 Nov 2026) → days that differ from the Calc / notes
+  rewritten with `iti_update_day` in all 5 languages. Questions → `needs_info` + mail, the seller answers on the page. `done` until the seller validates the Calc
   (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
   validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
