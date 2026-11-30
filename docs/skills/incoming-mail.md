@@ -57,7 +57,9 @@ Then `mail_get` once more **with** `request_id` = the new request (logs the clie
 when clear. First without `confirm` (check `dup_flag`: possible / definite → add it anyway, the job holds it, say so),
 then with `"confirm": true`. A 409 "already in Incoming / already handled" → skip it.
 The job runs every hour at minute 10: Italian → Nuru / Anderson / Asia, English → Agustin (Nuru / Anderson when he has many
-more or is on leave), other languages → Agustin / Nuru / Anderson. In **shadow mode** it only proposes (column "Auto" in
+more or is on leave; an Italian client writing in English → the least loaded of Agustin / Nuru / Anderson: the job
+recognises them from the email / phone / name, so `language` stays the language the mail is written in), other languages →
+Agustin / Nuru / Anderson. In **shadow mode** it only proposes (column "Auto" in
 Incoming) and Roberto approves; once live it creates the request and notifies the seller. Never `create_request` for a lead
 you put in Incoming.
 

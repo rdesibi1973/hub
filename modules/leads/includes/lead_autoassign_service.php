@@ -17,7 +17,8 @@
  * Every lead is evaluated once (lead_autoassign.staging_id); a held lead stays in Incoming for a person.
  *
  * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia; English → Agustin, Nuru and Anderson help when he
- * has many more than them or is on leave; other languages → Agustin / Nuru / Anderson (translator / AI); Asia Italian
+ * has many more than them or is on leave; English from an Italian client (la_italian_origin(): email .it, +39, Italian
+ * form, name, IP …; 30 Nov 2026) → the least loaded of Agustin / Nuru / Anderson; other languages → Agustin / Nuru / Anderson (translator / AI); Asia Italian
  * only; Daniela and Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
  * folder tag EleonoraOngaro. Agencies, spam, duplicates, unknown language → held + mail.
  *
@@ -91,6 +92,36 @@ const LA_FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.it', 'ya
     'me.com', 'mac.com', 'aol.com', 'libero.it', 'virgilio.it', 'tiscali.it', 'alice.it', 'tin.it', 'fastwebnet.it', 'email.it',
     'gmx.com', 'gmx.de', 'gmx.net', 'web.de', 't-online.de', 'orange.fr', 'free.fr', 'wanadoo.fr', 'laposte.net', 'sfr.fr',
     'proton.me', 'protonmail.com', 'mail.com', 'zoho.com', 'yandex.com', 'qq.com', 'bluewin.ch', 'pec.it', 'inwind.it', 'katamail.com'];
+
+// ── Italian client writing in English (Roberto, 30 Nov 2026) ─────────────────
+// Points per signal; >= LA_IT_ORIGIN_MIN → the English lead goes to the least loaded of Agustin / Nuru / Anderson
+// (en + en_help pools) instead of Agustin first. Strong = 2: email .it, phone +39 / Italian mobile, Italian HubSpot form,
+// "Italy / Italian" in the text, Italian first name + Italian-style surname. Medium = 1: first name or surname alone,
+// an Italian city / airport in the text, HubSpot IP country Italy.
+const LA_IT_ORIGIN_MIN = 2;
+const LA_IT_FIRSTNAMES = ['alessandro', 'alessandra', 'alessia', 'alberto', 'alberta', 'aldo', 'alfredo', 'alice', 'ambra', 'andrea',
+    'angelo', 'angela', 'anna', 'annalisa', 'antonella', 'antonio', 'antonietta', 'arianna', 'armando', 'arturo', 'aurora', 'barbara',
+    'beatrice', 'benedetta', 'bruno', 'camilla', 'carla', 'carlo', 'carlotta', 'carmela', 'carmine', 'caterina', 'cecilia', 'chiara',
+    'claudia', 'claudio', 'corrado', 'cristiano', 'cristina', 'damiano', 'daniela', 'daniele', 'dario', 'davide', 'debora', 'denis',
+    'diego', 'domenico', 'donatella', 'edoardo', 'elena', 'eleonora', 'elisa', 'elisabetta', 'emanuela', 'emanuele', 'emma',
+    'enrico', 'enrica', 'enzo', 'erika', 'ernesto', 'ettore', 'fabio', 'fabiola', 'fabrizio', 'fabrizia', 'federica', 'federico',
+    'filippo', 'fiorella', 'flavia', 'flavio', 'francesca', 'francesco', 'franco', 'gabriele', 'gabriella', 'gaetano', 'giacomo',
+    'gianluca', 'gianluigi', 'gianmarco', 'gianni', 'giada', 'gilberto', 'gino', 'giorgia', 'giorgio', 'giovanna', 'giovanni',
+    'giulia', 'giuliana', 'giuliano', 'giulio', 'giuseppe', 'giuseppina', 'graziella', 'guido', 'ilaria', 'irene', 'isabella',
+    'ivan', 'ivana', 'jacopo', 'lara', 'laura', 'leonardo', 'letizia', 'lia', 'lidia', 'lisa', 'lorella', 'lorena', 'lorenzo',
+    'loredana', 'luca', 'lucia', 'luciana', 'luciano', 'lucio', 'ludovica', 'luigi', 'luisa', 'manuel', 'manuela', 'marcello',
+    'marco', 'margherita', 'maria', 'mariangela', 'marina', 'mario', 'marisa', 'marta', 'martina', 'massimiliano', 'massimo',
+    'matilde', 'matteo', 'mattia', 'maurizio', 'mauro', 'michela', 'michele', 'mirella', 'monica', 'nadia', 'nicola', 'nicolò',
+    'nicolo', 'noemi', 'ornella', 'paola', 'paolo', 'pasquale', 'patrizia', 'pier', 'pierluigi', 'piero', 'pietro', 'raffaele',
+    'raffaella', 'renato', 'riccardo', 'rita', 'roberta', 'roberto', 'rocco', 'romano', 'rosa', 'rossana', 'rossella', 'salvatore',
+    'samuele', 'sandro', 'sara', 'serena', 'sergio', 'silvia', 'silvio', 'simona', 'simone', 'sofia', 'stefania', 'stefano',
+    'tiziana', 'tiziano', 'tommaso', 'umberto', 'valentina', 'valentino', 'valeria', 'valerio', 'vanessa', 'vincenzo', 'viola',
+    'virginia', 'vittoria', 'vittorio'];
+// Italian-style surname: ends in -i (Rossi, Bianchi) or a typical suffix (-ello, -etto, -ino, -one, -ucci, -azzo …).
+const LA_IT_SURNAME_RE = '/(?:[^aeiou]i|ii|ello|ella|etto|etta|ino|ina|one|ucci|uccio|acci|accio|azzo|azza|izzo|ozzo|uzzo|otto|otta|aro|ero|iero|ardo|aldo|ese|asso|ato|ito|oso|osa|ano|enzo)$/u';
+const LA_IT_PLACES_RE = '/\b(milano|milan|roma|rome|fiumicino|malpensa|linate|torino|turin|napoli|naples|venezia|venice|bologna|firenze|'
+    . 'florence|verona|bergamo|orio al serio|genova|genoa|palermo|catania|bari|pisa|cagliari|trieste|padova|padua|brescia|sardinia|'
+    . 'sardegna|sicily|sicilia|tuscany|toscana|lombardy|lombardia|piedmont|piemonte|puglia|apulia)\b/iu';
 
 // ── Schema ───────────────────────────────────────────────────────────────────
 
@@ -277,13 +308,23 @@ function la_available(array $names, array $sellers): array {
     return $out;
 }
 
-/** Seller for a language group with the reason. → ['seller' => array|null, 'reason' => string]. */
-function la_choose(string $group, array $sellers, array $loads, array $extra): array {
+/**
+ * Seller for a language group with the reason. → ['seller' => array|null, 'reason' => string].
+ * $itOrigin (la_italian_origin()['why'], '' = no): an English lead from an Italian client goes to the least loaded of
+ * the en + en_help pools (Agustin / Nuru / Anderson) instead of Agustin first.
+ */
+function la_choose(string $group, array $sellers, array $loads, array $extra, string $itOrigin = ''): array {
     $pools = la_pools();
     $load = function ($n) use ($sellers, $loads, $extra) {
         $id = $sellers[$n]['agent_id'];
         return (int)($loads[$id]['d7'] ?? 0) + (int)($extra[$id] ?? 0);
     };
+    if ($group === 'en' && $itOrigin !== '') {
+        $names = la_available(array_values(array_unique(array_merge($pools['en'], $pools['en_help']))), $sellers);
+        $s = la_pick($names, $sellers, $loads, $extra);
+        return ['seller' => $s, 'reason' => $s ? sprintf('inglese, cliente italiano (%s) → %s, il meno carico fra %s (7 gg %d, aperte %d)',
+                                                        $itOrigin, $s['name'], implode(' / ', $names), $s['load'], $s['open']) : ''];
+    }
     if ($group === 'en') {
         $main = la_available($pools['en'], $sellers);
         $help = la_available($pools['en_help'], $sellers);
@@ -407,6 +448,56 @@ function la_detect_language(array $lead, string $given = ''): array {
     return ['lang' => '', 'group' => '', 'why' => 'nessun indizio'];
 }
 
+/**
+ * Italian client whatever the language they write in (used for English leads).
+ * → ['it' => bool, 'score' => int, 'why' => 'dominio .it + nome Marco Rossi' | ''].
+ */
+function la_italian_origin(array $lead): array {
+    $pts = 0; $why = [];
+    $add = function (int $p, string $w) use (&$pts, &$why) { $pts += $p; $why[] = $w; };
+
+    $email = strtolower(trim((string)($lead['email'] ?? '')));
+    if (preg_match('/@[^@\s]+\.it$/', $email)) $add(2, 'email .it');
+
+    $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
+    if (preg_match('/^(\+|00)39/', $phone) || preg_match('/^393\d{8,9}$/', $phone)) $add(2, 'telefono +39');
+    elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(2, 'cellulare italiano');
+
+    $raw = la_raw($lead);
+    $itForm = false;
+    foreach (LA_FIELDS_IT as $f) if (isset($raw[$f])) { $itForm = true; break; }
+    if (!$itForm) {
+        foreach ($raw as $k => $v) {
+            if (strpos($k, 'cf:') === 0 && preg_match('/nome|cognome|persone|periodo|viaggio|messaggio|partenza|richiesta/', $k)) { $itForm = true; break; }
+        }
+    }
+    if (!$itForm && preg_match('/\b(ita|italian|italiano)\b|richiesta|preventivo|contatt/', strtolower((string)($raw['recent_conversion_event_name'] ?? '')))) $itForm = true;
+    if ($itForm) $add(2, 'modulo italiano');
+
+    $ipc = strtolower(trim((string)($raw['ip_country_code'] ?? '')));
+    $ipn = strtolower(trim((string)($raw['ip_country'] ?? '')));
+    if ($ipc === 'it' || in_array($ipn, ['italy', 'italia', 'it'], true)) $add(1, 'IP in Italia');
+
+    $text = la_free_text($lead);
+    if (preg_match('/\b(italy|italia|italian[oi]?|italians)\b/iu', $text, $m)) $add(2, 'testo: "' . $m[1] . '"');
+    elseif (preg_match(LA_IT_PLACES_RE, $text, $m)) $add(1, 'testo: "' . $m[1] . '"');
+
+    // Name: first token in the Italian first-name list, last token Italian-style; both = strong, one = medium.
+    $name = mb_strtolower(trim((string)($lead['customer_name'] ?? '')));
+    if ($name !== '' && strpos($name, '@') === false) {
+        $tok = preg_split('/[^\p{L}\']+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
+        $first = $tok[0] ?? '';
+        $last  = count($tok) > 1 ? $tok[count($tok) - 1] : '';
+        $fn = $first !== '' && in_array($first, LA_IT_FIRSTNAMES, true);
+        $sn = mb_strlen($last) >= 4 && preg_match(LA_IT_SURNAME_RE, $last);
+        $orig = trim((string)$lead['customer_name']);
+        if ($fn && $sn) $add(2, 'nome ' . $orig);
+        elseif ($fn)    $add(1, 'nome di battesimo ' . ($tok[0] ?? ''));
+        elseif ($sn)    $add(1, 'cognome ' . $last);
+    }
+    return ['it' => $pts >= LA_IT_ORIGIN_MIN, 'score' => $pts, 'why' => implode(' + ', $why)];
+}
+
 /** Email domains of the agencies and their contacts (lower case). */
 function la_agency_domains(PDO $db): array {
     static $cache = null;
@@ -496,12 +587,13 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
 
     $lg = la_detect_language($lead, $givenLang);
     $directTag = preg_match('/eleonora\s*ongaro/iu', $all) ? 'EleonoraOngaro' : '';
+    $ito = $lg['group'] === 'en' ? la_italian_origin($lead) : ['it' => false, 'why' => ''];
 
     $out = ['decision' => 'hold', 'agent_id' => null, 'agent_name' => null, 'language' => $lg['lang'], 'lang_why' => $lg['why'],
-            'direct_tag' => $directTag, 'reason' => '', 'flags' => []];
+            'it_origin' => $ito['it'] ? $ito['why'] : '', 'direct_tag' => $directTag, 'reason' => '', 'flags' => []];
     if ($lg['group'] === '') $flags['language'] = $lg['why'];
     if (!$flags) {
-        $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra']);
+        $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra'], $ito['it'] ? $ito['why'] : '');
         if ($c['seller']) {
             $out['decision'] = 'assign';
             $out['agent_id'] = (int)$c['seller']['agent_id'];

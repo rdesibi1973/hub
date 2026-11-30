@@ -272,6 +272,8 @@ function hs_fetch_contacts(int $since): array {
         'numero_di_persone', 'periodo', 'message', 'destinazioni', 'destinations',
         // Booking Form EN custom fields
         'name', 'surname', 'number_of_people', 'period', 'other_info_and_requests',
+        // Country of the visitor's IP (HubSpot default properties): Italian client writing in English (lead_autoassign)
+        'ip_country', 'ip_country_code',
     ];
 
     // ── Pass 1: brand-new contacts (createdate >= $since) ────────────────────
@@ -373,6 +375,7 @@ function hs_fetch_tickets(int $since): array {
         'nome_cognome','numero_whatsapp',
         'ibotdestinazioni','ibotperiodo','attivita','durata','livello_sistemazione',
         'numero_di_persone','periodo','message','destinazioni','destinations',
+        'ip_country','ip_country_code',
     ]);
     $leads = [];
 
@@ -955,6 +958,7 @@ if (!defined('HS_INCLUDED')) {
             'attivita','durata','livello_sistemazione',
             'numero_di_persone','periodo','message','destinazioni','destinations',
             'number_of_people','period','other_info_and_requests','surname','name',
+            'ip_country','ip_country_code',
         ]);
         try {
             $contact = hs_curl(

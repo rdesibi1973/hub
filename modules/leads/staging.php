@@ -294,7 +294,9 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
     </div>
     <div class="la-note">
       Rules: Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
-      (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is on leave);
+      (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is on leave;
+      Italian clients writing in English — email .it, +39, Italian form, name, IP — go to the least loaded of
+      <?= h(implode(' / ', array_unique(array_merge($la['pools']['en'], $la['pools']['en_help'])))) ?>);
       other languages → <?= h(implode(' / ', $la['pools']['other'])) ?>. Agencies, spam, duplicates and unclear leads stay here and Roberto gets a mail.
       <?php if ($la['mode'] === 'shadow'): ?>
         <br><b>Shadow mode</b>: the job creates nothing, it only proposes (column "Auto").

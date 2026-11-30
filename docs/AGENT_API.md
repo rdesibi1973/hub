@@ -429,7 +429,11 @@ mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoas
 `includes/lead_autoassign_service.php`, `la_run()`) syncs HubSpot, evaluates every new lead once and assigns it:
 
 - **Italian** → Nuru / Anderson / Asia; **English** → Agustin, with Nuru / Anderson when he has many more direct requests
-  in 7 days (> 1.5 × their average + 2) or is on leave; **other languages** → Agustin / Nuru / Anderson (translator / AI).
+  in 7 days (> 1.5 × their average + 2) or is on leave; **English from an Italian client** (30 Nov 2026,
+  `la_italian_origin()`: 2 points needed — email `.it`, +39 / Italian mobile, Italian HubSpot form, "Italy / Italian" in
+  the text, Italian first name + Italian-style surname = 2 each; first name or surname alone, Italian city / airport in the
+  text, HubSpot `ip_country` Italy = 1 each) → the least loaded of Agustin / Nuru / Anderson, reason and signals in the
+  proposal (`it_origin`); **other languages** → Agustin / Nuru / Anderson (translator / AI).
   Inside a pool: the seller with the fewest direct requests assigned in the last 7 days, then fewest open requests.
   Leave = `leave_entries` today. Daniela and Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS`.
 - Language: the client's text (stop words), else the Italian / English form fields, else the email domain / +39; iBot uses
