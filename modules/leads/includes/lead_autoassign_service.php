@@ -116,9 +116,14 @@ const LA_IT_FIRSTNAMES = ['alessandro', 'alessandra', 'alessia', 'alberto', 'alb
     'raffaella', 'renato', 'riccardo', 'rita', 'roberta', 'roberto', 'rocco', 'romano', 'rosa', 'rossana', 'rossella', 'salvatore',
     'samuele', 'sandro', 'sara', 'serena', 'sergio', 'silvia', 'silvio', 'simona', 'simone', 'sofia', 'stefania', 'stefano',
     'tiziana', 'tiziano', 'tommaso', 'umberto', 'valentina', 'valentino', 'valeria', 'valerio', 'vanessa', 'vincenzo', 'viola',
-    'virginia', 'vittoria', 'vittorio'];
+    'virginia', 'vittoria', 'vittorio',
+    // added after the backtest on 12 months of direct requests (30 Nov 2026)
+    'erica', 'gaia', 'annabella', 'sabrina', 'cinzia', 'carola', 'nives', 'loretta', 'mirko', 'gianfranco', 'giancarlo', 'pierpaolo',
+    'fulvio', 'ugo', 'elio', 'ottavio', 'ludovico', 'oreste', 'marcella', 'rosanna', 'assunta', 'concetta', 'gioia', 'nunzio',
+    'emiliano', 'cesare', 'achille', 'attilio', 'aurelio', 'ennio', 'fausto', 'ferdinando', 'osvaldo', 'rodolfo', 'tullio', 'ezio',
+    'dino', 'lucrezia', 'ginevra', 'ilenia', 'mariachiara', 'annachiara', 'eugenia', 'delio', 'giorgina', 'luana', 'milena'];
 // Italian-style surname: ends in -i (Rossi, Bianchi) or a typical suffix (-ello, -etto, -ino, -one, -ucci, -azzo …).
-const LA_IT_SURNAME_RE = '/(?:[^aeiou]i|ii|ello|ella|etto|etta|ino|ina|one|ucci|uccio|acci|accio|azzo|azza|izzo|ozzo|uzzo|otto|otta|aro|ero|iero|ardo|aldo|ese|asso|ato|ito|oso|osa|ano|enzo)$/u';
+const LA_IT_SURNAME_RE = '/(?:[^aeiou]i|ii|lai|[^aeiou]io|sso|ello|ella|etto|etta|ino|ina|one|ucci|uccio|acci|accio|azzo|azza|izzo|ozzo|uzzo|otto|otta|aro|ero|iero|ardo|aldo|ese|asso|ato|ito|oso|osa|ano|enzo)$/u';
 const LA_IT_PLACES_RE = '/\b(milano|milan|roma|rome|fiumicino|malpensa|linate|torino|turin|napoli|naples|venezia|venice|bologna|firenze|'
     . 'florence|verona|bergamo|orio al serio|genova|genoa|palermo|catania|bari|pisa|cagliari|trieste|padova|padua|brescia|sardinia|'
     . 'sardegna|sicily|sicilia|tuscany|toscana|lombardy|lombardia|piedmont|piemonte|puglia|apulia)\b/iu';
@@ -461,7 +466,7 @@ function la_italian_origin(array $lead): array {
 
     $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
     if (preg_match('/^(\+|00)39/', $phone) || preg_match('/^393\d{8,9}$/', $phone)) $add(2, 'telefono +39');
-    elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(2, 'cellulare italiano');
+    elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(1, 'cellulare italiano?');   // 1 only: US numbers (305…, 312…) look the same
 
     $raw = la_raw($lead);
     $itForm = false;
@@ -483,7 +488,8 @@ function la_italian_origin(array $lead): array {
     elseif (preg_match(LA_IT_PLACES_RE, $text, $m)) $add(1, 'testo: "' . $m[1] . '"');
 
     // Name: first token in the Italian first-name list, last token Italian-style; both = strong, one = medium.
-    $name = mb_strtolower(trim((string)($lead['customer_name'] ?? '')));
+    // "MattiaNiccolai" → "Mattia Niccolai" before lower-casing
+    $name = mb_strtolower(preg_replace('/(\p{Ll})(\p{Lu})/u', '$1 $2', trim((string)($lead['customer_name'] ?? ''))));
     if ($name !== '' && strpos($name, '@') === false) {
         $tok = preg_split('/[^\p{L}\']+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
         $first = $tok[0] ?? '';
