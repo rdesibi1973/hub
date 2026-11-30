@@ -41,6 +41,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | notify_request_agent | POST D | `request_id*`, `note` | rimanda la mail "new request assigned" al venditore; 400 se agente 14 / senza e-mail | L322 |
 | incoming_add | POST D | `customer_name*`, `email` o `phone`*, `text*`, `message_id`, `mail_date`, `subject`, `language`, `destination`, `period`, `pax` | mail di un cliente privato su info@ → Incoming (fonte Email), la assegna il job orario; 409 se già presente (skill incoming-mail) | L444 (intro L426) |
 | incoming_assign_status | GET | `days` | carico venditori, modalità ombra/live, ultimi giri, proposta per ogni lead in Incoming | L460 |
+| incoming_italian_backtest | GET | `months`, `all` | regole lingua / cliente italiano applicate alle richieste dirette passate, per venditore | L471 |
 | incoming_assign_run | POST D | — | prova = valuta senza scrivere; confirm = giro vero (sync HubSpot, mail) | L467 |
 | pipeline_list / pipeline_move | GET / POST D | `agent`… / `request_id`, colonna | | L337 / L360 |
 | timeline_list / timeline_add / timeline_update | GET / POST | `request_id*`, `event_type*`, `title*`, `body`, `next_step` | timeline_add scrive subito (no confirm) | L2646 |

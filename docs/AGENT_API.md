@@ -468,6 +468,13 @@ leave_today, leave_until, error, today, d7, d30 (direct assigned), agency_d7, op
 language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
 held_then_removed, assigned_then_removed}}`.
 
+#### `incoming_italian_backtest` (GET, read-only)
+`months` (default 12, ≤ 36), `all` (1 = every row, else the English ones). The language and Italian-client rules applied
+to past direct requests (`channel` direct or `-Drct)` in the folder), to see who got the Italian clients writing in English.
+No HubSpot raw data on requests, so the IP country / form fields don't count. → `{ok, months, total, by_agent {agent: {it,
+en, en_it_origin, other, unknown}}, rows [{id, agent, status, date_received, customer_name, email_domain, lang, lang_why,
+it_score, it_why}]}`.
+
 #### `incoming_assign_run` (POST)
 Dry run: evaluates the Incoming leads not checked yet and returns the decisions — nothing written, no HubSpot sync.
 `"confirm": true`: a real run now (sync, record, mail; creates requests only with `LEAD_AUTOASSIGN_LIVE`).

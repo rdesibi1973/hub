@@ -837,6 +837,45 @@ function la_record_outcome(PDO $db, int $stagingId, string $action, ?int $agentI
 // ── Status (page, Agent API) ─────────────────────────────────────────────────
 
 /**
+ * Read-only check of the language / Italian-client rules on past direct requests (Agent API incoming_italian_backtest).
+ * requests have no HubSpot raw_data, so the IP country and the form fields don't count here (email, phone, name, text do).
+ * → ['months', 'total', 'by_agent' => [agent => {it, en, en_it_origin, other, unknown}], 'rows' => [{id, agent, status,
+ *    date_received, customer_name, email_domain, lang, lang_why, it_score, it_why}]] (rows: English ones only unless $all).
+ */
+function la_backtest(PDO $db, int $months = 12, bool $all = false): array {
+    $st = $db->prepare("SELECT r.id, r.customer_name, r.email, r.whatsapp, r.initial_request, r.source, r.status, r.date_received,
+                               a.name AS agent_name
+                        FROM requests r LEFT JOIN agents a ON a.id = r.agent_id
+                        WHERE (r.channel = 'direct' OR r.practice_code LIKE '%-Drct)%')
+                          AND r.date_received >= DATE_SUB(CURDATE(), INTERVAL ? MONTH)
+                        ORDER BY r.id DESC");
+    $st->execute([$months]);
+    $by = []; $rows = []; $total = 0;
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $total++;
+        $lead = ['customer_name' => $r['customer_name'], 'email' => $r['email'], 'phone' => $r['whatsapp'],
+                 'initial_request' => $r['initial_request'], 'source' => $r['source'], 'raw_data' => ''];
+        $lg  = la_detect_language($lead);
+        $ito = la_italian_origin($lead);
+        $ag  = $r['agent_name'] ?: '(nessuno)';
+        $by[$ag] = $by[$ag] ?? ['it' => 0, 'en' => 0, 'en_it_origin' => 0, 'other' => 0, 'unknown' => 0];
+        $g = $lg['group'];
+        if ($g === 'en' && $ito['it']) $by[$ag]['en_it_origin']++;
+        elseif ($g === '') $by[$ag]['unknown']++;
+        else $by[$ag][$g]++;
+        if ($all || $g === 'en') {
+            $email = (string)$r['email'];
+            $rows[] = ['id' => (int)$r['id'], 'agent' => $ag, 'status' => $r['status'], 'date_received' => $r['date_received'],
+                       'customer_name' => $r['customer_name'],
+                       'email_domain' => ($p = strrpos($email, '@')) !== false ? strtolower(substr($email, $p + 1)) : '',
+                       'lang' => $lg['lang'], 'lang_why' => $lg['why'], 'it_score' => $ito['score'], 'it_why' => $ito['why']];
+        }
+    }
+    ksort($by);
+    return ['months' => $months, 'total' => $total, 'by_agent' => $by, 'rows' => $rows];
+}
+
+/**
  * → ['mode', 'pools', 'sellers' => [{name, agent_id, agent_name, active, langs, leave_today, leave_until, error, today, d7,
  *    d30, agency_d7, open, open_direct}], 'next' => {it, en, other: {agent, reason}|null}, 'runs' => [last 8],
  *    'proposals' => [staging_id => {decision, agent_id, agent, language, direct_tag, reason, flags, evaluated_at}],

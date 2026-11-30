@@ -4421,6 +4421,12 @@ try {
         agent_out(['ok' => true] + la_status($db, max(1, min(180, (int)($in['days'] ?? 30)))));
     }
 
+    // Read-only: language / Italian-client rules applied to past direct requests (no names of fields beyond the email domain).
+    case 'incoming_italian_backtest': {
+        require_once __DIR__ . '/includes/lead_autoassign_service.php';
+        agent_out(['ok' => true] + la_backtest($db, max(1, min(36, (int)($in['months'] ?? 12))), !empty($in['all'])));
+    }
+
     // One run now. Dry run: evaluate the leads not checked yet and return the decisions, nothing written (no HubSpot sync).
     // confirm: a real run (sync, record, mail; creates the requests only with LEAD_AUTOASSIGN_LIVE).
     case 'incoming_assign_run': {
@@ -4546,7 +4552,7 @@ try {
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
-            'incoming_add', 'incoming_assign_status', 'incoming_assign_run',
+            'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
         ]]);
     }
 } catch (Throwable $e) {
