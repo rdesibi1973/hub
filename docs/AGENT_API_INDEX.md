@@ -120,7 +120,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | save_invoice_pdf | POST | `invoice_id`, `overwrite`, `folder_path` | | L1630 |
 | send_invoice_email | POST D | `invoice_id*` | | L1638 |
 | import_zoho_invoice | POST D | `invoice_number*`, `issue_date*`, `bill_to_name*`, items | vecchie INV-… | L1655 |
-| update_folder_status | POST D | `request_id`, `status*` (PROGRESS/PROVISIONAL/DEPOSIT/BALANCE/BALANCE-CASH/PAID) | | L1622 |
+| update_folder_status | POST D | `request_id` (or `invoice_id` / `invoice_number`), `status*` (PROGRESS/PROVISIONAL/DEPOSIT/BALANCE/BALANCE-CASH/PAID) — no invoice needed | | L1622 |
 | list_credit_notes / cn_migrate_legacy / create_credit_note / apply_credit_note / refund_credit_note / update_credit_note / save_credit_note_pdf | GET / POST D | `invoice_id`, `amount`, `reason`, `credit_note_id` | | L1543–L1601 |
 
 ## Memo e routine

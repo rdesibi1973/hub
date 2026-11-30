@@ -545,7 +545,18 @@ function agent_credit_note_out(PDO $db, array $c): array {
 /** The invoice's Dropbox folder as data, or null when no request / folder is linked. */
 function agent_invoice_folder(PDO $db, int $invId): ?array {
     $r = inv_linked_request($db, $invId);
-    if (!$r) return null;
+    return $r ? agent_request_folder_out($r) : null;
+}
+
+/** A request's Dropbox folder as data (same shape as agent_invoice_folder()), or null when the request does not exist. */
+function agent_request_folder(PDO $db, int $requestId): ?array {
+    $st = $db->prepare("SELECT * FROM requests WHERE id = ?");
+    $st->execute([$requestId]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    return $r ? agent_request_folder_out($r) : null;
+}
+
+function agent_request_folder_out(array $r): array {
     return [
         'request_id'     => (int)$r['id'],
         'customer_name'  => $r['customer_name'],
@@ -2983,45 +2994,82 @@ try {
     }
 
     // ── update_folder_status ─────────────────────────────────────────────────
-    // Rename the invoice's Dropbox folder to …_DEPOSIT / _BALANCE / _PAID …
-    // (same as "Update Folder" on the invoice page). Preview unless "confirm": true.
+    // Rename a request's Dropbox folder to …_PROGRESS / _PROVISIONAL / _DEPOSIT / _BALANCE / _PAID …
+    // (same as "Update Folder" on the invoice page). By request_id — no invoice needed (PROVISIONAL comes
+    // before invoicing) — or by invoice_id / invoice_number (its request). Preview unless "confirm": true.
     case 'update_folder_status': {
         agent_require_method('POST');
-        $inv   = agent_invoice($db, $in);
-        $id    = (int)$inv['id'];
+        agent_invoice_lib();
+        $reqId = (int)($in['request_id'] ?? 0);
+        $invId = null;
+        if (!empty($in['invoice_id']) || trim((string)($in['invoice_number'] ?? '')) !== '') {
+            $inv   = agent_invoice($db, $in);
+            $invId = (int)$inv['id'];
+            $invRq = (int)($inv['request_id'] ?? 0);
+            if ($reqId > 0 && $invRq !== $reqId) {
+                $agentReqId = $reqId;
+                agent_fail('Invoice ' . $inv['invoice_number'] . ' belongs to ' . ($invRq ? 'request ' . $invRq : 'no request')
+                           . ', not request ' . $reqId, 409);
+            }
+            if ($reqId <= 0) {
+                if ($invRq <= 0) agent_fail('Invoice ' . $inv['invoice_number'] . ' has no linked request / Dropbox folder', 409);
+                $reqId = $invRq;
+            }
+        }
+        if ($reqId <= 0) agent_fail('request_id (or invoice_id / invoice_number) is required');
+        $agentReqId = $reqId;
         $label = strtoupper(trim((string)($in['status'] ?? '')));
         if ($label === 'PAID') $label = 'FULLY PAID';
         if (!array_key_exists($label, FOLDER_TAG_OPTIONS)) agent_fail('status must be one of: ' . implode(', ', array_keys(FOLDER_TAG_OPTIONS)));
-        $folder = agent_invoice_folder($db, $id);
-        if (!$folder || !$folder['folder']) agent_fail('Invoice ' . $inv['invoice_number'] . ' has no linked request / Dropbox folder', 409);
-        $preview = ['current' => $folder['folder'], 'new_name' => inv_folder_new_name($folder['folder'], $label),
+        $folder = agent_request_folder($db, $reqId);
+        if (!$folder) agent_fail('Request ' . $reqId . ' not found', 404);
+        if (!$folder['folder']) agent_fail('Request ' . $reqId . ' has no Dropbox folder', 409);
+        $preview = ['request_id' => $reqId, 'current' => $folder['folder'], 'new_name' => inv_folder_new_name($folder['folder'], $label),
                     'new_tag' => FOLDER_TAG_OPTIONS[$label], 'group_folder' => $folder['group_folder']];
+        // Payment tags: a hint when the request's invoices do not match — never blocks (the status is Roberto's call).
+        $warnings = [];
+        if (in_array($preview['new_tag'], ['DEPOSIT', 'BALANCE', 'BALANCE-CASH', 'PAID'], true)) {
+            $st = $db->prepare("SELECT invoice_number, amount_paid, balance_due FROM invoices
+                                 WHERE request_id = ? AND status NOT IN ('Cancelled','Void') ORDER BY id");
+            $st->execute([$reqId]);
+            $invs = $st->fetchAll(PDO::FETCH_ASSOC);
+            if (!$invs) {
+                $warnings[] = 'Request ' . $reqId . ' has no active invoice.';
+            } else {
+                $due  = array_sum(array_map(fn($i) => max(0.0, (float)$i['balance_due']), $invs));
+                $paid = array_sum(array_map(fn($i) => (float)$i['amount_paid'], $invs));
+                if ($preview['new_tag'] === 'PAID' && $due > 0.005)
+                    $warnings[] = 'PAID but the active invoices still have ' . round($due, 2) . ' due.';
+                if (in_array($preview['new_tag'], ['BALANCE', 'BALANCE-CASH'], true) && $paid <= 0.005)
+                    $warnings[] = $preview['new_tag'] . ' (deposit received) but no payment is recorded on the active invoices.';
+            }
+        }
+        if ($warnings) $preview['warnings'] = $warnings;
         if ($preview['new_name'] === $preview['current']) {
             agent_out(array_merge(['ok' => true, 'dry_run' => empty($in['confirm']), 'unchanged' => true,
                                    'message' => 'Folder already has the ' . $preview['new_tag'] . ' tag — nothing to do.'], $preview));
         }
         // Out of _PROGRESS: the booking check must have passed (booking_gate_service.php) — 409 also on the dry run.
-        $linked = inv_linked_request($db, $id);
-        if ($linked && trim((string)($linked['group_folder'] ?? '')) === '' && empty($in['confirm'])) {   // confirmed: checked in inv_update_folder_status()
+        if (trim((string)($folder['group_folder'] ?? '')) === '' && empty($in['confirm'])) {   // confirmed: checked in req_update_folder_status()
             require_once __DIR__ . '/includes/booking_gate_service.php';
-            $gate = booking_gate_check($db, (int)$linked['id'], $preview['current'], $preview['new_name'], null, 'api', true);
+            $gate = booking_gate_check($db, $reqId, $preview['current'], $preview['new_name'], null, 'api', true);
             if ($gate['gated']) $preview['booking_gate'] = $gate;
-            if ($gate['refused']) { $agentReqId = (int)$linked['id']; agent_fail(booking_gate_message($gate), 409, $preview); }
+            if ($gate['refused']) agent_fail(booking_gate_message($gate), 409, $preview);
         }
         if (empty($in['confirm'])) {
             agent_out(array_merge(['ok' => true, 'dry_run' => true,
                                    'message' => 'Dry run — nothing renamed. Resend with "confirm": true to rename the folder.'], $preview));
         }
         try {
-            $res = inv_update_folder_status($db, $id, $label, null, 'api');
+            $res = req_update_folder_status($db, $reqId, $label, null, 'api', $invId);
         } catch (BookingGateRefused $e) {
             agent_fail($e->getMessage(), 409, $preview + ['booking_gate' => $e->gate]);
         } catch (Throwable $e) {
             agent_fail($e->getMessage(), 502, $preview);
         }
-        agent_out(['ok' => true, 'dry_run' => false, 'old_name' => $preview['current'], 'new_name' => $res['new_name'],
+        agent_out(['ok' => true, 'dry_run' => false, 'request_id' => $reqId, 'old_name' => $preview['current'], 'new_name' => $res['new_name'],
                    'new_tag' => $res['new_tag'], 'dropbox_url' => $res['new_url'], 'group_msg' => $res['group_msg'],
-                   'folder' => agent_invoice_folder($db, $id)]);
+                   'folder' => agent_request_folder($db, $reqId)] + ($warnings ? ['warnings' => $warnings] : []));
     }
 
     // ── save_invoice_pdf ─────────────────────────────────────────────────────

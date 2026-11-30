@@ -1965,10 +1965,18 @@ curl -sH "$H" "$U?action=cn_migrate_legacy"                                     
 ```
 
 ### `update_folder_status` (POST)
-`status`* = `PROGRESS`|`PROVISIONAL`|`DEPOSIT`|`BALANCE`|`BALANCE-CASH`|`FULLY PAID` (`PAID` accepted).
+`request_id`* — or `invoice_id` / `invoice_number` (its request) —, `status`* =
+`PROGRESS`|`PROVISIONAL`|`DEPOSIT`|`BALANCE`|`BALANCE-CASH`|`FULLY PAID` (`PAID` accepted).
+**No invoice is needed** for any status: `PROVISIONAL` (lodges on option, agency not confirmed yet) and `PROGRESS`
+come before invoicing; for the payment tags the status is Roberto's call. `request_id` + an invoice of another
+request → 409. Logic: `req_update_folder_status()` in `modules/invoices/includes/invoice_service.php`
+(the invoice page's **Update Folder** goes through it too).
 Renames the booking's Dropbox folder tag (`_CK` stays last), sets `requests.payment_status`
-(DEPOSIT → Deposit, BALANCE → Balance, BALANCE-CASH → Balance-Cash, PAID → Paid), and re-tags the GRP
-parent folder. Without `"confirm": true` → `current` and `new_name` only. Same tag already → `unchanged`.
+(DEPOSIT → Deposit, BALANCE → Balance, BALANCE-CASH → Balance-Cash, PAID → Paid; PROGRESS / PROVISIONAL → null),
+and re-tags the GRP parent folder. Without `"confirm": true` → `request_id`, `current`, `new_name`, `new_tag`,
+`group_folder` only. Same tag already → `unchanged`. Confirmed → `old_name`, `new_name`, `new_tag`, `dropbox_url`,
+`group_msg`, `folder`. `warnings[]` (never blocking) on DEPOSIT / BALANCE / BALANCE-CASH / PAID when the request's
+active invoices do not match: no active invoice, PAID with a balance still due, BALANCE with no payment recorded.
 Out of `_PROGRESS` on a private folder: the booking gate (§ Booking gate) → 409 with `booking_gate` while the check has not passed,
 also on the dry run.
 
@@ -2037,8 +2045,9 @@ The Dropbox PDF is not updated — `save_invoice_pdf` with `"overwrite": true` a
 curl -sH "$H" "$U?action=find_invoices&q=Fiorini"
 curl -sH "$H" "$U?action=get_invoice&invoice_number=SE-2026-0012"
 curl -sH "$H" -X POST "$U?action=add_invoice_payment" -d '{"invoice_id":412,"date":"2026-10-01","amount":1950,"reference":"FT2627401","notes":"Deposit"}'
-curl -sH "$H" -X POST "$U?action=update_folder_status" -d '{"invoice_id":412,"status":"DEPOSIT"}'                 # preview
-curl -sH "$H" -X POST "$U?action=update_folder_status" -d '{"invoice_id":412,"status":"DEPOSIT","confirm":true}'
+curl -sH "$H" -X POST "$U?action=update_folder_status" -d '{"request_id":3529,"status":"PROVISIONAL"}'            # preview — no invoice needed
+curl -sH "$H" -X POST "$U?action=update_folder_status" -d '{"request_id":3529,"status":"DEPOSIT","confirm":true}'
+curl -sH "$H" -X POST "$U?action=update_folder_status" -d '{"invoice_id":412,"status":"DEPOSIT"}'                 # by invoice (its request) — still accepted
 curl -sH "$H" -X POST "$U?action=save_invoice_pdf" -d '{"invoice_id":412,"overwrite":true}'
 curl -sH "$H" -X POST "$U?action=send_invoice_email" -d '{"invoice_number":"SE-2026-0012"}'                   # preview: to / cc (with sales) / subject / body
 curl -sH "$H" -X POST "$U?action=send_invoice_email" -d '{"invoice_number":"SE-2026-0012","to":"booking@agency.it","confirm":true}'

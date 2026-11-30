@@ -14,6 +14,16 @@ Final programme and confirmation mail (what the agency or the client sees): `rul
 
 Memo: at the start create one `doing` memo (clear title, linked request, stable `ext_key` e.g. `work-<client>-conferma`); update it if Roberto says "parcheggia". When Roberto says the work is finished, delete it with `memo_delete` (dry run, then `confirm`; don't leave it as done). Never close it on your own. The memo covers only this session's work (e.g. "quote + reply to the agency"): later steps (waiting for the booking team's confirmations, invoice, final programme) do NOT go in its next_steps — they are done in a new session with a new memo (15 Oct 2026).
 
+## 0. What we ask the client / agency when they confirm (30 Nov 2026)
+
+Same list for direct clients and for agencies / TOs. When a confirmation arrives, reply asking for whatever is still missing (draft `.eml` as in `agency-email`, after Roberto's ok):
+- participants' names (full names as on the passport);
+- arrival and departure flight details (flight numbers, dates, times);
+- any medical or dietary notes — ideally together with the confirmation;
+- passport copies (for the park permits) and travel insurance (with medical evacuation, for MEDIVAC) — these can also come later.
+Plus, when relevant to the programme: the beach hotel name if they book it themselves (needed for the Zanzibar transfers).
+Don't ask for the NIC / ZIC (the client's own business). Never read or copy passport numbers.
+
 ## 1. Identify the booking
 
 `find_requests` → `request_id`, folder in `/2026/`, agency, agent. If there are several Calcs (`01_`, `02_`…), ask which one is confirmed.
@@ -55,6 +65,7 @@ Anything missing: list it and ask, don't fix silently. Calc not open in Excel on
 5. **GRP member starting earlier / ending later than the group:** after `confirm_booking` (grp `ADD`) rename the group parent folder with `rename_folder` on the member's request (dry run, then confirm after his ok): prefix and `_START` = the new first date, add `_MIDT<group start>`, `_END` = the new last date; the GRP code stays the group's arrival (e.g. `12_21DEC_FabrizioFlorio_GRP2212(GoWorld-Roberto)_START21DEC_MIDT22DEC_END29DEC2026_BALANCE`). All the group's requests are updated (14 Nov 2026).
 6. **New group opened by a client (grp `CREATE`) — programme in the GRP code:** a Duma / Simba / Nyumbu group departure folder carries the programme after the code, as our own provisional departures do (`GRP2108Nyumbu`): `09_02SEP_AdolfoPiazza_GRP0209Nyumbu(Elkebir-Roberto)_START…`. Until the Hub adds it by itself, after `confirm_booking` rename the group parent with `rename_folder` `scope: "group"` (dry run, then confirm after his ok). The client sub-folder keeps its name. When a client joins an existing group (`ADD`), check the parent already has the suffix (20 Nov 2026, AdolfoPiazza). If the programme is already in the name but in another place or form (`NyumbuGRP0209`, `GRP0209_nyumbu`, in the client part), don't add it again: rename to the right form, the word once right after the code (`GRP0209Nyumbu`). Programme in the name ≠ programme in the Calc → ask Roberto.
 7. **No booking email when everything is already booked:** e.g. only Orangi Collection nights already confirmed in ResRequest, with safari transfers and activities done by our own guides and vehicles — skip `send_booking_email` (14 Nov 2026).
+8. **Lodges on option / waiting for the agency's confirmation → `_PROVISIONAL`, no invoice:** `update_folder_status` with `request_id` + `"status": "PROVISIONAL"` (dry run, then confirm after his ok); back to `PROGRESS` the same way. An invoice is never needed for the folder status (30 Nov 2026, Kiboko3paxDec26).
 
 ## 3b. Date change on a booked file (2 Nov 2026, Chinnapong)
 

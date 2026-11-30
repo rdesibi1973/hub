@@ -1247,15 +1247,31 @@ function inv_send_email(PDO $db, array $inv, $to, $cc, string $subject, string $
 }
 
 /**
- * Rename the invoice's Dropbox folder to the status $label (a FOLDER_TAG_OPTIONS
- * key), update practice_code / dropbox_url / payment_status, and re-tag the GRP
- * parent. Returns [new_name, new_tag, new_url, group_msg]; RuntimeException on error.
+ * Rename the invoice's Dropbox folder to the status $label (a FOLDER_TAG_OPTIONS key):
+ * the invoice only finds the request — the work is req_update_folder_status().
  */
 function inv_update_folder_status(PDO $db, int $invId, string $newLabel, ?int $userId = null, string $gateVia = 'status_change'): array {
+    $req = inv_linked_request($db, $invId);
+    if (!$req || !$req['practice_code']) throw new RuntimeException('No linked Dropbox folder found.');
+    return req_update_folder_status($db, (int)$req['id'], $newLabel, $userId, $gateVia, $invId);
+}
+
+/**
+ * Rename a request's Dropbox folder to the status $label (a FOLDER_TAG_OPTIONS
+ * key), update practice_code / dropbox_url / payment_status, and re-tag the GRP
+ * parent. No invoice needed (PROVISIONAL / PROGRESS come before invoicing); $invId,
+ * when given, only goes into the timeline refs / follow-up note.
+ * Returns [new_name, new_tag, new_url, group_msg]; RuntimeException on error.
+ */
+function req_update_folder_status(PDO $db, int $requestId, string $newLabel, ?int $userId = null,
+                                  string $gateVia = 'status_change', ?int $invId = null): array {
     if (!array_key_exists($newLabel, FOLDER_TAG_OPTIONS)) throw new InvalidArgumentException('Invalid status selected.');
     $dbTag = FOLDER_TAG_OPTIONS[$newLabel];
-    $req   = inv_linked_request($db, $invId);
-    if (!$req || !$req['practice_code']) throw new RuntimeException('No linked Dropbox folder found.');
+    $s = $db->prepare("SELECT * FROM requests WHERE id = ?");
+    $s->execute([$requestId]);
+    $req = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$req) throw new RuntimeException('Request ' . $requestId . ' not found.');
+    if (!$req['practice_code']) throw new RuntimeException('Request ' . $requestId . ' has no Dropbox folder.');
 
     $oldName = $req['practice_code'];
     $newName = inv_folder_new_name($oldName, $newLabel);
@@ -1364,7 +1380,8 @@ function inv_update_folder_status(PDO $db, int $invId, string $newLabel, ?int $u
     }
     // A cancelled folder (no such tag in FOLDER_TAG_OPTIONS today): its Booking follow-up lines close at once.
     require_once __DIR__ . '/../../leads/includes/folder_parser.php';
-    if (folder_is_cancelled($newName)) folder_followup_cancelled($db, (int)$req['id'], $newName, 'folder status set on invoice ' . $invId);
+    if (folder_is_cancelled($newName)) folder_followup_cancelled($db, (int)$req['id'], $newName,
+                                                               $invId ? 'folder status set on invoice ' . $invId : 'folder status set via ' . ($gateVia === 'api' ? 'API' : 'UI'));
 
     // GRP client: the parent folder's tag follows the client furthest
     // behind with payments (includes/grp_status.php).
@@ -1379,7 +1396,7 @@ function inv_update_folder_status(PDO $db, int $invId, string $newLabel, ?int $u
     }
 
     timeline_log((int)$req['id'], 'status_change', 'Folder status → ' . $newLabel,
-                 ['body' => $oldName . "\n→ " . $newName, 'refs' => ['invoice_id' => $invId]]);
+                 ['body' => $oldName . "\n→ " . $newName] + ($invId ? ['refs' => ['invoice_id' => $invId]] : []));
     if ($gate['gated'] && !in_array($gate['state'], ['passed', 'overridden'], true)) $groupMsg = trim($groupMsg . ' ⚠ ' . $gate['reason']);   // shadow mode
     return ['new_name' => $newName, 'new_tag' => $dbTag, 'new_url' => $newUrl, 'group_msg' => $groupMsg, 'unchanged' => false, 'booking_gate' => $gate];
 }
