@@ -164,45 +164,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // ── Salva override T&C dedicato al programma ──
-    if ($sub === 'terms_override') {
-        // Find existing override for this program
-        $ex = $db->prepare('SELECT id FROM iti_terms_conditions WHERE program_id = ? LIMIT 1');
-        $ex->execute([$id]);
-        $ovr_id = (int)($ex->fetchColumn() ?: 0);
-
-        $ver = trim($_POST['ovr_version'] ?? '') ?: ('Custom — program #' . $id);
-        $vals = [
-            $ver,
-            iti_sanitize_richtext($_POST['ovr_text_en'] ?? ''),
-            iti_sanitize_richtext($_POST['ovr_text_it'] ?? ''),
-            iti_sanitize_richtext($_POST['ovr_text_fr'] ?? ''),
-            iti_sanitize_richtext($_POST['ovr_text_es'] ?? ''),
-            iti_sanitize_richtext($_POST['ovr_text_de'] ?? ''),
-        ];
-        if ($ovr_id) {
-            $db->prepare('UPDATE iti_terms_conditions SET name=?,content_en=?,content_it=?,content_fr=?,content_es=?,content_de=? WHERE id=? AND program_id=?')
-               ->execute([...$vals, $ovr_id, $id]);
-        } else {
-            $db->prepare('INSERT INTO iti_terms_conditions (name,content_en,content_it,content_fr,content_es,content_de,effective_date,is_active,program_id) VALUES (?,?,?,?,?,?,CURDATE(),1,?)')
-               ->execute([...$vals, $id]);
-            $ovr_id = (int)$db->lastInsertId();
+    if ($sub === 'terms_override') {   // iti_terms_override_save(): same as the Agent API iti_terms_override
+        require_once __DIR__ . '/includes/iti_terms.php';
+        $opt = ['name' => $_POST['ovr_version'] ?? ''];
+        foreach (ITI_TERMS_LANGS as $l) $opt['content_' . $l] = (string)($_POST['ovr_text_' . $l] ?? '');
+        try {
+            $r = iti_terms_override_save($db, $id, $opt, true);
+            iti_flash_set('success', 'Dedicated T&C saved and applied to this program.'
+                . ($r['deposit_pct']['to'] !== null ? ' Deposit ' . $r['deposit_pct']['to'] . '%.' : ''));
+        } catch (InvalidArgumentException $e) {
+            iti_flash_set('error', 'Dedicated T&C not saved — ' . $e->getMessage());
         }
-        // Point the program at its dedicated version
-        $db->prepare('UPDATE iti_programs SET terms_id=? WHERE id=?')->execute([$ovr_id, $id]);
-        iti_flash_set('success','Dedicated T&C saved and applied to this program.');
         iti_redirect("program_edit.php?id={$id}&tab=info");
     }
 
     // ── Rimuovi override T&C dedicato ──
-    if ($sub === 'terms_override_remove') {
-        $ex = $db->prepare('SELECT id FROM iti_terms_conditions WHERE program_id = ? LIMIT 1');
-        $ex->execute([$id]);
-        if ($ovr_id = (int)($ex->fetchColumn() ?: 0)) {
-            // Detach from program then delete the override record
-            $db->prepare('UPDATE iti_programs SET terms_id=NULL WHERE id=? AND terms_id=?')->execute([$id, $ovr_id]);
-            $db->prepare('DELETE FROM iti_terms_conditions WHERE id=? AND program_id=?')->execute([$ovr_id, $id]);
-        }
-        iti_flash_set('success','Dedicated T&C removed. You can select a standard version instead.');
+    if ($sub === 'terms_override_remove') {   // back to the linked request's T&C (agency's own / channel variant)
+        require_once __DIR__ . '/includes/iti_terms.php';
+        $r = iti_terms_override_remove($db, $id, true);
+        iti_flash_set('success', 'Dedicated T&C removed.' . (!empty($r['then']['name'])
+            ? ' Now "' . $r['then']['name'] . '" (from the linked request).' : ' You can select a standard version instead.'));
         iti_redirect("program_edit.php?id={$id}&tab=info");
     }
 
@@ -1124,8 +1105,10 @@ include __DIR__ . '/../../includes/layout_header.php';
           </div>
         <?php endif; ?>
       </div>
+      <?php ob_start();   // dedicated T&C editors: printed after the box and quill.min.js (they did not start when run here, 30 Nov 2026) ?>
       <script>
       (function(){
+        if (typeof Quill === 'undefined' || !document.getElementById('ovr_quill_en')) return;
         var tabs  = document.querySelectorAll('.ovr-lang-tab');
         var panes = document.querySelectorAll('.ovr-lang-pane');
         for (var i=0;i<tabs.length;i++){
@@ -1197,6 +1180,7 @@ include __DIR__ . '/../../includes/layout_header.php';
         }
       })();
       </script>
+      <?php $ovrScript = ob_get_clean(); ?>
       <?php if ($program['program_type'] === 'personal'): ?>
       <div class="form-group">
         <label>Adults <span style="font-weight:400;color:var(--grey-mid);">(pax)</span></label>
@@ -1305,6 +1289,7 @@ include __DIR__ . '/../../includes/layout_header.php';
       </div>
       <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.snow.css">
       <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
+      <?= $ovrScript ?>
   </div>
   </div>
 </div>

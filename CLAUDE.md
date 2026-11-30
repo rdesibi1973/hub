@@ -39,6 +39,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
   validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
+- **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
+  own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
+  that creates / links a client program calls `iti_terms_apply()`. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
+  (editor box + Agent API `iti_terms_override`); Agent API `iti_terms_list`, `iti_terms_save`, `iti_update_program terms_id`.
 - `modules/iti/` — itinerary builder. `includes/` (root) — config (server-only), auth, db, mail.
   **Shared ITI data** (logic `modules/iti/includes/iti_shared_service.php`, since 16 Nov 2026): aliases, lodges, activities,
   destinations, routes, airlines, imports and samples are changed on the Hub by an admin only (`iti_can_edit_shared()`,

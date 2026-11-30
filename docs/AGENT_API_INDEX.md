@@ -27,7 +27,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | request_resume | GET | `request_id` o `q` | tutto per riprendere una pratica (request, timeline, summary, file) | L2665 |
 | list_agencies | GET | `q` | id, short_name, `price_level` (rack/sto/stospec/custom), `referrer_split`, `needs_contact`, contacts[] (con referente + prenotazioni) | L73 |
 | create_agency | POST D | `name*`, `short_name`, `type` (savannah/promoservice/lamprati), `email`, `address` | 409 se esiste | L78 |
-| update_agency | POST D | `agency_id*` + campi, `price_level`, `custom_markup` (min 12%), `referrer_split` | | L94 |
+| update_agency | POST D | `agency_id*` + campi, `price_level`, `custom_markup` (min 12%), `referrer_split`, `iti_terms_id` (T&C propri, null = STANDARD AGENTS) | | L94 |
 | save_agency_contact / delete_agency_contact | POST D | `agency_id*`, `contact_id`, `name`, `email`, `phone`, `primary`, `referrer_split`, `referrer_from`, `referrer_note` | referente commerciale del consulente | L112 |
 | create_request | POST D | `customer_name*`, `initial_request*`, `channel`, `agent_id`, `agency_id`, `agency_contact_id`, `email`, `period`, `pax`, `date_received`, `notify_agent`, `direct_tag` (es. EleonoraOngaro) | `notify_agent` default true (false se agente 14); dry run mostra `will_notify` + `notify_to`, `commission_split`; warning "Which consultant?" | L130 |
 | update_request | POST D | `request_id`, campi, `agency_contact_id` | | L157 |
@@ -81,7 +81,10 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | iti_program | GET | `program_id`, `lang` | controllo giorni/lodge/prezzi, `links.preview` | L945 |
 | iti_document | GET | `program_id`, `format` (docx/pdf/guide), `lang`, `save`, `request_id`/`folder_path`, `overwrite`, `save_as` | risposta in base64: decodificala in un file, **non stamparla** | L1002 |
 | iti_create_personal | POST D | `sample_id`, `lead_request_id`, `fields` (ref_number, title_<lang>, start_date, pax_*, display_language, price_table_json…), `days[]` | senza sample: L1113 | L1034 |
-| iti_update_program | POST D | `program_id`, `fields` | | L1062 |
+| iti_update_program | POST D | `program_id`, `fields` (+ `terms_variant` o `terms_id`) | 409 se il programma ha T&C dedicate | L1062 |
+| iti_terms_list | GET | `active_only`, `with_content`, `lang` | versioni standard: variant, deposit_pct, agenzie che la usano | sez. "T&C of the programs" |
+| iti_terms_override | POST D | `program_id*`, `from_terms_id` + `replace[{from,to}]` o `content_<lang>`, `name`, `remove` | T&C dedicate di un programma personal | |
+| iti_terms_save | POST D | `id?`, `name`, `from_terms_id`/`replace`/`content_<lang>`, `effective_date`, `is_active` | versione standard (admin) | |
 | iti_update_day | POST D | `program_id`, `day`, `fields` (testi, end_lodge, pasti…) | voci del giorno: L1072 | L1067 |
 | iti_set_days / iti_add_day / iti_delete_day | POST D | `program_id`, `days[]` / `after_day` / `day` | | L1117 |
 | iti_texts / iti_save_texts | GET / POST D | `program_id`, `lang`, `texts` | traduzioni | L908 |

@@ -44,5 +44,26 @@ $t('blank → no filter',      $sql === '' && $args === []);
 list($sql, $args) = calc_search_where('50%_off', ['name']);
 $t('LIKE wildcards escaped', $args === ['%50\\%\\_off%']);
 
+// Deposit % read from the EN text (iti_terms_list, override dry runs).
+$t('deposit plain',          iti_terms_deposit_pct('<p>A 30% deposit is required at confirmation.</p>') === 30);
+$t('deposit nbsp entity',    iti_terms_deposit_pct('<p>A <strong>20&nbsp;%</strong> deposit</p>') === 20);
+$t('deposit U+00A0',         iti_terms_deposit_pct("<p>A 25\u{00A0}% non-refundable deposit</p>") === 25);
+$t('deposit of N%',          iti_terms_deposit_pct('<p>We ask a deposit of 40 % of the total.</p>') === 40);
+$t('no deposit',             iti_terms_deposit_pct('<p>Balance due 45 days before arrival.</p>') === null);
+
+// Plain-text replace inside T&C HTML (iti_terms_override / iti_terms_save "replace").
+$r = iti_terms_replace('<p>A 30% deposit; 130% is not touched; 30% again.</p>', '30%', '20%');
+$t('replace count',          $r['count'] === 2);
+$t('replace no longer number', strpos($r['html'], '130%') !== false && strpos($r['html'], 'A 20% deposit') !== false);
+$t('replace excerpt',        count($r['excerpts']) === 2 && strpos($r['excerpts'][0], '[30% → 20%]') !== false);
+$r = iti_terms_replace('<p>Eine Anzahlung von 30&nbsp;% ist fällig.</p>', '30 %', '20 %');
+$t('replace nbsp kept',      $r['count'] === 1 && strpos($r['html'], '20&nbsp;%') !== false);
+$r = iti_terms_replace("<p>Acconto del 30\u{00A0}%</p>", '30 %', '20 %');
+$t('replace U+00A0',         $r['count'] === 1 && strpos($r['html'], "20\u{00A0}%") !== false);
+$r = iti_terms_replace('<p>Acconto del 30 %</p>', '30%', '20%');
+$t('no space ≠ space',       $r['count'] === 0);
+$r = iti_terms_replace('<p>Fees & taxes</p>', 'Fees & taxes', 'Fees and taxes');
+$t('replace & entity',       $r['count'] === 0 && strpos(iti_terms_replace('<p>Fees &amp; taxes</p>', 'Fees & taxes', 'F <b>')['html'], 'F &lt;b&gt;') !== false);
+
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);

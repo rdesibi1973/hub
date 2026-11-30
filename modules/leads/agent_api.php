@@ -116,7 +116,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'cancel_invoice_payment', 'cancel_invoice', 'restore_invoice', 'update_folder_status', 'import_zoho_invoice', 'create_invoice', 'update_invoice', 'create_credit_note', 'apply_credit_note', 'refund_credit_note', 'cn_migrate_legacy', 'update_credit_note', 'send_invoice_email', 'mail_send', 'mail_move',
                               'iti_lodge_photos', 'iti_destination_photo', 'iti_update_lodge', 'iti_update_destination',
                               'iti_create_personal', 'iti_update_program', 'iti_update_day', 'iti_publish', 'iti_final_from_calc', 'iti_save_alias', 'iti_tag_sample', 'iti_alias_decide', 'iti_delete_draft',
-                              'iti_create_lodge', 'iti_set_days', 'iti_add_day', 'iti_delete_day', 'iti_update_inclusions', 'iti_update_standard_inclusion',
+                              'iti_terms_override', 'iti_terms_save', 'iti_create_lodge', 'iti_set_days', 'iti_add_day', 'iti_delete_day', 'iti_update_inclusions', 'iti_update_standard_inclusion',
                               'iti_create_flight_route', 'iti_create_activity', 'iti_create_transfer_route', 'iti_update_transfer_route', 'iti_save_as_sample',
                               'create_request', 'add_flight_rates', 'timeline_update', 'summary_set', 'rename_folder', 'reopen_cancelled',
                               'set_request_status', 'update_request', 'import_group_folder', 'move_group_folder', 'ck_request_check', 'memo_delete', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact',
@@ -889,6 +889,14 @@ try {
         $st->execute([$like, $like]);
         $rows     = $st->fetchAll(PDO::FETCH_ASSOC);
         $contacts = agency_contacts($db, array_column($rows, 'id'));
+        require_once __DIR__ . '/../iti/includes/iti_terms.php';   // the agency's own T&C (agencies.iti_terms_id)
+        $agTerms = [];
+        if (iti_terms_agency_schema($db) && $rows) {
+            $ph = implode(',', array_fill(0, count($rows), '?'));
+            $ts = $db->prepare("SELECT a.id, t.id AS tid, t.name, t.is_active FROM agencies a JOIN iti_terms_conditions t ON t.id = a.iti_terms_id WHERE a.id IN ($ph)");
+            $ts->execute(array_column($rows, 'id'));
+            foreach ($ts->fetchAll(PDO::FETCH_ASSOC) as $t) $agTerms[(int)$t['id']] = ['id' => (int)$t['tid'], 'name' => $t['name'], 'active' => (bool)$t['is_active']];
+        }
         $out = [];
         foreach ($rows as $a) {
             $lvl = array_key_exists((string)$a['price_level'], PRICE_LEVELS) ? $a['price_level'] : 'sto';
@@ -907,6 +915,7 @@ try {
                       'referrer_split' => ['split' => comm_split_out($db, $agSplit), 'label' => comm_split_label($db, $agSplit), 'source' => $agSrc,
                                            'warning' => comm_agency_type_warning($db, $a, $agSplit)],
                       'needs_contact' => comm_agency_needs_contact($db, (int)$a['id']),
+                      'iti_terms' => $agTerms[(int)$a['id']] ?? null,   // null = default by variant (STANDARD AGENTS)
                       'contacts' => $cOut];
         }
         agent_out(['ok' => true, 'agencies' => $out]);
@@ -971,13 +980,24 @@ try {
             $refRes = comm_agency_set($db, $id, agent_split_in($db, $src['referrer_split']), empty($in['confirm']));
             if (!$refRes['ok']) agent_fail($refRes['error'], 404);
         }
+        // The agency's own T&C for its programmes (iti_terms.php; null = default by variant, STANDARD AGENTS).
+        if (array_key_exists('iti_terms_id', $src)) {
+            require_once __DIR__ . '/../iti/includes/iti_terms.php';
+            $tv = $src['iti_terms_id'];
+            $tRes = iti_terms_set_agency($db, $id, ($tv === null || $tv === '' || (int)$tv === 0) ? null : (int)$tv, empty($in['confirm']));
+            if (!$tRes['ok']) agent_fail($tRes['error'], strpos($tRes['error'], 'not found') !== false ? 404 : 400);
+            $refRes = $refRes ?: ['changes' => [], 'referrer_split' => null, 'warnings' => []];
+            $refRes['changes'] += $tRes['changes'];
+            $refRes['iti_terms'] = $tRes['iti_terms'];
+        }
         if (!$f && $refRes) {
-            if (!$refRes['changes']) agent_out(['ok' => true, 'unchanged' => true, 'referrer_split' => $refRes['referrer_split'], 'warnings' => $refRes['warnings']]);
+            $extra = array_key_exists('iti_terms', $refRes) ? ['iti_terms' => $refRes['iti_terms']] : [];
+            if (!$refRes['changes']) agent_out(['ok' => true, 'unchanged' => true, 'referrer_split' => $refRes['referrer_split'], 'warnings' => $refRes['warnings']] + $extra);
             agent_out(['ok' => true, empty($in['confirm']) ? 'dry_run' : 'updated' => true, 'changes' => $refRes['changes'],
-                       'referrer_split' => $refRes['referrer_split'], 'warnings' => $refRes['warnings']]
+                       'referrer_split' => $refRes['referrer_split'], 'warnings' => $refRes['warnings']] + $extra
                       + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
         }
-        if (!$f) agent_fail('Nothing to change — give name, short_name, type, active, address, email, price_level (rack | sto | stospec | custom + custom_markup) and/or referrer_split');
+        if (!$f) agent_fail('Nothing to change — give name, short_name, type, active, address, email, price_level (rack | sto | stospec | custom + custom_markup), referrer_split and/or iti_terms_id');
         if (array_key_exists('attiva', $f) && !is_bool($f['attiva']) && !in_array($f['attiva'], [0, 1, '0', '1'], true)) {
             agent_fail('active must be true or false');
         }
@@ -998,6 +1018,7 @@ try {
                 'active' => (bool)$a['attiva'], 'address' => $a['address'], 'email' => $a['email']];
         if (isset($res['price_level'])) $out['price_level'] = $res['price_level'];
         if (isset($res['referrer_split'])) $out['referrer_split'] = $res['referrer_split'];
+        if ($refRes && array_key_exists('iti_terms', $refRes)) $out['iti_terms'] = $refRes['iti_terms'];
         $changes = [];
         foreach ($res['changes'] as $k => $c) {
             $changes[['nome' => 'name', 'attiva' => 'active'][$k] ?? $k] = $k === 'attiva'
@@ -2166,6 +2187,28 @@ try {
         agent_iti_lib();
         agent_out(['ok' => true, 'samples' => iti_ps_samples($db, trim((string)($in['q'] ?? '')))]);
 
+    // ── T&C of the programmes (iti_terms.php, 30 Nov 2026) ───────────────────
+    // Standard versions: id, name, variant, deposit %, agencies using them as their own T&C.
+    case 'iti_terms_list': {
+        agent_iti_lib();
+        $lang = strtolower(trim((string)($in['lang'] ?? '')));
+        if ($lang !== '' && !in_array($lang, ITI_TERMS_LANGS, true)) agent_fail('lang: ' . implode(' | ', ITI_TERMS_LANGS));
+        agent_out(['ok' => true] + iti_terms_list($db, !array_key_exists('active_only', $in) || !empty($in['active_only']), !empty($in['with_content']), $lang));
+    }
+
+    // A personal programme's dedicated T&C: from_terms_id (+ replace [{from, to}]) or content_<lang>, or remove: true.
+    // Standard versions (admin = Roberto's agent): iti_terms_save. Both dry-run unless "confirm": true.
+    case 'iti_terms_override':
+    case 'iti_terms_save': {
+        agent_require_method('POST');
+        agent_iti_lib();
+        $go = !empty($in['confirm']);
+        try {
+            $r = $agentAction === 'iti_terms_override' ? iti_ps_terms_override($db, $in, $go) : iti_terms_save_standard($db, $in, $go);
+        } catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+        agent_out(array_merge(['ok' => true, 'dry_run' => !$go], $r, $go ? [] : ['message' => 'Dry run — nothing saved. Resend with "confirm": true.']));
+    }
+
     case 'iti_program': {
         agent_iti_lib();
         try { agent_out(['ok' => true, 'program' => iti_ps_program_out($db, (int)($in['program_id'] ?? 0), (string)($in['lang'] ?? ''))]); }
@@ -2255,6 +2298,7 @@ try {
             }
         } catch (ItiRefException $e) { agent_fail($e->getMessage(), 409, $e->data); }   // ref_number not derivable: candidates
         catch (ItiForbiddenException $e) { agent_fail($e->getMessage(), 403); }        // iti_tag_sample: admin only, on the Hub
+        catch (ItiTermsConflictException $e) { agent_fail($e->getMessage(), 409); }    // standard T&C asked over a dedicated one
         catch (ItiImportException $e) { agent_fail($e->getMessage(), $e->http, $e->data); }
         catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
         catch (RuntimeException $e) { if ($agentAction !== 'iti_tag_sample') throw $e; agent_fail($e->getMessage(), 409); }   // Calc not readable
@@ -4582,7 +4626,7 @@ try {
             'rollback_booking', 'reopen_cancelled', 'iti_programs', 'iti_texts', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
             'iti_lodges', 'iti_lodge', 'iti_destinations', 'iti_destination', 'iti_lodge_photos', 'iti_destination_photo',
             'iti_update_lodge', 'iti_update_destination', 'iti_create_lodge', 'iti_samples', 'iti_program', 'iti_document', 'iti_vouchers', 'iti_create_personal', 'iti_update_program',
-            'iti_update_day', 'iti_publish', 'iti_delete_draft', 'iti_calc_plan', 'iti_final_from_calc', 'iti_save_alias', 'iti_aliases', 'iti_tag_sample',
+            'iti_update_day', 'iti_publish', 'iti_delete_draft', 'iti_terms_list', 'iti_terms_override', 'iti_terms_save', 'iti_calc_plan', 'iti_final_from_calc', 'iti_save_alias', 'iti_aliases', 'iti_tag_sample',
             'iti_alias_proposals', 'iti_alias_decide', 'iti_change_log',
             'iti_set_days', 'iti_add_day', 'iti_delete_day', 'iti_inclusions', 'iti_update_inclusions', 'iti_update_standard_inclusion', 'iti_save_as_sample',
             'iti_flight_routes', 'iti_create_flight_route', 'iti_activities', 'iti_activity', 'iti_update_activity', 'iti_create_activity',

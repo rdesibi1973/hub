@@ -24,6 +24,8 @@ class ItiRefException extends InvalidArgumentException {
 
 /** An action reserved to an admin on the Hub (Agent API → 403). */
 class ItiForbiddenException extends InvalidArgumentException {}
+/** A standard T&C asked on a programme with its own dedicated T&C (409: remove the override first). */
+class ItiTermsConflictException extends InvalidArgumentException {}
 
 /** Max length of iti_programs.ref_number (read once from the column, 60 if unknown). */
 function iti_ps_ref_max(): int {
@@ -411,7 +413,7 @@ function iti_ps_editable(int $id): array {
 function iti_ps_sample_client_fields(array $keys): array {
     return array_values(array_filter($keys, function ($k) {
         return in_array($k, ['ref_number', 'start_date', 'dates_indicative', 'pax_open', 'pax_adults', 'pax_teens', 'pax_children',
-                             'price_table_json', 'price_notes', 'lead_request_id', 'terms_variant'], true)
+                             'price_table_json', 'price_notes', 'lead_request_id', 'terms_variant', 'terms_id'], true)
             || strpos($k, 'price_notes_') === 0 || strpos($k, 'pax_label_') === 0;
     }));
 }
@@ -480,6 +482,11 @@ function iti_ps_create_personal(PDO $db, array $in, string $who, bool $go): arra
     $plan['ref_source'] = $ref['source'] !== null ? $ref['source'] . (isset($ref['file']) ? ': ' . $ref['file'] : '') : null;
     // T&C of the linked request's channel: direct client (Drct) 60 days, agency 45 days.
     $plan['terms_variant'] = $tv !== 'auto' ? $tv : (isset($set['lead_request_id']) ? iti_terms_variant_for_request($db, $set['lead_request_id']) : null);
+    if ($tv === 'auto' && isset($set['lead_request_id'])) {   // the agency's own version first (agencies.iti_terms_id)
+        $fr = iti_terms_for_request($db, $set['lead_request_id']);
+        $plan['terms_name'] = $fr['row']['name'] ?? null;
+        $plan['terms_source'] = $fr['source'];
+    }
     // Price table at a price level (iti_price_service.php): price_level given (rack | sto | stospec | custom + custom_markup),
     // else the linked request's (direct client → rack, else its agency's); "none" or fields.price_table_json = no automatic table.
     if ($s && !array_key_exists('price_table_json', $set)) {
@@ -544,19 +551,31 @@ function iti_ps_insert_blank(PDO $db, array $set, array $items, string $who): in
 
 /**
  * Change header fields of a personal programme; returns the diff. Besides the columns,
- * fields.terms_variant = direct | agency | auto (auto = from the linked request) picks the
- * standard T&C version (not with a dedicated T&C override).
+ * fields.terms_variant = direct | agency | auto (auto = from the linked request: its agency's own
+ * version first) picks the standard T&C version, or fields.terms_id = one active standard version
+ * (iti_terms_list); not both, and neither with a dedicated T&C override (ItiTermsConflictException → 409).
  */
 function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array {
     $p = iti_ps_editable($id);
     if ($p['program_type'] === 'sample' && ($bad = iti_ps_sample_client_fields(array_keys($fields)))) {
         throw new InvalidArgumentException('Program ' . $id . ' is a sample — client fields not set on a sample: ' . implode(', ', $bad));
     }
+    require_once __DIR__ . '/iti_terms.php';
     $variant = null;
+    if (array_key_exists('terms_variant', $fields) && array_key_exists('terms_id', $fields)) {
+        throw new InvalidArgumentException('terms_variant and terms_id: give one of them, not both');
+    }
     if (array_key_exists('terms_variant', $fields)) {
         $variant = strtolower(trim((string)$fields['terms_variant']));
         if (!in_array($variant, ['direct', 'agency', 'auto'], true)) throw new InvalidArgumentException('terms_variant: direct | agency | auto');
         unset($fields['terms_variant']);
+    }
+    $termsId = null;   // a specific standard version (iti_terms_list), 30 Nov 2026
+    if (array_key_exists('terms_id', $fields)) {
+        $termsId = (int)$fields['terms_id'];
+        unset($fields['terms_id']);
+        if (!iti_terms_standard_row($db, $termsId)) throw new InvalidArgumentException('terms_id ' . $termsId . ': not an active standard T&C version (see iti_terms_list)');
+        if (iti_terms_has_override($db, $id)) throw new ItiTermsConflictException('Program ' . $id . ' has its own dedicated T&C: remove it first (iti_terms_override with "remove": true)');
     }
     $lead = false;   // false = not asked; null = remove the link
     if (array_key_exists('lead_request_id', $fields)) {
@@ -575,16 +594,26 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
         $changes['lead_request_id'] = ['from' => $p['lead_request_id'] ?? null, 'to' => $lead];
     }
     if ($variant !== null) {
-        if (iti_terms_has_override($db, $id)) throw new InvalidArgumentException('Program ' . $id . ' has its own dedicated T&C (Hub editor → T&C): remove it there first');
-        $want = $variant === 'auto' ? iti_terms_variant_for_request($db, (int)($p['lead_request_id'] ?? 0)) : $variant;
+        if (iti_terms_has_override($db, $id)) throw new ItiTermsConflictException('Program ' . $id . ' has its own dedicated T&C: remove it first (iti_terms_override with "remove": true)');
+        if ($variant === 'auto') {   // the linked request's: its agency's own version first (agencies.iti_terms_id)
+            $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0));
+            $want = $fr['variant']; $tr = $fr['row'];
+        } else {
+            $want = $variant; $tr = iti_terms_row_for_variant($db, $want);
+        }
         if ($want === null) throw new InvalidArgumentException('terms_variant auto: the program has no linked request with a folder — use direct or agency');
-        $tr = iti_terms_row_for_variant($db, $want);
         if (!$tr) throw new InvalidArgumentException('No active standard T&C named for "' . $want . '" (Hub → ITI Settings → T&C)');
         if ((int)$p['terms_id'] !== (int)$tr['id']) {
             $from = iti_terms_resolve($db, $p);
             $changes['terms_id'] = ['from' => $p['terms_id'] !== null ? (int)$p['terms_id'] : null, 'to' => (int)$tr['id'],
                                     'variant_from' => $from['variant'], 'variant_to' => $want, 'name' => $tr['name']];
         }
+    }
+    if ($termsId !== null && (int)$p['terms_id'] !== $termsId) {
+        $tr = iti_terms_standard_row($db, $termsId);
+        $from = iti_terms_resolve($db, $p);
+        $changes['terms_id'] = ['from' => $p['terms_id'] !== null ? (int)$p['terms_id'] : null, 'to' => $termsId,
+                                'name_from' => $from['row']['name'] ?? null, 'name' => $tr['name']];
     }
     // To / from a trek: the tip note follows (a trek has none; unless given), and the tip line of
     // "not included" swaps — safari guide ↔ trekking crew (iti_trek_sync_inclusions(), shown in the dry run).
@@ -606,7 +635,7 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
     $linked = $lead && isset($changes['lead_request_id']);
     if ($linked && $go) {   // same as the Hub editor: T&C of the request's channel, and a line in its timeline
         require_once __DIR__ . '/iti_terms.php';
-        if ($variant === null) iti_terms_apply($db, $id);
+        if ($variant === null && $termsId === null) iti_terms_apply($db, $id);
         require_once __DIR__ . '/../../leads/includes/timeline_service.php';
         timeline_log($lead, 'program_update', 'Personal program linked (#' . $id . ')', ['refs' => ['program_id' => $id]]);
     }
@@ -642,12 +671,44 @@ function iti_ps_delete_draft(PDO $db, int $id, bool $go): array {
     return $plan + ['deleted' => true];
 }
 
-/** Which T&C a programme prints: variant (direct | agency | custom), version id / name, and why (program | request | default). */
+/**
+ * Which T&C a programme prints: variant (direct | agency | custom), version id / name, deposit % (EN text), and why
+ * (program | agency | request | default); expected = what the linked request's agency / channel gives (agency's own
+ * version first), so a caller sees a programme printing another version.
+ */
 function iti_ps_terms_out(PDO $db, array $p): array {
     $r = iti_terms_resolve($db, $p);
+    $rid = (int)($p['lead_request_id'] ?? 0);
+    $exp = iti_terms_for_request($db, $rid);
     return ['variant' => $r['variant'], 'terms_id' => $r['row'] ? (int)$r['row']['id'] : null,
             'name' => $r['row']['name'] ?? null, 'source' => $r['source'],
-            'request_variant' => iti_terms_variant_for_request($db, (int)($p['lead_request_id'] ?? 0))];
+            'deposit_pct' => $r['row'] ? iti_terms_deposit_pct((string)($r['row']['content_en'] ?? '')) : null,
+            'request_variant' => $exp['variant'],
+            'expected' => $exp['row'] ? ['terms_id' => (int)$exp['row']['id'], 'name' => $exp['row']['name'], 'source' => $exp['source']] : null];
+}
+
+/**
+ * Agent API iti_terms_override: create / update (from_terms_id + replace, or content_<lang>) or remove a personal
+ * programme's dedicated T&C (iti_terms.php, same as program_edit.php). Never on a sample.
+ */
+function iti_ps_terms_override(PDO $db, array $in, bool $go): array {
+    require_once __DIR__ . '/iti_terms.php';
+    $pid = (int)($in['program_id'] ?? 0);
+    $p = iti_get_program($pid);
+    if (!$p) throw new InvalidArgumentException('Program ' . $pid . ' not found');
+    if ($p['program_type'] !== 'personal') throw new InvalidArgumentException('Program ' . $pid . ' is a ' . $p['program_type'] . ' — dedicated T&C only on a personal (client) program');
+    if (!empty($in['remove'])) {
+        $r = iti_terms_override_remove($db, $pid, $go);
+    } else {
+        $opt = array_intersect_key($in, array_flip(['name', 'from_terms_id', 'replace', 'content_en', 'content_it', 'content_fr', 'content_es', 'content_de']));
+        if (empty($opt['from_terms_id']) && !array_filter(array_keys($opt), function ($k) { return strpos($k, 'content_') === 0; })
+            && empty($opt['replace']) && !iti_terms_override_row($db, $pid)) {
+            throw new InvalidArgumentException('Give from_terms_id (+ replace) or content_<lang> — or remove: true');
+        }
+        $r = iti_terms_override_save($db, $pid, $opt, $go);
+    }
+    if ($go) $r['terms'] = iti_ps_terms_out($db, iti_get_program($pid));
+    return $r;
 }
 
 /**

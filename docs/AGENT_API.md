@@ -79,6 +79,7 @@ agency|type, warning}` = the agency default (`source: type` = not stored yet, fr
 some with their own referrer → requests need the consultant); each contact adds `referrer_split` (`null` = agency default, `[]` = none),
 `referrer_label`, `referrer_from`, `referrer_note`, `confirmed_bookings`, `first_booking`, `bookings_before_cutoff` (bookings before
 `COMM_NEW_CONSULTANT_CUTOFF`, 0 = a "new" consultant).
+`iti_terms` (30 Nov 2026) = the agency's own T&C for its programs `{id, name, active}`, `null` = default STANDARD AGENTS (see `update_agency`).
 
 ### `create_agency` (POST)
 Adds an agency, same as Agencies → Add in the Hub (`agency_create()` in `includes/agency_service.php`, also used by
@@ -112,6 +113,9 @@ alone implies `custom`) → `changes.price_level {from, to}` and `agency.price_l
 default), a preset key from `list_commercial_referrers` (`r1`, `ps_el`, `none`…), or `null` / `"default"` = from `type` again →
 `changes.referrer_split {from, to}`, `agency.referrer_split`; a split that does not match `type` (folder suffix) gives a `warning` — the
 type is never changed by it. Logged in `agency_contact_referrer_log`.
+`iti_terms_id` (30 Nov 2026): the agency's own T&C for its ITI programs — an active standard version from `iti_terms_list`; `null` / `0`
+= default by variant (STANDARD AGENTS) → `changes.iti_terms {from, to}` (`{id, name}` or null), `agency.iti_terms`. Applies to the
+programs made afterwards (and `terms_variant: auto`); existing programs keep their `terms_id` — change them with `iti_update_program`.
 
 ```bash
 curl -sA "$UA" -H "$H" -X POST "$U?action=update_agency" -d '{"agency_id":164,"address":"Via Roma 1, 00100 Roma"}'                 # dry run
@@ -1375,9 +1379,63 @@ and the Hub's copy buttons; the plan shows it. `iti_program` returns `safari_typ
   campsites or its code names the route.
 
 #### `iti_update_program` (POST)
-`program_id`, `fields` (same list — `ref_number`, `show_tip_note`, `pax_open` and `pax_label_<lang>` included, see the rules above; an empty `pax_label_<lang>` clears it — plus `terms_variant` = `direct` | `agency` | `auto` (from the linked request), and `lead_request_id` = the Hub request to link, null to unlink: a new link applies the request's T&C, unless `terms_variant` is given, and adds a timeline line) → `changes`
-(a T&C change shows as `terms_id` with `variant_from` / `variant_to`). Dry-run unless confirm. Refused when the program has
-its own dedicated T&C (edit those in the Hub).
+`program_id`, `fields` (same list — `ref_number`, `show_tip_note`, `pax_open` and `pax_label_<lang>` included, see the rules above; an empty `pax_label_<lang>` clears it — plus `terms_variant` = `direct` | `agency` | `auto` (from the linked request: the agency's own T&C first, see **T&C**), **or** `terms_id` = one active standard version from `iti_terms_list` (30 Nov 2026), and `lead_request_id` = the Hub request to link, null to unlink: a new link applies the request's T&C, unless `terms_variant` / `terms_id` is given, and adds a timeline line) → `changes`
+(a T&C change shows as `terms_id {from, to, name}`, with `variant_from` / `variant_to` for `terms_variant`, `name_from` for `terms_id`).
+Dry-run unless confirm. `terms_variant` and `terms_id` in the same call → 400; `terms_id` not an active standard version (unknown, inactive,
+another program's dedicated T&C) → 400; either one on a program with its own dedicated T&C → **409** (remove it first: `iti_terms_override`
+with `"remove": true`). Not on samples (client field).
+
+#### T&C of the programs (30 Nov 2026)
+Standard versions (ITI Settings → T&C, `program_id` NULL): **1 STANDARD DIRECT**, **2 STANDARD AGENTS**, plus any agency's own version.
+Which one a program prints: its `terms_id`, else the linked request's — direct client (`-Drct` folder) → DIRECT; agency → the agency's
+own version when `agencies.iti_terms_id` is set (`update_agency iti_terms_id`, Agencies page "Programs T&C"), else STANDARD AGENTS.
+Set on `iti_create_personal`, `iti_final_from_calc`, `iti_import_program`, a new `lead_request_id`, `terms_variant: auto` and the Hub
+"Create from sample" buttons; never over a program's dedicated T&C. The default of a variant is the latest active version whose name
+starts with "STANDARD" (then any other name with DIRECT / AGENT in it); a version set on an agency is never another agency's default.
+`terms` in `iti_program` / `iti_create_personal` / `iti_update_program`: `{variant (direct | agency | custom), terms_id, name, source
+(program | agency | request | default), deposit_pct, request_variant, expected {terms_id, name, source}}` — `expected` = what the
+linked request's agency / channel gives: a `terms_id` different from `expected.terms_id` (and not `custom`) is worth checking.
+
+#### `iti_terms_list` (GET)
+`active_only?` (default 1), `with_content?` (0 / 1), `lang?` (with `with_content`: only that language) → `terms[]` `{id, name,
+variant (direct | agency | null, from the name), effective_date, is_active, deposit_pct (from the EN text: "30% deposit" / "deposit of
+30 %"; null if not found), agencies [{id, name}] (agencies using it as their own T&C), content_<lang>?}` + `program_overrides_count`
+(programs with their own dedicated T&C).
+
+```bash
+curl -sA "$UA" -H "$H" "$U?action=iti_terms_list"
+```
+
+#### `iti_terms_override` (POST)
+A personal program's **dedicated T&C** (only that program; never a sample) — same as the "Dedicated T&C for this program" box of
+the Hub editor (`iti_terms_override_save()` / `iti_terms_override_remove()` in `iti_terms.php`). **Dry-run unless `"confirm": true`.**
+`program_id`*, `name?` (default the existing override's, else "Custom — program #<id>"), then either
+- `from_terms_id` (copies the 5 languages of a standard version) and/or `replace` `[{from, to}]` — plain text applied to every
+  language; a space in `from` also matches `&nbsp;` / U+00A0 (kept as it was), a `from` starting / ending with a digit never matches
+  inside a longer number (`30%` does not touch `130%`); `30%` does not match `30 %` — give both;
+- or `content_<lang>` (HTML, sanitised like the editor) for the languages given; the others keep the base.
+The base is the existing override, else the T&C the program prints now (so `replace` alone works). `from_terms_id` + `content_<lang>` → 400.
+`remove: true` → deletes the override and puts the program back on its linked request's T&C (agency's own / channel; `then`).
+Dry run → `action` (create | update), `override_id`, `name`, `base`, `deposit_pct {from, to}`, `languages.<lang> {length_before, length,
+replacements, excerpts[] (≤ 5 per rule: "…before [old → new] after…")}`, `warnings[]` (a language with 0 replacements, an empty text);
+confirmed → also `terms_id` (the override) and `terms` (`variant: custom`). Logged in `agent_audit_log`.
+
+```bash
+curl -sA "$UA" -H "$H" -X POST "$U?action=iti_terms_override" -d '{"program_id":476,"from_terms_id":2,"replace":[{"from":"30%","to":"20%"},{"from":"30 %","to":"20 %"}]}'
+curl -sA "$UA" -H "$H" -X POST "$U?action=iti_terms_override" -d '{"program_id":476,"remove":true,"confirm":true}'
+```
+
+#### `iti_terms_save` (POST)
+A **standard** version (ITI Settings → T&C; admin — the Agent API acts as Roberto's agent). **Dry-run unless `"confirm": true`.**
+`id?` (update; none = create), `name` (required on create; unique among standard versions; the variant comes from it: DIRECT / AGENT…),
+`effective_date?` (YYYY-MM-DD, default today), `is_active?` (default 1), and the texts as in `iti_terms_override` (`from_terms_id` and/or
+`replace`, or `content_<lang>`; create needs `from_terms_id` or `content_<lang>`). Same dry-run report (`deposit_pct`, `languages`,
+`warnings`) → confirmed `terms_id`. A new version for one agency is not the default of its variant (a "STANDARD …" name wins): set it on
+the agency with `update_agency iti_terms_id`.
+
+```bash
+curl -sA "$UA" -H "$H" -X POST "$U?action=iti_terms_save" -d '{"name":"YEADIMTRAVEL AGENTS","from_terms_id":2,"replace":[{"from":"30%","to":"20%"},{"from":"30 %","to":"20 %"}]}'
+```
 
 #### `iti_update_day` (POST)
 `program_id`, `day` (number), `fields`: `day_title_<lang>`, `narrative_<lang>`, `end_lodge_id` **or** `end_lodge`
