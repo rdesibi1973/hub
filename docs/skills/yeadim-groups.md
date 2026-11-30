@@ -33,6 +33,7 @@ General flow (request, quote, confirmation, invoice): `sales-agent`, `booking-co
 - How to plan it (crater → Serengeti): morning activity in Karatu → enter the NCA late morning → crater game drive → overnight on the crater rim → next morning continue to the Serengeti, exiting at Naabi within 24 h of the entry time. The Karatu activity goes in the Calc and in the program.
 - Before sending a quote with a night inside the NCA: write the gate times (entry, crater, exit at Naabi) day by day and check they fit in 24 h. If they don't, tell Roberto and propose the Karatu morning activity; don't change the program alone.
 - If a group will knowingly exceed the 24 h, the extra must be in the Calc and in the price, and stated to Golan in the quote – never charged during the safari.
+- Night at Ngorongoro Lion's Paw (inside the NCA): ALWAYS add a second NCA fee of 71 USD per person (clients, children and TL included) on the day they leave the NCA, so the clients leave at a comfortable time with no early start (Roberto, 30 Nov 2026, JonatanRaz). In the Calc: 71*$B$1 in the park fees (col F) of the exit day, "NCA exit >24h 71 pp" in col G; write in the program that they can leave at a relaxed time.
 
 ## 4. Programs and prices 2027
 
@@ -49,7 +50,7 @@ General flow (request, quote, confirmation, invoice): `sales-agent`, `booking-co
   - Always state the single supplement (single cost difference per lodge in col R, `H7 =CEILING(R30*(1+$D$2),5)`); triple rooms at the same price per person.
   - Arusha Explorers Lodge: maximum 9 rooms per group — larger groups need some triple rooms; say so in the program and the mail.
 - Payment terms 2027 for Yeadimtravel: deposit 20% at booking, balance 45 days before arrival.
-- Every Yeadimtravel program (proposal and final) must print Yeadimtravel's own T&C with the 20% deposit, never the standard AGENTS version (30%) — Roberto, 20 Nov 2026. The API cannot choose a dedicated T&C (`terms_variant` is only direct / agency / auto): after creating the program check `terms` in `iti_program`; if it is not the Yeadimtravel version, tell Roberto to set it in the Hub editor before the Word goes to Golan (or, if the Yeadimtravel T&C doesn't exist in the Hub yet, to create it).
+- Every Yeadimtravel program (proposal and final) must print Yeadimtravel's own T&C with the 20% deposit, never the standard AGENTS version (30%) — Roberto, 20 Nov 2026. There is no standard Yeadimtravel version in the Hub yet (only STANDARD DIRECT / STANDARD AGENTS) and the Agent API cannot set T&C (handoff `claude/ITI_TERMS_API_HANDOFF.md`). Until it can: after creating the program, check `terms` in `iti_program`; if it is not a 20% version, give the program a **dedicated T&C** (Hub editor, program page → "Dedicated T&C for this program") = STANDARD AGENTS text in all 5 languages with only the deposit changed from 30% to 20%, name "YEADIMTRAVEL AGENTS (20% deposit)" — done this way on program 476 (JonatanRaz, 30 Nov 2026). Then regenerate the Word / PDF and check they print "20% deposit". Never send Golan a Word with the 30% deposit.
 - Any price below the sheet, or any change to the markup: only with Roberto's explicit ok.
 
 ## 5. Checklist before sending a quote or confirming
