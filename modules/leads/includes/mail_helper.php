@@ -32,7 +32,34 @@ if (!function_exists('normalize_email_html')) {
 }
 
 /**
+ * The request's open invoice for template variables, as $req fields:
+ * invoice_number / invoice_total / invoice_paid / invoice_balance (formatted, 2 decimals).
+ * Not cancelled; the newest with balance > 0, else the newest. [] when there is none.
+ */
+function mail_req_invoice(PDO $db, int $request_id): array {
+    if ($request_id <= 0) return [];
+    try {
+        $st = $db->prepare("SELECT invoice_number, total, amount_paid, balance_due FROM invoices
+                             WHERE request_id = ? AND status <> 'Cancelled'
+                             ORDER BY (balance_due > 0) DESC, id DESC LIMIT 1");
+        $st->execute([$request_id]);
+        $i = $st->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        return [];
+    }
+    if (!$i) return [];
+    return [
+        'invoice_number'  => (string)$i['invoice_number'],
+        'invoice_total'   => number_format((float)$i['total'], 2),
+        'invoice_paid'    => number_format((float)$i['amount_paid'], 2),
+        'invoice_balance' => number_format((float)$i['balance_due'], 2),
+    ];
+}
+
+/**
  * Substitute {{variables}} in a template string using request data.
+ * {{folder}} = the group folder for a GRP member, else the request's own folder (name only).
+ * {{invoice_*}} come from $req (see mail_req_invoice()); empty when the caller gave none.
  */
 function substitute_vars(string $text, array $req, array $dates, string $agent_name, string $agent_email): string {
     static $months = [
@@ -41,6 +68,12 @@ function substitute_vars(string $text, array $req, array $dates, string $agent_n
     ];
     $start_fmt = $dates['start_date'] ? date('d M Y', strtotime($dates['start_date'])) : '';
     $end_fmt   = $dates['end_date']   ? date('d M Y', strtotime($dates['end_date']))   : '';
+
+    $folder = trim((string)($req['group_folder'] ?? ''));
+    if ($folder === '') $folder = trim((string)($req['practice_code'] ?? ''));
+    // A name only, never a path (last non-empty segment).
+    $parts  = array_values(array_filter(preg_split('~[\\\\/]+~', $folder), 'strlen'));
+    $folder = $parts ? end($parts) : '';
 
     $vars = [
         '{{customer_name}}' => $req['customer_name'] ?? '',
@@ -51,6 +84,11 @@ function substitute_vars(string $text, array $req, array $dates, string $agent_n
         '{{end_date}}'      => $end_fmt,
         '{{agent_name}}'    => $agent_name,
         '{{agent_email}}'   => $agent_email,
+        '{{folder}}'          => $folder,
+        '{{invoice_number}}'  => (string)($req['invoice_number']  ?? ''),
+        '{{invoice_total}}'   => (string)($req['invoice_total']   ?? ''),
+        '{{invoice_paid}}'    => (string)($req['invoice_paid']    ?? ''),
+        '{{invoice_balance}}' => (string)($req['invoice_balance'] ?? ''),
     ];
     return str_replace(array_keys($vars), array_values($vars), $text);
 }

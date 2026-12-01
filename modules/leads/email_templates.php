@@ -309,6 +309,11 @@ include 'includes/header.php';
             '{{end_date}}'      => 'Departure date',
             '{{agent_name}}'    => 'Agent name',
             '{{agent_email}}'   => 'Agent email',
+            '{{folder}}'          => 'Booking folder name (group folder for a GRP member; never a path)',
+            '{{invoice_number}}'  => 'Open invoice number (Payments reminder only)',
+            '{{invoice_total}}'   => 'Invoice total, USD (Payments reminder only)',
+            '{{invoice_paid}}'    => 'Invoice amount paid, USD (Payments reminder only)',
+            '{{invoice_balance}}' => 'Invoice balance due, USD (Payments reminder only)',
           ];
           foreach ($vars as $var => $desc): ?>
           <div style="margin-bottom:8px">

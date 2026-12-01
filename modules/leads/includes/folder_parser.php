@@ -144,6 +144,28 @@ function folder_mail_subject(string $folder): string {
 }
 
 /**
+ * Pasted Windows / Dropbox paths in a mail subject or body → the folder name only
+ * (last non-empty segment), e.g. "%DROPBOX_HOME%\001_Safari\X_Y\" → "X_Y".
+ * Touches only real paths: starting with %VAR% or a drive letter, or containing a
+ * Dropbox root segment (\001_Safari\, \2026\, \00_2025\). Other backslashes stay.
+ */
+function strip_windows_paths(string $s): string {
+    if (strpos($s, '\\') === false) return $s;
+    $seg = '(?:(?!&nbsp;)[^\\\\\s<>"\'])+';
+    return preg_replace_callback('~(?:' . $seg . ')?(?:\\\\' . $seg . ')+\\\\*|' . $seg . '\\\\+~', function ($m) {
+        $p = $m[0];
+        $isPath = preg_match('~(?:%[A-Za-z_]+%|(?<![A-Za-z])[A-Za-z]:)\\\\~', $p)
+               || preg_match('~(?:^|\\\\)(?:001_Safari|00_\d{4}|20\d\d)\\\\~i', $p);
+        if (!$isPath) return $p;
+        $parts = explode('\\', $p);
+        // Text glued before the path ("reminder-%DROPBOX_HOME%\…") stays; the root goes.
+        $lead  = preg_replace('~(?:%[A-Za-z_]+%|(?<![A-Za-z])[A-Za-z]:|Dropbox)$~i', '', array_shift($parts));
+        $rest  = array_values(array_filter($parts, 'strlen'));
+        return $lead . ($rest ? end($rest) : '');
+    }, $s) ?? $s;
+}
+
+/**
  * Strip a trailing status/document token from a confirmed-group folder name,
  * returning the "stem" that is stable across status changes.
  * e.g. "..._END09MAR2027_CONFIRMED" and "..._END09MAR2027_PROVISIONAL"

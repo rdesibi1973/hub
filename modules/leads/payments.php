@@ -37,6 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $tpl->execute([$tpl_id]);
             $t = $tpl->fetch(PDO::FETCH_ASSOC);
             if (!$row || !$t) { echo json_encode(['ok'=>false,'msg'=>'Not found']); exit; }
+            $row        += mail_req_invoice(db(), $req_id);   // {{invoice_*}}
             $dates       = parse_folder_dates(get_date_folder($row));
             $agent_name  = $row['agent_name']  ?? 'Savannah Explorers';
             $agent_email = $row['agent_email'] ?? '';
@@ -57,6 +58,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $to      = trim($_POST['to']      ?? '');
             $subject = trim($_POST['subject'] ?? '');
             $body    = trim($_POST['body']    ?? '');
+            // A pasted Dropbox path ("📋 Copy path") → the folder name only.
+            $subject = trim(strip_windows_paths($subject));
+            $body    = strip_windows_paths($body);
             if (!$to || !$subject || !$body) {
                 ob_end_clean();
                 echo json_encode(['ok'=>false,'msg'=>'Missing required fields.']); exit;
