@@ -120,6 +120,7 @@ function voucher_meal_label(string $code): string
         case 'RO':
         case 'ROOMONLY': return 'Room Only';
         case 'AI':  return 'All Inclusive';
+        case 'DB':  return 'Dinner and Bed';
     }
     // Already a full phrase — pass through.
     return trim($code);
@@ -1000,6 +1001,7 @@ function voucher_flight_headline(array $f): string
 /** Prominent "service" line for a transfer voucher: the route, or "Transfer". */
 function voucher_transfer_headline(array $t): string
 {
+    if (trim((string)($t['title'] ?? '')) !== '') return trim((string)$t['title']);   // program vouchers: the route ("Karatu – Arusha – Kilimanjaro Airport")
     $from = $t['from'] ?? '';
     $to   = $t['to'] ?? '';
     if ($from !== '' && $to !== '') return $from . ' → ' . $to;
@@ -1019,14 +1021,50 @@ function voucher_company_name(): string
     return 'Savannah Explorers Ltd';
 }
 
-/** Standard company phone references printed on every voucher. */
-function voucher_company_contacts(): array
+/**
+ * Defaults of the numbers printed on the vouchers (1 Dec 2026). The live values are the ITI settings the program
+ * documents use too (iti_setting(): office_phone, emergency_phone, office_email, + beach_transfer_phone), see
+ * voucher_contacts(). 'beach' = Iddi, ground handler for Zanzibar, Dar es Salaam and Pemba: printed only on programs
+ * that go there (voucher_company_contacts($beach)).
+ */
+const VOUCHER_CONTACTS = [
+    'office'    => '+255 768 900 199',
+    'emergency' => '+255 768 900 199 and +255 747 777 315',
+    'beach'     => '+255 773 053 725',
+    'email'     => 'info@savannahexplorers.com',
+];
+
+/** The voucher numbers: the ITI settings when set (iti_functions.php loaded), else VOUCHER_CONTACTS. */
+function voucher_contacts(): array
 {
-    return [
-        'Office: +255 768 900 199',
-        'Emergency Mobile (Tanzania): +255 768 900 199 and +255 747 777 315',
-        'Zanzibar transfers: +255 773 053 725',
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = VOUCHER_CONTACTS;
+    if (function_exists('iti_setting')) {
+        try {
+            $c['office']    = trim((string)iti_setting('office_phone', $c['office'])) ?: $c['office'];
+            $em             = trim((string)iti_setting('emergency_phone', ''));
+            if ($em !== '') $c['emergency'] = str_replace(' · ', ' and ', $em);   // documents write "A · B"
+            $c['beach']     = trim((string)iti_setting('beach_transfer_phone', $c['beach'])) ?: $c['beach'];
+            $c['email']     = trim((string)iti_setting('office_email', $c['email'])) ?: $c['email'];
+        } catch (Throwable $e) { /* settings table not readable: defaults */ }
+    }
+    return $c;
+}
+
+/**
+ * Company phone lines of the voucher header. $beach false = no "Zanzibar, Dar es Salaam & Pemba transfers" line
+ * (program vouchers of a trip that never goes there: iti_voucher_beach_contact_needed()). The WeTu vouchers keep it.
+ */
+function voucher_company_contacts(bool $beach = true): array
+{
+    $c = voucher_contacts();
+    $l = [
+        'Office: ' . $c['office'],
+        'Emergency Mobile (Tanzania): ' . $c['emergency'],
     ];
+    if ($beach) $l[] = 'Zanzibar, Dar es Salaam & Pemba transfers: ' . $c['beach'];
+    return $l;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1040,12 +1078,14 @@ function voucher_render_html(array $model): string
     $travellers = voucher_travellers_line($model);
     $paxLine = voucher_pax_line($model);
     $ref = $model['ref'];
+    // "Your Ref no.": the agency's reference when known; the old empty label is left out (1 Dec 2026).
+    $yourRefHtml = trim((string)($model['your_ref'] ?? '')) !== '' ? '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Your Ref no.: ' . $h($model['your_ref']) : '';
 
     // Branded header (logo + company contacts), embedded once as base64.
     $logoSrc = '';
     $lp = voucher_logo_path();
     if (is_file($lp)) $logoSrc = 'data:image/png;base64,' . base64_encode((string)file_get_contents($lp));
-    $contactLines = voucher_company_contacts();
+    $contactLines = voucher_company_contacts($model['beach_contact'] ?? true);
     if (!empty($c['email'])) $contactLines[] = 'Email: ' . $c['email'];
     $contacts = implode('<br>', array_map($h, $contactLines));
     $brand =
@@ -1078,7 +1118,7 @@ function voucher_render_html(array $model): string
         $body =
             $tel . $addr . $gps
           . '<div class="v-row">Travellers: ' . $h($travellers) . '</div>'
-          . '<div class="v-row v-sub">(' . $h($paxLine) . ')&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Your Ref no.:</div>'
+          . '<div class="v-row v-sub">(' . $h($paxLine) . ')' . $yourRefHtml . '</div>'
           . '<div class="v-row">Check In: ' . $h(voucher_fmt_date($a['checkin']))
           . '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Check Out: ' . $h(voucher_fmt_date($a['checkout']))
           . ' (' . $nights . ')</div>'
@@ -1096,7 +1136,7 @@ function voucher_render_html(array $model): string
         $arr = trim(($f['arr_airport'] ?? '') . ($f['arr_time'] !== '' ? ', ' . $f['arr_time'] : ''));
         $body =
             '<div class="v-row">Travellers: ' . $h($travellers) . '</div>'
-          . '<div class="v-row v-sub">(' . $h($paxLine) . ')&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Your Ref no.:</div>'
+          . '<div class="v-row v-sub">(' . $h($paxLine) . ')' . $yourRefHtml . '</div>'
           . '<div class="v-label">FLIGHT DETAILS:</div>'
           . '<div class="v-row">Date: ' . $h(voucher_fmt_date($f['date'])) . '</div>'
           . ($f['airline'] !== '' ? '<div class="v-row">Airline: ' . $h($f['airline']) . '</div>' : '')
@@ -1117,7 +1157,7 @@ function voucher_render_html(array $model): string
         }
         $body =
             '<div class="v-row">Travellers: ' . $h($travellers) . '</div>'
-          . '<div class="v-row v-sub">(' . $h($paxLine) . ')&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Your Ref no.:</div>'
+          . '<div class="v-row v-sub">(' . $h($paxLine) . ')' . $yourRefHtml . '</div>'
           . '<div class="v-label">INCLUDED SERVICES:</div>'
           . '<div class="v-row">Pick Up: ' . $h(voucher_fmt_date($t['date'])) . ', ' . $h($t['from']) . '</div>'
           . '<div class="v-row">Drop Off: ' . $h(voucher_fmt_date($t['date'])) . ', ' . $h($t['to']) . '</div>'
@@ -1174,8 +1214,9 @@ function voucher_render_word(array $model)
     $travellers = voucher_travellers_line($model);
     $paxLine = voucher_pax_line($model);
     $ref = $model['ref'];
+    $yourRefTxt = trim((string)($model['your_ref'] ?? '')) !== '' ? '     Your Ref no.: ' . $model['your_ref'] : '';
     $logo = voucher_logo_path();
-    $contacts = voucher_company_contacts();
+    $contacts = voucher_company_contacts($model['beach_contact'] ?? true);
 
     // Branded header + title + highlighted service band + booking meta.
     $addHead = function ($section, string $title, string $headline)
@@ -1206,7 +1247,7 @@ function voucher_render_word(array $model)
         if ($a['provider_address'] !== '') $s->addText($a['provider_address'], 'vBase');
         if ($a['gps'] !== '') $s->addText('GPS: ' . $a['gps'], 'vBase');
         $s->addText('Travellers: ' . $travellers, 'vBase');
-        $s->addText('(' . $paxLine . ')     Your Ref no.:', 'vSub', ['spaceAfter' => 60]);
+        $s->addText('(' . $paxLine . ')' . $yourRefTxt, 'vSub', ['spaceAfter' => 60]);
         $nights = $a['nights'] === 1 ? '1 Night' : $a['nights'] . ' Nights';
         $s->addText('Check In: ' . voucher_fmt_date($a['checkin'])
                   . '     Check Out: ' . voucher_fmt_date($a['checkout']) . ' (' . $nights . ')', 'vBase', ['spaceAfter' => 120]);
@@ -1222,7 +1263,7 @@ function voucher_render_word(array $model)
         $s = $newSection();
         $addHead($s, 'FLIGHT VOUCHER', voucher_flight_headline($f));
         $s->addText('Travellers: ' . $travellers, 'vBase');
-        $s->addText('(' . $paxLine . ')     Your Ref no.:', 'vSub', ['spaceAfter' => 60]);
+        $s->addText('(' . $paxLine . ')' . $yourRefTxt, 'vSub', ['spaceAfter' => 60]);
         $s->addText('FLIGHT DETAILS:', 'vLabel');
         $s->addText('Date: ' . voucher_fmt_date($f['date']), 'vBase');
         if ($f['airline'] !== '') $s->addText('Airline: ' . $f['airline'], 'vBase');
@@ -1237,7 +1278,7 @@ function voucher_render_word(array $model)
         $s = $newSection();
         $addHead($s, 'TRANSPORT VOUCHER - TRANSFER', voucher_transfer_headline($t));
         $s->addText('Travellers: ' . $travellers, 'vBase');
-        $s->addText('(' . $paxLine . ')     Your Ref no.:', 'vSub', ['spaceAfter' => 60]);
+        $s->addText('(' . $paxLine . ')' . $yourRefTxt, 'vSub', ['spaceAfter' => 60]);
         $s->addText('INCLUDED SERVICES:', 'vLabel');
         $s->addText('Pick Up: ' . voucher_fmt_date($t['date']) . ', ' . $t['from'], 'vBase');
         $s->addText('Drop Off: ' . voucher_fmt_date($t['date']) . ', ' . $t['to'], 'vBase');

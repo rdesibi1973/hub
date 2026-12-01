@@ -2273,10 +2273,12 @@ try {
         agent_iti_lib();
         require_once __DIR__ . '/../iti/includes/voucher_program.php';
         $pid = (int)($in['program_id'] ?? 0);
-        try { $model = voucher_model_from_program($db, $pid); }
+        // your_ref: the agency's reference, printed as "Your Ref no." (the line is left out without it).
+        try { $model = voucher_model_from_program($db, $pid, ['your_ref' => (string)($in['your_ref'] ?? '')]); }
         catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), stripos($e->getMessage(), 'not found') !== false ? 404 : 400); }
-        $summary = ['travellers' => voucher_travellers_line($model), 'pax' => $model['pax_line'], 'dietary' => $model['dietary'],
-                    'accommodations' => $model['accommodations'], 'flights' => $model['flights'], 'transfers' => $model['transfers']];
+        $summary = ['travellers' => voucher_travellers_line($model), 'pax' => $model['pax_line'], 'dietary' => $model['dietary'], 'your_ref' => $model['your_ref'],
+                    'accommodations' => $model['accommodations'], 'flights' => $model['flights'], 'transfers' => $model['transfers'],
+                    'intl_flights' => $model['intl_flights'], 'activities' => $model['activities']];
         if (!empty($in['preview'])) agent_out(['ok' => true, 'program_id' => $pid, 'vouchers' => $summary, 'warnings' => $model['warnings']]);
         try { $f = voucher_render_file($model, (string)($in['format'] ?? 'pdf')); }
         catch (Throwable $e) { agent_fail('Vouchers not generated: ' . $e->getMessage(), 500); }

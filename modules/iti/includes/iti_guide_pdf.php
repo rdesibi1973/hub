@@ -52,7 +52,9 @@ function iti_guide_sea_night(array $d): bool {
  */
 function iti_guide_data(array $D): array {
     $arrival = '';
-    try {
+    // The arrival flight is already a ✈ line of its day (iti_doc_data(), 1 Dec 2026): no second "Arrival flight" line.
+    if (!empty($D['intl_flights']['arrival'])) $arrival = null;
+    if ($arrival !== null) try {
         $st = db()->prepare('SELECT arrival_details FROM iti_program_booking WHERE program_id = ?');
         $st->execute([(int)$D['program']['id']]);
         $arrival = trim((string)$st->fetchColumn());
@@ -70,7 +72,7 @@ function iti_guide_data(array $D): array {
         if (isset($d['flights_ops'])) $d['flights'] = $d['flights_ops'];   // the guide sees the airline even before ticketing
         $keep[] = $d;
     }
-    if ($keep && $arrival !== '' && $keep[0]['n'] === $D['days'][0]['n']) $keep[0]['arrival'] = $arrival;
+    if ($keep && (string)$arrival !== '' && $keep[0]['n'] === $D['days'][0]['n']) $keep[0]['arrival'] = $arrival;
     $T = $D['T'];
     $n = count($keep); $nights = 0;
     foreach ($keep as $d) if ($d['lodge'] !== '') $nights++;

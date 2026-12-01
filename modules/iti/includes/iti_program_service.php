@@ -278,6 +278,9 @@ function iti_ps_program_out(PDO $db, int $id, string $lang = ''): array {
         'pax_adults' => (int)($p['pax_adults'] ?? 0), 'pax_teens' => (int)($p['pax_teens'] ?? 0), 'pax_children' => (int)($p['pax_children'] ?? 0),
         'duration' => $D['duration'], 'published' => iti_program_is_public($p),   // personal: always, until cancelled
         'prices' => $D['prices'], 'price_notes' => $D['price_notes'],
+        // The guests' international flights (Calc / fields.arrival / departure): raw text + parsed (flight_no, codes,
+        // date, times, day it is printed on); null = not given. Also a line in that day's flights.
+        'arrival' => $D['intl_flights']['arrival'] ?? null, 'departure' => $D['intl_flights']['departure'] ?? null,
         'included' => $D['incl'], 'excluded' => $D['excl'], 'terms' => iti_ps_terms_out($db, $p), 'days' => $days,
         // Activity / lodge / destination texts missing in this language: the documents leave them out, never English.
         'missing_texts' => $D['missing_texts'],
@@ -526,8 +529,11 @@ function iti_ps_create_personal(PDO $db, array $in, string $who, bool $go): arra
                       'refs' => ['program_id' => $id]]);
     }
     $out = iti_ps_program_out($db, $id, $lang);
+    // Sample transfers still free text after the copy (iti_duplicate_program() links the certain ones): to link by hand.
+    $unlinked = $s ? iti_tr_link_free_texts($db, $id, false)['unlinked'] : [];
     // program_id + links at the top too: callers looked for them there and found null.
-    return $plan + ['program_id' => $id, 'links' => $out['links'], 'terms' => $out['terms'], 'translation' => $translation, 'program' => $out];
+    return $plan + ['program_id' => $id, 'links' => $out['links'], 'terms' => $out['terms'], 'translation' => $translation,
+                    'transfers_unlinked' => $unlinked, 'program' => $out];
 }
 
 /**
@@ -584,11 +590,36 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
         unset($fields['lead_request_id']);
         if ($lead && !iti_get_lead_request($lead)) throw new InvalidArgumentException('lead_request_id ' . $lead . ' not found');
     }
+    // The guests' international flights (1 Dec 2026): fields.arrival / fields.departure = the text as in the Calc
+    // ("ET 867 ADD-JRO 21DEC 15:45-18:05"; '' / null = remove) → iti_program_booking, read by the vouchers and documents.
+    $flt = [];
+    foreach (['arrival' => 'arrival_details', 'departure' => 'departure_details'] as $k => $col) {
+        if (!array_key_exists($k, $fields)) continue;
+        if ($p['program_type'] === 'sample') throw new InvalidArgumentException('Program ' . $id . ' is a sample — no ' . $k . ' flight on a sample');
+        $v = trim((string)$fields[$k]);
+        $flt[$col] = $v !== '' ? mb_substr($v, 0, 500) : null;
+        unset($fields[$k]);
+    }
     $vals = iti_ps_header_values($fields);
     $changes = [];
     foreach ($vals as $k => $v) {
         $cur = $p[$k] ?? null;
         if ((string)$cur !== (string)$v) $changes[$k] = ['from' => $cur, 'to' => $v];
+    }
+    $fltChanges = [];
+    if ($flt) {
+        require_once __DIR__ . '/iti_intl_flights.php';
+        iti_ensure_final_schema();   // iti_program_booking
+        $cur = iti_if_program($db, $id);
+        foreach ($flt as $col => $v) {
+            $kind = $col === 'arrival_details' ? 'arrival' : 'departure';
+            $from = $cur[$kind]['raw'] ?? null;
+            if ((string)$from === (string)$v) continue;
+            $parsed = $v !== null ? iti_if_parse($v, $kind, (string)($p['start_date'] ?? '')) : null;
+            $fltChanges[$col] = $v;
+            $changes[$kind] = ['from' => $from, 'to' => $v, 'parsed' => $parsed];
+            if ($parsed && !$parsed['parsed']) $changes[$kind]['warning'] = 'Not readable as "<flight> <FROM>-<TO> <DDMON> <HH:MM>[-<HH:MM>]": kept and shown as text.';
+        }
     }
     if ($lead !== false && (int)($p['lead_request_id'] ?? 0) !== (int)$lead) {
         $changes['lead_request_id'] = ['from' => $p['lead_request_id'] ?? null, 'to' => $lead];
@@ -622,9 +653,11 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
         $tip = $changes['safari_type']['to'] === 'trekking' ? 0 : 1;
         if ((int)$p['show_tip_note'] !== $tip) $changes['show_tip_note'] = ['from' => (int)$p['show_tip_note'], 'to' => $tip];
     }
-    if ($go && $changes) {
+    if ($go && $fltChanges) iti_if_save($db, $id, $fltChanges);
+    $hdrChanges = array_diff_key($changes, ['arrival' => 1, 'departure' => 1]);
+    if ($go && $hdrChanges) {
         $sets = []; $args = [];
-        foreach ($changes as $k => $c) { $sets[] = '`' . $k . '` = ?'; $args[] = $c['to']; }
+        foreach ($hdrChanges as $k => $c) { $sets[] = '`' . $k . '` = ?'; $args[] = $c['to']; }
         $args[] = $id;
         $db->prepare('UPDATE iti_programs SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($args);
     }
@@ -840,6 +873,7 @@ function iti_ps_calc_generate(PDO $db, int $rid, array $plan, array $who): array
     }
     return ['program_id' => (int)$res['program_id'], 'superseded' => $res['superseded'],
             'translation' => $res['translation'] ?? null,   // texts the sample lacked in the language, translated with AI
+            'transfers_unlinked' => $res['transfers_unlinked'] ?? [],   // free-text transfers with no catalogue route (vouchers can't split them)
             'program' => iti_ps_program_out($db, (int)$res['program_id'], $plan['_lang'])];
 }
 

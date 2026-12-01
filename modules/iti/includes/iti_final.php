@@ -1251,6 +1251,20 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
                      . $s['lodge_name'] . '. Link the lodge in the sample to make it certain.';
         }
     }
+    // Transfers of the sample days used, still free text and not readable as a catalogue route (iti_tr_match_text()):
+    // copied as text, so the vouchers cannot tell pick-up from drop-off. Linked in the sample by an admin (1 Dec 2026).
+    if ($sampleId) {
+        $usedNo = array();
+        foreach ($days as $d) if ($d['sample_index'] !== null && isset($sampleDays[$d['sample_index']])) $usedNo[(int)$sampleDays[$d['sample_index']]['day_number']] = true;
+        $st = $db->prepare('SELECT d.day_number, t.description FROM iti_day_transfers t JOIN iti_program_days d ON d.id = t.program_day_id
+                             WHERE d.program_id = ? AND t.transfer_route_id IS NULL ORDER BY d.day_number, t.sort_order');
+        try { $st->execute(array($sampleId)); $free = $st->fetchAll(PDO::FETCH_ASSOC); } catch (PDOException $e) { $free = array(); }
+        foreach ($free as $t) {
+            if (!isset($usedNo[(int)$t['day_number']]) || trim((string)$t['description']) === '' || iti_tr_match_text($db, (string)$t['description'])) continue;
+            $flags[] = 'Sample day ' . (int)$t['day_number'] . ' transfer “' . trim((string)$t['description']) . '” is free text, not a catalogue route: '
+                     . 'copied as it is (vouchers cannot split pick-up / drop-off). Link it in the sample (ITI → Transfers / the sample editor).';
+        }
+    }
     if ($unmapped['lodge'] && $sampleId) $flags[] = 'Map the hotels first: which days match the sample (and which routes are needed) depends on them.';
     if (!empty($calc['guests_tba'])) $flags[] = 'Some guest names are not known yet (TBA / waiting) — only the known names go into the program; add the others later.';
     if ($sampleId && count($sampleDays) !== count($days)) {
@@ -1471,11 +1485,10 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
                              . implode(',', array_fill(0, count($vals), '?')) . ')')->execute(array_values($vals));
                 $dayId = (int)$db->lastInsertId();
                 // Transfer / flight of an added day, from its route alias (none on a stay day, except a day trip).
+                // The catalogue route itself (1 Dec 2026), not a "Road transfer from … to …" text: label in every
+                // language, and the vouchers know pick-up / drop-off and the duration.
                 if ($trip && (!$stay || $excursion)) {
-                    $r = $trip;
-                    $notes = iti_build_transfer_notes($r['f'], $r['t'], (int)$r['duration_min'], $r['distance_km'] !== null ? (int)$r['distance_km'] : 0);
-                    $tr = array('description' => $notes[$lang] ?? $notes['en'], 'tr' => $notes);   // all languages at once
-                    iti_transfers_replace($db, $dayId, array($tr));
+                    iti_transfers_replace($db, $dayId, array(array('route' => (int)$d['route']['transfer_route_id'], 'game_drive' => 0)));
                 }
                 if (!$stay && $d['route'] && $d['route']['flight_route_id']) {
                     // No flight cost in the Calc that day: the clients book it (own arrangement), flagged for review.
@@ -1604,6 +1617,12 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
         }
         throw $e;
     }
+    // Transfers copied from the sample as free text → catalogue routes when the text names them without doubt
+    // (1 Dec 2026: "Karatu-Arusha-Kilimanjaro 3 ore…" printed the duration as drop-off on the vouchers); the rest
+    // stays as text and is returned in 'transfers_unlinked' (also listed by iti_final_plan()).
+    $trLink = array('linked' => array(), 'unlinked' => array());
+    try { $trLink = iti_tr_link_free_texts($db, (int)$newId); }
+    catch (Throwable $e) { error_log('iti_final_generate #' . $newId . ' transfer links: ' . $e->getMessage()); }
     require_once __DIR__ . '/iti_terms.php';
     iti_terms_apply($db, (int)$newId);   // T&C of the request's channel (direct 60 days / agency 45)
     require_once __DIR__ . '/../../leads/includes/timeline_service.php';
@@ -1615,7 +1634,8 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
     require_once __DIR__ . '/iti_translate.php';
     $tr = iti_translate_fill((int)$newId, $lang, array('request_id' => $requestId,
         'user' => array('id' => !empty($who['id']) ? (int)$who['id'] : null, 'username' => (string)($who['username'] ?? 'system'))));
-    return array('program_id' => $newId, 'superseded' => $old, 'plan' => $plan, 'translation' => $tr);
+    return array('program_id' => $newId, 'superseded' => $old, 'plan' => $plan, 'translation' => $tr,
+                 'transfers_linked' => $trLink['linked'], 'transfers_unlinked' => $trLink['unlinked']);
 }
 
 /**

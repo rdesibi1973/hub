@@ -284,6 +284,153 @@ function iti_tr_is_park_route(PDO $db, array $r): bool {
     return $park($r['from_destination']) && $park($r['to_destination']);
 }
 
+// ── Free text → catalogue route (1 Dec 2026) ───────────────────────────────
+// Samples / programs made before the catalogue carry transfers as text ("Aeroporto del Kilimanjaro – Arusha
+// 1 ora di trasferimento.", "Karatu-Arusha-Kilimanjaro 3 ore circa di trasferimento."). The final from the
+// Calc and iti_create_personal link them to a route when the text names its places without doubt
+// (iti_tr_link_free_texts()); the others are listed as warnings, never guessed.
+
+/** The places part of a transfer text: duration, "di trasferimento", "Road transfer from … to …" wording removed. */
+function iti_tr_clean_text(string $txt): string {
+    $t = trim(preg_replace('/\s+/u', ' ', $txt));
+    if (preg_match('/^(?:road transfer|trasferimento(?: su strada)?|transfert(?: routier)?|traslado(?: por carretera)?|straßentransfer|transfer)\s+(?:from|da|de|du|von)\s+(.+?)\s+(?:to|a|à|al|nach)\s+(.+)$/iu', $t, $m)) {
+        $t = $m[1] . ' – ' . $m[2];
+    }
+    $t = (string)preg_replace('/\s*,\s*(?:with|con|avec|mit)\b.*$/iu', '', $t);   // ", with a game drive on the way" / ", con fotosafari …"
+    $t = (string)preg_replace('/[\s,;:(–—-]*\b(?:circa|about|approx\.?|approximately|ca\.?|environ|aprox\.?|etwa)?\s*\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:ore|ora|h|hr|hrs|hours?|minuti|min|mins|minutes?|heures?|horas?|stunden?|std\.?|km)\b.*$/iu', '', $t);
+    $t = (string)preg_replace('/[\s,;(–—-]*\b(?:circa|about|approx\.?|environ|aprox\.?|ca\.?)\s*$/iu', '', $t);
+    $t = (string)preg_replace('/\s*\b(?:di trasferimento|trasferimento|transfer|transfert|traslado)\b\.?\s*$/iu', '', $t);
+    return trim($t, " \t.,;:–—-");
+}
+
+/** "A – B – C" / "A → B" / "A-B-C" (hyphens between capitalised names) → ['A', 'B', 'C']. */
+function iti_tr_split_places(string $clean): array {
+    $parts = preg_split('/\s*(?:–|—|→|->)\s*|\s+-\s+|\s+to\s+/u', $clean);
+    if (count($parts) === 1 && preg_match('/\p{L}-\p{Lu}/u', $clean)) {
+        $h = explode('-', $clean);
+        $ok = true;
+        foreach ($h as $x) if (!preg_match('/^\s*\p{Lu}\p{L}{2,}/u', $x)) { $ok = false; break; }
+        if ($ok) $parts = $h;
+    }
+    return array_values(array_filter(array_map('trim', $parts), 'strlen'));
+}
+
+/** Lower case, no accents, no punctuation, no leading article. */
+function iti_tr_norm_place(string $s): string {
+    $s = mb_strtolower(trim((string)preg_replace('/\([^)]*\)/u', ' ', $s)));   // "Aeroporto del Kilimanjaro (JRO)"
+    $s = strtr($s, ['à' => 'a', 'á' => 'a', 'â' => 'a', 'ä' => 'a', 'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e', 'ì' => 'i', 'í' => 'i',
+                    'î' => 'i', 'ï' => 'i', 'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'ö' => 'o', 'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u',
+                    'ç' => 'c', 'ñ' => 'n', 'ß' => 'ss', "'" => ' ', '’' => ' ']);
+    $s = trim((string)preg_replace('/[^a-z0-9]+/', ' ', $s));
+    return trim((string)preg_replace('/^(?:il|lo|la|l|the|le|les|el|los|der|die|das|al)\s+/', '', $s));
+}
+
+/** [normalised name => [destination id => 2 (name / short name) | 1 (name without airport / park words)]], cached. */
+function iti_tr_place_index(PDO $db): array {
+    static $idx = null;
+    if ($idx !== null) return $idx;
+    $idx = [];
+    $generic = '/\b(?:international|internazionale|internacional|internationaler|airport|aeroporto|aeroport|aeropuerto|flughafen|airstrip|pista|'
+             . 'town|citta|ville|ciudad|stadt|national park|parco nazionale|parc national|parque nacional|nationalpark|di|del|dello|della|de|du|des|of|d)\b/';
+    $add = function (string $k, int $id, int $w) use (&$idx) {
+        if ($k === '' || mb_strlen($k) < 3) return;
+        if (($idx[$k][$id] ?? 0) < $w) $idx[$k][$id] = $w;
+    };
+    foreach (iti_tr_dests($db) as $id => $d) {
+        if (isset($d['is_active']) && !$d['is_active']) continue;
+        foreach (ITI_TR_LANGS as $l) {
+            $n = trim((string)($d['name_' . $l] ?? ''));
+            if ($n === '') continue;
+            $full = iti_tr_norm_place($n); $short = iti_tr_norm_place(iti_tr_short_name($n, $l));
+            $add($full, $id, 2); $add($short, $id, 2);
+            $add(trim((string)preg_replace('/\s+/', ' ', preg_replace($generic, ' ', $full))), $id, 1);
+        }
+        if (!empty($d['code'])) $add(strtolower((string)$d['code']), $id, 1);   // "JRO"
+    }
+    return $idx;
+}
+
+/**
+ * The route(s) a free transfer text stands for → ['routes' => [route ids, in order], 'places' => [texts]],
+ * or null (places not all known, no route, or two routes fit equally). One route when the text's places are
+ * its from / (via) / to; else consecutive places each give exactly one route ("Arusha – Tarangire – Karatu"
+ * → 15 + 51).
+ */
+function iti_tr_match_text(PDO $db, string $txt): ?array {
+    $places = iti_tr_split_places(iti_tr_clean_text($txt));
+    if (count($places) < 2) return null;
+    $idx = iti_tr_place_index($db);
+    $cand = [];
+    foreach ($places as $p) {
+        $k = iti_tr_norm_place($p);
+        if (!isset($idx[$k])) return null;
+        $cand[] = $idx[$k];
+    }
+    $routes = array_filter(iti_tr_routes($db), function ($r) { return !empty($r['is_active']); });
+    // Best single route for a list of candidate sets [from, (via), to].
+    $best = function (array $c) use ($routes): ?int {
+        $top = 0; $ids = [];
+        foreach ($routes as $id => $r) {
+            $f = (int)$r['from_destination']; $t = (int)$r['to_destination']; $v = (int)($r['via_destination'] ?? 0);
+            if (!isset($c[0][$f]) || !isset($c[count($c) - 1][$t])) continue;
+            $s = $c[0][$f] + $c[count($c) - 1][$t];
+            if (count($c) === 3) { if (!$v || !isset($c[1][$v])) continue; $s += $c[1][$v]; }
+            elseif (count($c) === 2 && $v) $s -= 1;   // a route with a via-point the text does not name: only if nothing else fits
+            else if (count($c) > 3) continue;
+            if ($s > $top) { $top = $s; $ids = [$id]; } elseif ($s === $top) $ids[] = $id;
+        }
+        return count($ids) === 1 ? $ids[0] : null;
+    };
+    // "…, with a game drive on the way" / "con fotosafari lungo il percorso": kept on the linked route (game_drive = 1).
+    $gd = (bool)preg_match('/game drive|fotosafari|safari photo|safari fotogr|pirschfahrt/iu', $txt);
+    if (count($cand) <= 3 && ($one = $best($cand)) !== null) return ['routes' => [$one], 'places' => $places, 'game_drive' => $gd];
+    $chain = [];
+    for ($i = 0; $i < count($cand) - 1; $i++) {
+        $r = $best([$cand[$i], $cand[$i + 1]]);
+        if ($r === null) return null;
+        $chain[] = $r;
+    }
+    return ['routes' => $chain, 'places' => $places, 'game_drive' => $gd];
+}
+
+/**
+ * Link the free-text transfers of program $pid to catalogue routes (iti_tr_match_text()); a personal / final
+ * program only (samples are shared data: an admin links them in the editor). Own-arrangement rows keep their
+ * flag. → ['linked' => [['day', 'text', 'routes']], 'unlinked' => [['day', 'text']]]. $go false = dry run.
+ * Call outside a transaction (iti_tr_schema() DDL).
+ */
+function iti_tr_link_free_texts(PDO $db, int $pid, bool $go = true): array {
+    iti_tr_schema($db);
+    $out = ['linked' => [], 'unlinked' => []];
+    $st = $db->prepare("SELECT d.id, d.day_number FROM iti_program_days d JOIN iti_programs p ON p.id = d.program_id
+                         WHERE d.program_id = ? AND p.program_type <> 'sample' ORDER BY d.day_number");
+    $st->execute([$pid]);
+    $tst = $db->prepare('SELECT * FROM iti_day_transfers WHERE program_day_id = ? ORDER BY sort_order, id');
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $day) {
+        $tst->execute([(int)$day['id']]);
+        $rows = $tst->fetchAll(PDO::FETCH_ASSOC);
+        $items = []; $changed = false;
+        foreach ($rows as $r) {
+            $own = !empty($r['own_arrangement']) ? 1 : 0;
+            if (!empty($r['transfer_route_id'])) { $items[] = ['route' => (int)$r['transfer_route_id'], 'game_drive' => (int)$r['game_drive'], 'own_arrangement' => $own]; continue; }
+            $txt = trim((string)$r['description']);
+            $m = $txt !== '' ? iti_tr_match_text($db, $txt) : null;
+            if ($m) {
+                foreach ($m['routes'] as $rid) $items[] = ['route' => $rid, 'game_drive' => $m['game_drive'] ? 1 : 0, 'own_arrangement' => $own];
+                $out['linked'][] = ['day' => (int)$day['day_number'], 'text' => $txt, 'routes' => $m['routes']];
+                $changed = true;
+                continue;
+            }
+            if ($txt !== '') $out['unlinked'][] = ['day' => (int)$day['day_number'], 'text' => $txt];
+            $tr = [];
+            foreach (ITI_TR_LANGS as $l) if (trim((string)($r['description_' . $l] ?? '')) !== '') $tr[$l] = $r['description_' . $l];
+            $items[] = ['description' => $txt, 'tr' => $tr, 'own_arrangement' => $own];
+        }
+        if ($changed && $go) iti_transfers_replace($db, (int)$day['id'], $items);
+    }
+    return $out;
+}
+
 // ── "Shared arrival transfer" sentence ─────────────────────────────────────
 
 /**

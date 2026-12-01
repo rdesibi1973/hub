@@ -963,11 +963,17 @@ function iti_duplicate_program(int $src_id, string $dest_type, string $created_b
         }
 
         $db->commit();
-        return $new_id;
     } catch (Exception $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     }
+    // A client programme: free-text transfers of the sample → catalogue routes when certain (1 Dec 2026,
+    // iti_tr_link_free_texts(); the rest stays text). Not for a sample copy (shared data, admin's call).
+    if ($dest_type === 'personal') {
+        try { iti_tr_link_free_texts($db, $new_id); }
+        catch (Throwable $e) { error_log('iti_duplicate_program #' . $new_id . ' transfer links: ' . $e->getMessage()); }
+    }
+    return $new_id;
 }
 
 // ── LINK TO HUB LEADS REQUESTS ───────────────────────────────────────────────
@@ -1037,6 +1043,29 @@ if (!defined('ITI_MEAL_BASIS')) {
     define('ITI_MEAL_BASIS', array('BB' => 'Bed & Breakfast', 'HB' => 'Half Board', 'FB' => 'Full Board', 'AI' => 'All Inclusive'));
 }
 const ITI_FINAL_SCHEMA_VERSION = '1';
+
+/**
+ * Meal basis of ONE night at a lodge (1 Dec 2026, vouchers + stays summary): AI / FB / HB / BB / DB (dinner
+ * only) / RO, from the day meal flags. $cur = the night's day, $next = the next day (null: none),
+ * $prevSameLodge = the night before was at the same lodge.
+ * - dinner = the night's day; breakfast = the next morning.
+ * - lunch = the next day's lunch (at the lodge on a full day there, or the packed lunch of the day the guests
+ *   leave), counted only when the lodge serves lunch: the check-in day's lunch flag says so (the final from the
+ *   Calc writes the lodge's board on its first day: "Arusha Explorers HB" → no lunch), or the night before was at
+ *   the same lodge. So a lunch on the road before check-in is never a lodge meal, and the last night before a
+ *   day without lunch (departure) is half board.
+ * Program 180: Arusha Explorers 21 → HB, Marera 22 → FB, Kifaru 23–24 → FB, Marera 25 → HB.
+ */
+function iti_night_basis(array $cur, ?array $next, bool $prevSameLodge): string {
+    if (!empty($cur['meal_all_inclusive'])) return 'AI';
+    $dinner = !empty($cur['meal_dinner']);
+    $bfast  = $next !== null && !empty($next['meal_breakfast']);
+    $lunch  = $next !== null && !empty($next['meal_lunch']) && (!empty($cur['meal_lunch']) || $prevSameLodge);
+    if ($dinner && $bfast) return $lunch ? 'FB' : 'HB';
+    if ($bfast) return 'BB';
+    if ($dinner) return 'DB';
+    return 'RO';
+}
 
 // ADD COLUMN unless it exists. True when it was added.
 function iti_add_column(string $table, string $col, string $ddl): bool {

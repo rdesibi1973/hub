@@ -28,7 +28,7 @@ if (!empty($_GET['program_id'])) {
     require_once __DIR__ . '/includes/voucher_program.php';
     $pid = (int)$_GET['program_id'];
     try {
-        voucher_send_file(voucher_render_file(voucher_model_from_program($db, $pid), (string)($_GET['format'] ?? 'pdf')));
+        voucher_send_file(voucher_render_file(voucher_model_from_program($db, $pid, ['your_ref' => (string)($_GET['your_ref'] ?? '')]),(string)($_GET['format'] ?? 'pdf')));
     } catch (Throwable $e) {
         iti_flash_set('error', 'Vouchers not generated: ' . $e->getMessage());
         iti_redirect('program_edit.php?id=' . $pid . '&tab=info');

@@ -1218,6 +1218,14 @@ Typical flows:
 - **Final (after booking):** `iti_calc_plan` (reads the request's `*_Calc.xlsx` from Dropbox) → if `unmapped`,
   `iti_save_alias` for each text → `iti_final_from_calc` with confirm → `links.public`.
 
+**Transfers as catalogue routes (1 Dec 2026).** A day the final adds from the Calc gets its route alias's **route** (not a
+"Road transfer from … to …" text). A client program copied from a sample (`iti_final_from_calc`, `iti_create_personal`, Hub "Create
+from sample" / duplicate) links the sample's free-text transfers to routes when the text names the places without doubt
+(`iti_tr_match_text()`: "Karatu-Arusha-Kilimanjaro 3 ore…" → route 87, "Arusha – Tarangire – Karatu" → 15 + 51; game-drive wording
+kept); the rest stays text and is returned as `transfers_unlinked [{day, text}]` (also on the Hub page message). `iti_calc_plan`
+`flags` lists the sample's own free-text transfers that cannot be linked (to link in the sample by an admin). Samples are never
+changed by this; programs made before keep their texts until edited.
+
 **Ref. number and file names (rule).** A client programme is named like the programme Word that `copy_program`
 put in the request folder — same progressive number and prefix as its Calc:
 Calc `01_MarcoCiaolo(OceanoPoint-Roberto)_Pumba_Calc.xlsx`, Word `01_MarcoCiaolo(OceanoPoint-Roberto)_PumbaSafari.docx`
@@ -1230,7 +1238,8 @@ no `\ / : * ? " < > |`. `iti_create_personal` sets it from the folder; `iti_upda
 
 #### `iti_program` (GET)
 `program_id`, `lang?` → `ref_number`, header (title, subtitle, intro, start_date, pax, prices, included / excluded), `days[]`
-(`day, date, title, destination, lodge, meals, transfers, activities, narrative, lodge_photos, dest_photo`), `terms` and `links`
+(`day, date, title, destination, lodge, meals, transfers, activities, narrative, lodge_photos, dest_photo`), `arrival` / `departure`
+(the guests' international flights: raw + parsed + `day`, null = none; also a line in that day's `flights`), `terms` and `links`
 (`preview`, `edit`, `word`, `pdf`, `guide` (personal only, else null), `public` — `word` / `pdf` / `guide` need a Hub login).
 `terms` = the T&C the documents print: `{variant (direct | agency | custom), terms_id, name, source (program = chosen on the
 program | request = from the linked request | default), request_variant}`.
@@ -1325,6 +1334,45 @@ curl -sH "$H" "$U?action=iti_document&program_id=412&format=pdf&no_prices=1&save
 curl -sH "$H" "$U?action=iti_document&program_id=412&format=pdf&neutral=1"          # white label → <Title>_<LANG>.pdf
 ```
 
+#### `iti_vouchers` (GET)
+`program_id`, `format` (pdf default | docx), `your_ref` (the agency's reference: printed as "Your Ref no."; without it the line is
+left out), `preview` (true = the vouchers' content + `warnings`, no file), and `save` / `request_id` / `folder_path` / `overwrite` /
+`save_as` like `iti_document`. English, one page per voucher, built from the Hub data (1 Dec 2026 rules, program 180):
+- **Accommodation**: one per stay (consecutive nights in one lodge and room; own-arrangement stays get none). **Meal basis night by
+  night** (`iti_night_basis()`): dinner of the night's day, breakfast of the next morning, lunch = the next day's lunch (full day at the
+  lodge, or the packed lunch of the day the guests leave) only when the lodge serves lunch — the check-in day's lunch flag (the final from
+  the Calc writes the lodge's board there: "Arusha Explorers HB" → 0) or the night before at the same lodge. So a road lunch before
+  check-in is never a lodge meal, and the last night before a day without lunch is Half Board. D+B+L = Full Board, D+B = Half Board,
+  B = Bed and Breakfast, all inclusive flag = All Inclusive, D only = Dinner and Bed, none = Room Only. Nights that differ →
+  "Full Board (nights of 22–23 Dec); Half Board (night of 24 Dec)". Preview: `accommodations[].meal_nights[{date, code}]`.
+  The stays summary of the documents uses the same rule.
+- **Transfers**: from the catalogue route — title = the places ("Karatu – Arusha – Kilimanjaro Airport"); **Pick Up** = the airport
+  (with its code), else last night's lodge (first drive of the day), else the place; **Drop Off** = the airport, else tonight's lodge
+  (last drive), else the place. Consecutive routes of a day that follow each other (15 + 51) are **one** voucher. A free-text transfer
+  is split on " – " / "→" / hyphens between names, the duration ("1 ora di trasferimento", "about 2 hours") never in a field, and
+  gives a warning (link it to a route). Preview: `transfers[].title`, `duration_min`, `pickup_time`.
+- **Flights**: internal flights (`iti_day_flights`, not own arrangement) get a flight voucher and go on that day's airport transfer.
+  The guests' **international** flights (`iti_program_booking.arrival_details` / `departure_details`, from the Calc or
+  `iti_update_program fields.arrival / departure`) get no voucher of their own: the arrival goes on the transfer from that airport on
+  its date ("Flight Arrives: ET 867, 18:05"), the departure on the transfer to it ("Flight Departs: ET 814, 19:10" + **suggested
+  pick-up time** = flight − 3 h at the airport − the routes' `duration_min`, "to be reconfirmed by the guide"; Zanzibar keeps its own
+  note). Text not readable (expected "ET 867 ADD-JRO 21DEC 15:45-18:05", several legs allowed) → put as text in the transfer notes +
+  warning. Preview: `intl_flights {arrival, departure}` (raw + parsed: `flight_no`, `airline`, `from_code`, `to_code`, `date`,
+  `dep_time`, `arr_time`, `parsed`).
+- Preview also lists `activities[{date, name}]` (no voucher).
+- **Header** (every voucher): Office, Emergency Mobile and Email always; "Zanzibar, Dar es Salaam & Pemba transfers: +255 773 053 725"
+  only when the program goes there (`beach_contact`, same on all its vouchers; 1 Dec 2026): a night's lodge in the `Zanzibar`
+  region (Zanzibar, Stone Town, Pemba) or Dar es Salaam, a transfer route / internal flight to or from those places or the ZNZ / DAR /
+  PMA airports, or a free text naming them. Mafia is not included. Numbers: ITI settings `office_phone`, `emergency_phone`,
+  `office_email`, `beach_transfer_phone` (defaults in `voucher_lib.php` `VOUCHER_CONTACTS`). No master voucher: agencies get the
+  final program (Word, `no_prices` if wanted) + these vouchers.
+- `warnings`: lodge without phone / GPS / room, free-text transfer, international flight on no airport transfer, airport pick-up on
+  day 1 without an arrival flight, no guest names.
+```bash
+curl -sH "$H" "$U?action=iti_vouchers&program_id=180&preview=1" | jq '.vouchers.accommodations[] | {lodge, meal}'
+curl -sH "$H" "$U?action=iti_vouchers&program_id=180&your_ref=ITOP-4411&save=1"   # PDF → booking folder
+```
+
 #### `iti_create_personal` (POST)
 `sample_id`, `lead_request_id?` (Hub request), `calc_file?`, `fields?` — any of `ref_number`, `title_<lang>`, `subtitle_<lang>`, `intro_<lang>`,
 `start_date` (YYYY-MM-DD: dates appear on the cover and on each day), `pax_adults`, `pax_teens` (under 16), `pax_children` (under 12), `pax_open` (0 | 1) and `pax_label_<lang>` (see **Open participants**),
@@ -1385,6 +1433,11 @@ and the Hub's copy buttons; the plan shows it. `iti_program` returns `safari_typ
 Dry-run unless confirm. `terms_variant` and `terms_id` in the same call → 400; `terms_id` not an active standard version (unknown, inactive,
 another program's dedicated T&C) → 400; either one on a program with its own dedicated T&C → **409** (remove it first: `iti_terms_override`
 with `"remove": true`). Not on samples (client field).
+`fields.arrival` / `fields.departure` (1 Dec 2026): the guests' international flights, as written in the Calc
+("ET 867 ADD-JRO 21DEC 15:45-18:05", "ET 814 JRO-ADD 26DEC 19:10"; `""` / null = remove) → `iti_program_booking`, used by
+`iti_vouchers`, the documents (a ✈ line on the arrival / departure day) and `iti_program` (`arrival` / `departure`: raw + parsed +
+`day`). `changes.arrival {from, to, parsed}`; a text not readable is kept and shown as text (`changes.arrival.warning`).
+Not on samples. The final from the Calc fills them from the Calc's arrival / departure cells.
 
 #### T&C of the programs (30 Nov 2026)
 Standard versions (ITI Settings → T&C, `program_id` NULL): **1 STANDARD DIRECT**, **2 STANDARD AGENTS**, plus any agency's own version.

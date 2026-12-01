@@ -41,6 +41,14 @@ outdated — this file wins where they disagree (PHP version, local lint).
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
   Sellers' guide IT / EN: `modules/iti/program_ai_help.php` ("?" next to the button, link on program_ai.php; 1 Dec 2026) —
   static text, change it when the form, the statuses or the seller mails change.
+- **Vouchers / meals / flights of a program** (1 Dec 2026; `modules/iti/includes/voucher_program.php`, Agent API `iti_vouchers`):
+  meal basis of a night = `iti_night_basis()` (iti_functions.php; also the documents' stays summary) — never from the check-in day's
+  flags alone. Transfers are catalogue routes: a new path that writes day transfers from a route uses `{route: id}`
+  (`iti_transfers_replace()`), and a client copy of a sample links free texts with `iti_tr_link_free_texts()` (done in
+  `iti_duplicate_program()`). Guests' international flights = `iti_program_booking.arrival_details` / `departure_details`, read with
+  `iti_if_program()` (`includes/iti_intl_flights.php`; vouchers, `iti_doc_data()` ✈ lines, `iti_program`, `iti_update_program`).
+  Header line "Zanzibar, Dar es Salaam & Pemba transfers" only when `iti_voucher_beach_contact_needed()`; numbers from ITI settings
+  (`voucher_contacts()`). No master voucher (dropped by Roberto, 1 Dec 2026): agencies get the final program + the vouchers.
 - **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
   own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
   that creates / links a client program calls `iti_terms_apply()`. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`

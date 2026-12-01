@@ -175,29 +175,19 @@ function iti_doc_meals(array $d, array $T): string {
 }
 
 /**
- * Meal text of a stay in the stays summary: what is served at that lodge, not the check-in day's flags
- * (that day's breakfast and lunch are often eaten elsewhere). $byN = the program's days by number.
- * All inclusive on any night → all inclusive. Several nights → the meals of most of the full days.
- * One night → lunch and dinner of that day + breakfast of the next.
+ * Meal text of a stay in the stays summary: what is served at that lodge, night by night (iti_night_basis(),
+ * same rule as the vouchers, 1 Dec 2026): not the check-in day's breakfast, a road lunch before check-in or the
+ * missing lunch of the departure day. $byN = the program's days by number. Nights with different bases →
+ * "pensione completa / mezza pensione" (in the order of the nights).
  */
 function iti_doc_stay_meals(array $byN, int $day, int $nights, array $T): string {
-    for ($n = $day; $n < $day + $nights; $n++) {
-        if (!empty($byN[$n]['meal_flags']['meal_all_inclusive'])) return $T['AI'];
+    $txt = [];
+    for ($n = $day; $n < $day + max(1, $nights); $n++) {
+        $code = iti_night_basis($byN[$n]['meal_flags'] ?? [], isset($byN[$n + 1]) ? ($byN[$n + 1]['meal_flags'] ?? []) : null, $n > $day);
+        $t = ['AI' => $T['AI'], 'FB' => $T['FB'], 'HB' => $T['HB'], 'BB' => $T['B'], 'DB' => $T['D'], 'RO' => $T['none']][$code];
+        if (!in_array($t, $txt, true)) $txt[] = $t;
     }
-    if ($nights > 1) {
-        $count = [];
-        for ($n = $day + 1; $n < $day + $nights; $n++) {
-            $m = iti_doc_meals($byN[$n]['meal_flags'] ?? [], $T);
-            $count[$m] = ($count[$m] ?? 0) + 1;
-        }
-        arsort($count);
-        return (string)key($count);
-    }
-    return iti_doc_meals([
-        'meal_breakfast' => !empty($byN[$day + 1]['meal_flags']['meal_breakfast']),
-        'meal_lunch'     => !empty($byN[$day]['meal_flags']['meal_lunch']),
-        'meal_dinner'    => !empty($byN[$day]['meal_flags']['meal_dinner']),
-    ], $T);
+    return implode(' / ', $txt);
 }
 
 /** "Arusha – Tarangire 2 ore di trasferimento." → "2 ore" (duration only), or ''. */
@@ -565,6 +555,21 @@ function iti_doc_data(int $id, string $lang): ?array {
         ];
     }
 
+    // The guests' international flights (Calc arrival / departure, iti_intl_flights.php; 1 Dec 2026): a ✈ line on the
+    // day they land / leave (its date, else the first / last day), first on the arrival day, last on the departure day.
+    require_once __DIR__ . '/iti_intl_flights.php';
+    $intl = iti_if_program($db, $id, (string)($p['start_date'] ?? ''));
+    foreach (['arrival', 'departure'] as $kind) {
+        if (!$out || !($f = $intl[$kind])) continue;
+        $k = $kind === 'arrival' ? 0 : count($out) - 1;
+        if (!empty($f['date'])) foreach ($out as $i => $d) if (($d['date'] ?? null) === $f['date']) { $k = $i; break; }
+        $line = iti_if_line($db, $f, $lang);
+        foreach (['flights', 'flights_ops'] as $col) {
+            if ($kind === 'arrival') array_unshift($out[$k][$col], $line); else $out[$k][$col][] = $line;
+        }
+        $intl[$kind]['day'] = $out[$k]['n'];
+    }
+
     $cover = iti_doc_day_photos($db, $out, $p);
     $tip = iti_doc_tip_note($db, $p, $days, $lang);
     foreach ($out as $i => $d) if ($d['n'] === $tip['day']) $out[$i]['tip_note'] = $tip['text'];
@@ -624,6 +629,7 @@ function iti_doc_data(int $id, string $lang): ?array {
         'indicative_range' => isset($indRange) ? $indRange : null,   // [first, last] when the dates are only indicative
         // Activity / lodge / destination texts not in $lang: left out of the document (iti_doc_own()).
         'missing_texts' => array_values($missing),
+        'intl_flights' => $intl,   // ['arrival' => iti_if_parse() + 'day'|null, 'departure' => …], already in the days' flights
         'tip_note_day' => $tip['day'],   // day with the tip note, null = none (off, no text in $lang, no safari day)
         'incl'     => $incl,
         'excl'     => $excl,
