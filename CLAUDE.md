@@ -39,6 +39,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
   validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
+  Sellers' guide IT / EN: `modules/iti/program_ai_help.php` ("?" next to the button, link on program_ai.php; 1 Dec 2026) —
+  static text, change it when the form, the statuses or the seller mails change.
 - **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
   own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
   that creates / links a client program calls `iti_terms_apply()`. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
