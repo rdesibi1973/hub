@@ -111,8 +111,9 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `predeparture_*`): pre-departure mail per language / country — Jambo, visa, NIC / ZIC, Ebola form. Agency bookings are written
   to the consultant "for your clients" (`predep_recipient()`, 1 Dec 2026). **Automatic** (1 Dec 2026, `predeparture_cron.php` from
   cron-job.org — not in `ck_cron.php`: the root and leads `mail_helper.php` can't be loaded together): 21–30 days before arrival,
-  sent from the seller's address when sure (ITI program it / en, countries from its days, recipient, seller user), else memo + mail
-  to the seller (`predep_auto_plan()`, table `predep_auto`, migration 092); `agencies.predep_auto_off` = agency sends its own.
+  sent from the seller's address when sure (ITI program it / en, countries from its days, recipient, seller user), else to Roberto's
+  memo "Travel info to decide" (`predep_todo_memo()`; he resolves them, sellers get nothing; `predeparture_dismiss`)
+  (`predep_auto_plan()`, table `predep_auto`, migration 092); `agencies.predep_auto_off` = agency sends its own.
   Test mode (memo for Roberto) until `PREDEP_AUTO_LIVE`.
 - **Folder link by Dropbox id** (`requests.dropbox_id`, migration 082; logic `modules/leads/includes/folder_link_service.php`,
   Agent API `folder_resolve` / `folder_ids_backfill` / `folders_orphans` / `archive_cancelled`, admin page `relink_folders.php`):

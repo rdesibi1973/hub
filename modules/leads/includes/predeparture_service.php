@@ -465,18 +465,20 @@ function predep_send(PDO $pdo, array $req, array $to, string $subject, string $b
 // PREDEP_AUTO_MIN_DAYS..PREDEP_AUTO_DAYS days without a travel-info mail are decided once each (table predep_auto):
 //  - sent automatically from the seller's address when everything is sure: linked ITI program in it / en, countries
 //    from its days and matching the folder words, a recipient, a seller with an email, a private non-provisional booking;
-//  - otherwise the seller gets a memo + mail "travel info to send" with the reasons, and sends it from Booked → ✈ Travel
-//    info (the memo closes itself once the mail is logged). Arrivals closer than PREDEP_AUTO_MIN_DAYS (booked late) too;
+//  - otherwise the case goes to Roberto's list, one memo "Travel info to decide" (predep_todo_memo(); Roberto, 1 Dec 2026:
+//    he resolves the doubtful ones, not the sellers); a case leaves it once the mail is logged, dismissed
+//    (predeparture_dismiss) or the trip has started. Arrivals closer than PREDEP_AUTO_MIN_DAYS (booked late) too;
 //  - agencies with agencies.predep_auto_off (they send their own documents) are skipped.
-// Shadow until includes/config.php has define('PREDEP_AUTO_LIVE', true): nothing sent, no seller memo — a daily memo
+// Shadow until includes/config.php has define('PREDEP_AUTO_LIVE', true): nothing sent, no list — a daily memo
 // for Roberto lists what would have happened (ext_key predep-auto-shadow).
 
 const PREDEP_AUTO_DAYS     = 30;           // the window opens this many days before arrival
-const PREDEP_AUTO_MIN_DAYS = 21;           // closer than this: the seller sends it (late booking / launch backlog)
-const PREDEP_AUTO_LANGS    = ['it', 'en']; // fr / es programs go to the seller
+const PREDEP_AUTO_MIN_DAYS = 21;           // closer than this: to Roberto's list (late booking / launch backlog)
+const PREDEP_AUTO_LANGS    = ['it', 'en']; // fr / es programs go to Roberto's list
 const PREDEP_AUTO_MAX      = 25;           // mails per run; the rest the next day
 const PREDEP_AUTO_HOUR     = 7;            // EAT
 const PREDEP_SHADOW_MEMO   = 'predep-auto-shadow';
+const PREDEP_TODO_MEMO     = 'predep-todo';
 const PREDEP_COUNTRY_NAMES = ['tz' => 'Tanzania', 'znz' => 'Zanzibar', 'ke' => 'Kenya'];
 
 function predep_auto_live(): bool {
@@ -537,7 +539,7 @@ function predep_agency_set(PDO $pdo, int $agencyId, bool $off, bool $dryRun = fa
 }
 
 /**
- * What the automatic run does with one due request (a predep_due() row): ['action' => 'send' | 'seller' | 'skip',
+ * What the automatic run does with one due request (a predep_due() row): ['action' => 'send' | 'review' (Roberto decides) | 'skip',
  * 'reasons' => [why not automatic], 'lang', 'countries', 'audience', 'to', 'name', 'sender' (user row | null), 'days' (to arrival)].
  */
 function predep_auto_plan(PDO $pdo, array $r): array {
@@ -573,7 +575,7 @@ function predep_auto_plan(PDO $pdo, array $r): array {
     }
     if (!$rec['to']) $why[] = $rec['audience'] === 'agency' ? 'no email for the agency / consultant' : 'the request has no valid email';
     if (!$plan['sender']) $why[] = 'the seller of the request has no Hub user with an email';
-    if ($why) $plan = array_merge($plan, ['action' => 'seller', 'reasons' => $why]);
+    if ($why) $plan = array_merge($plan, ['action' => 'review', 'reasons' => $why]);
     return $plan;
 }
 
@@ -581,55 +583,74 @@ function predep_hub_url(string $path): string {
     return 'https://hub.savannahexplorers.com/modules/leads/' . ltrim($path, '/');
 }
 
-/** Memo + mail to the seller (or a memo for Roberto when the seller has no Hub user): travel info to send by hand. → memo id */
-function predep_tell_seller(PDO $pdo, array $r, array $plan): int {
+/**
+ * The cases to decide by hand, one memo on Roberto's board (ext_key PREDEP_TODO_MEMO, rewritten every run; Roberto,
+ * 1 Dec 2026: he resolves the doubtful ones, the sellers get nothing). A case leaves the list when its travel info is
+ * logged as sent (Booked → ✈ Travel info, Agent API predeparture_email), when it is dismissed (predeparture_dismiss:
+ * sent outside the Hub / not needed) or once the trip has started. No case left → the memo is closed.
+ * → ['open' => n, 'closed' => n (cases that left the list this run), 'memo' => id | 0]
+ */
+function predep_todo_memo(PDO $pdo): array {
     require_once __DIR__ . '/folder_link_service.php';
-    $e     = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
-    $arr   = !empty($r['start_date_parsed']) ? date('d M Y', strtotime($r['start_date_parsed'])) : '?';
-    $title = 'Travel info to send: ' . trim((string)$r['customer_name']) . ' (arrival ' . $arr . ')';
-    $html  = '<p>The pre-departure travel information (Jambo, visa, NIC / ZIC, Ebola form) was not sent automatically for '
-           . '<a href="' . $e(predep_hub_url('request_view.php?id=' . (int)$r['id'])) . '">' . $e($r['customer_name']) . '</a>'
-           . ' (' . $e($r['practice_code'] ?? '') . '):</p><ul>';
-    foreach ($plan['reasons'] as $w) $html .= '<li>' . $e($w) . '</li>';
-    $html .= '</ul><p>Send it from <a href="' . $e(predep_hub_url('booked.php')) . '">Leads → Booked</a> → ✈ Travel info'
-           . ' (check language, countries and recipient). This memo closes itself when the mail is sent.</p>';
-    $uid  = isset($plan['sender']['id']) ? (int)$plan['sender']['id'] : null;
-    $memo = fl_memo_upsert($pdo, 'predep-' . (int)$r['id'], $title, $html, (int)$r['id'], 'normal', 'travel-info', $uid);
-    if ($plan['sender']) {
-        require_once __DIR__ . '/mail_helper.php';
-        try { send_hub_email($plan['sender']['email'], $title, $html, 'Savannah Explorers Hub', 'noreply@savannahexplorers.com'); }
-        catch (Throwable $ex) { error_log('predep_tell_seller mail: ' . $ex->getMessage()); }
+    $res = ['open' => 0, 'closed' => 0, 'memo' => 0];
+    $done = $pdo->query("SELECT p.request_id FROM predep_auto p WHERE p.outcome = 'review' AND p.live = 1 AND p.closed_at IS NULL
+                           AND (p.arrival < CURDATE() OR EXISTS (SELECT 1 FROM request_notes rn WHERE rn.request_id = p.request_id AND "
+                         . predep_note_sql($pdo) . "))")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($done as $rid) {
+        $pdo->prepare("UPDATE predep_auto SET closed_at = NOW() WHERE request_id = ?")->execute([(int)$rid]);
+        $res['closed']++;
     }
-    return $memo;
+    $rows = $pdo->query("SELECT p.*, r.customer_name, r.practice_code, a.name AS agent_name
+                           FROM predep_auto p JOIN requests r ON r.id = p.request_id LEFT JOIN agents a ON a.id = r.agent_id
+                          WHERE p.outcome = 'review' AND p.live = 1 AND p.closed_at IS NULL ORDER BY p.arrival, p.request_id")->fetchAll(PDO::FETCH_ASSOC);
+    $res['open'] = count($rows);
+    if (!$rows) {
+        fl_memo_close($pdo, PREDEP_TODO_MEMO, 'No travel info left to decide');
+        return $res;
+    }
+    $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
+    $html = '<p>Travel info (Jambo, visa, NIC / ZIC, Ebola form) not sent automatically: send it from '
+          . '<a href="' . $e(predep_hub_url('booked.php')) . '">Leads → Booked</a> → ✈ Travel info (check language, countries and '
+          . 'recipient), or ask Cowork. Already sent outside the Hub / not needed → Cowork <code>predeparture_dismiss</code>. '
+          . 'An agency that sends its own → Agencies: "No auto travel info". A case leaves this list by itself once sent.</p><ul>';
+    foreach ($rows as $p) {
+        $days = $p['arrival'] ? (int)round((strtotime($p['arrival']) - strtotime(date('Y-m-d'))) / 86400) : null;
+        $html .= '<li><a href="' . $e(predep_hub_url('request_view.php?id=' . (int)$p['request_id'])) . '">' . $e($p['customer_name']) . '</a>'
+               . ' — arrival ' . $e($p['arrival'] ? date('d M', strtotime($p['arrival'])) : '?') . ($days !== null ? ' (' . $days . ' d)' : '')
+               . ', ' . $e($p['agent_name'] ?: '—') . ', proposed ' . $e(strtoupper((string)$p['lang'])) . ' ' . $e(str_replace(',', '+', (string)$p['countries']))
+               . ', to ' . $e($p['recipients'] ?: '—')
+               . '<br><small>' . $e($p['practice_code']) . ' · ' . $e(str_replace(' | ', ' · ', (string)$p['reasons'])) . '</small></li>';
+    }
+    $html .= '</ul>';
+    $res['memo'] = fl_memo_upsert($pdo, PREDEP_TODO_MEMO, 'Travel info to decide: ' . count($rows), $html, null, 'normal', 'travel-info');
+    return $res;
 }
 
 /**
- * The daily automatic run. $live false = test mode (decisions logged with live = 0, nothing sent, no seller memo; a memo
+ * Agent API predeparture_dismiss: a case of the list needs no mail from the Hub (sent outside it, not needed). Logged
+ * with the reason; the list is rewritten. → ['ok', 'error', 'open' (cases left)]
+ */
+function predep_dismiss(PDO $pdo, int $requestId, string $reason): array {
+    predep_schema($pdo);
+    $st = $pdo->prepare("SELECT outcome, closed_at, reasons FROM predep_auto WHERE request_id = ? AND live = 1");
+    $st->execute([$requestId]);
+    $p = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$p || $p['outcome'] !== 'review') return ['ok' => false, 'error' => 'Request ' . $requestId . ' is not in the travel-info list to decide.', 'open' => null];
+    if ($p['closed_at']) return ['ok' => true, 'error' => null, 'open' => predep_todo_memo($pdo)['open'], 'unchanged' => true];
+    $pdo->prepare("UPDATE predep_auto SET outcome = 'dismissed', closed_at = NOW(), reasons = ? WHERE request_id = ?")
+        ->execute([mb_substr('dismissed: ' . trim($reason) . ' | ' . $p['reasons'], 0, 500), $requestId]);
+    return ['ok' => true, 'error' => null, 'open' => predep_todo_memo($pdo)['open']];
+}
+
+/**
+ * The daily automatic run. $live false = test mode (decisions logged with live = 0, nothing sent, no list; a memo
  * for Roberto lists every due trip). $write false = plan only, nothing written (Agent API dry run).
- * → ['live', 'due', 'sent' => [ids], 'seller' => [ids], 'skipped' => [ids], 'failed' => [ids], 'held' => n (over
- *    PREDEP_AUTO_MAX), 'closed' => n (seller memos closed), 'items' => [one per due trip]]
+ * → ['live', 'due', 'sent' => [ids], 'review' => [ids], 'skipped' => [ids], 'failed' => [ids], 'held' => n (over
+ *    PREDEP_AUTO_MAX), 'closed' => n (cases that left Roberto's list), 'items' => [one per due trip]]
  */
 function predep_auto_run(PDO $pdo, bool $live, bool $write = true): array {
     predep_schema($pdo);
-    $out = ['live' => $live, 'due' => 0, 'sent' => [], 'seller' => [], 'skipped' => [], 'failed' => [], 'held' => 0, 'closed' => 0, 'items' => []];
-
-    // Seller memos whose mail has gone out since (Booked page or Agent API) → closed.
-    if ($write) {
-        require_once __DIR__ . '/folder_link_service.php';
-        $open = $pdo->query("SELECT p.request_id, p.memo_id FROM predep_auto p WHERE p.outcome = 'seller' AND p.live = 1 AND p.closed_at IS NULL
-                               AND EXISTS (SELECT 1 FROM request_notes rn WHERE rn.request_id = p.request_id AND " . predep_note_sql($pdo) . ")")->fetchAll(PDO::FETCH_ASSOC);
-        foreach ($open as $o) {
-            $uid = null;
-            if ($o['memo_id']) {
-                $st = $pdo->prepare("SELECT user_id FROM memos WHERE id = ?");
-                $st->execute([(int)$o['memo_id']]);
-                $uid = (int)$st->fetchColumn() ?: null;
-            }
-            fl_memo_close($pdo, 'predep-' . (int)$o['request_id'], 'Travel info sent', $uid);
-            $pdo->prepare("UPDATE predep_auto SET closed_at = NOW() WHERE request_id = ?")->execute([(int)$o['request_id']]);
-            $out['closed']++;
-        }
-    }
+    $out = ['live' => $live, 'due' => 0, 'sent' => [], 'review' => [], 'skipped' => [], 'failed' => [], 'held' => 0, 'closed' => 0, 'items' => []];
 
     $done = [];
     foreach ($pdo->query("SELECT request_id, live FROM predep_auto")->fetchAll(PDO::FETCH_ASSOC) as $p) $done[(int)$p['request_id']] = (int)$p['live'];
@@ -648,7 +669,7 @@ function predep_auto_run(PDO $pdo, bool $live, bool $write = true): array {
         $out['items'][] = $item;
         if ($item['already_decided'] || !$write) continue;
 
-        $outcome = ['send' => 'sent', 'seller' => 'seller', 'skip' => 'skipped'][$plan['action']];
+        $outcome = ['send' => 'sent', 'review' => 'review', 'skip' => 'skipped'][$plan['action']];
         $memo = null;
         if ($live) {
             if ($outcome === 'sent') {
@@ -657,21 +678,23 @@ function predep_auto_run(PDO $pdo, bool $live, bool $write = true): array {
                 $res  = predep_send($pdo, $r, $plan['to'], $mail['subject'], $mail['body'], null);
                 $sends++;
                 if (!$res['ok']) {   // sent ones show in the request history through their request_notes row
-                    $outcome = 'seller';
+                    $outcome = 'review';
                     $plan['reasons'][] = 'automatic send failed: ' . $res['msg'];
                     $out['failed'][] = $rid;
                 }
             }
-            if ($outcome === 'seller') $memo = predep_tell_seller($pdo, $r, $plan) ?: null;
         }
-        $logged = $live ? $outcome : ['sent' => 'would_send', 'seller' => 'would_seller', 'skipped' => 'would_skip'][$outcome];
+        $logged = $live ? $outcome : ['sent' => 'would_send', 'review' => 'would_review', 'skipped' => 'would_skip'][$outcome];
         $pdo->prepare("REPLACE INTO predep_auto (request_id, outcome, reasons, lang, countries, recipients, arrival, live, memo_id, decided_at, closed_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NULL)")
             ->execute([$rid, $logged, mb_substr(implode(' | ', $plan['reasons']), 0, 500), $plan['lang'], implode(',', $plan['countries']),
                        mb_substr(implode(', ', $plan['to']), 0, 255), $r['start_date_parsed'], $live ? 1 : 0, $memo]);
         $out[$outcome === 'skipped' ? 'skipped' : $outcome][] = $rid;
     }
-    if (!$live && $write) predep_shadow_memo($pdo, $out);
+    if ($write) {
+        if ($live) $out['closed'] = predep_todo_memo($pdo)['closed'];
+        else predep_shadow_memo($pdo, $out);
+    }
     return $out;
 }
 
@@ -679,12 +702,12 @@ function predep_auto_run(PDO $pdo, bool $live, bool $write = true): array {
 function predep_shadow_memo(PDO $pdo, array $run): void {
     require_once __DIR__ . '/folder_link_service.php';
     $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
-    $label = ['send' => 'Would send automatically', 'seller' => 'Would ask the seller', 'skip' => 'Skipped (agency sends its own)'];
+    $label = ['send' => 'Would send automatically', 'review' => 'Would go to your list', 'skip' => 'Skipped (agency sends its own)'];
     $html = '<p>Automatic travel info is in <b>test mode</b> (PREDEP_AUTO_LIVE off): nothing was sent. Trips arriving in the next '
           . PREDEP_AUTO_DAYS . ' days without travel info, ' . date('d M Y') . ':</p>';
     if (!$run['items']) $html .= '<p>None.</p>';
-    $count = ['send' => 0, 'seller' => 0, 'skip' => 0];
-    foreach (['send', 'seller', 'skip'] as $a) {
+    $count = ['send' => 0, 'review' => 0, 'skip' => 0];
+    foreach (['send', 'review', 'skip'] as $a) {
         $rows = array_filter($run['items'], fn($i) => $i['action'] === $a);
         $count[$a] = count($rows);
         if (!$rows) continue;
@@ -699,7 +722,7 @@ function predep_shadow_memo(PDO $pdo, array $run): void {
         }
         $html .= '</ul>';
     }
-    fl_memo_upsert($pdo, PREDEP_SHADOW_MEMO, 'Automatic travel info (test): ' . $count['send'] . ' would be sent, ' . $count['seller'] . ' to the seller',
+    fl_memo_upsert($pdo, PREDEP_SHADOW_MEMO, 'Automatic travel info (test): ' . $count['send'] . ' would be sent, ' . $count['review'] . ' for you',
                    $html, null, 'low', 'travel-info');
 }
 
@@ -716,7 +739,7 @@ function predep_cron(PDO $pdo, bool $force = false): string {
     $live = predep_auto_live();
     $r = predep_auto_run($pdo, $live);
     return 'travel info ' . ($live ? 'LIVE' : 'test') . ': ' . $r['due'] . ' due, ' . count($r['sent']) . ($live ? ' sent' : ' would send')
-         . ', ' . count($r['seller']) . ' to seller, ' . count($r['skipped']) . ' skipped'
+         . ', ' . count($r['review']) . ' to decide, ' . count($r['skipped']) . ' skipped'
          . ($r['failed'] ? ', ' . count($r['failed']) . ' failed' : '') . ($r['held'] ? ', ' . $r['held'] . ' held to tomorrow' : '')
-         . ', ' . $r['closed'] . ' seller memos closed';
+         . ($live ? ', ' . $r['closed'] . ' left the list' : '');
 }

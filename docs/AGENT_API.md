@@ -3076,8 +3076,10 @@ email, else the request's agency contact / primary contact / agency email; the g
 21–30 days without travel info are decided once each (table `predep_auto`). Sent automatically from the seller's address when
 everything is sure — linked ITI program in `it` / `en` with a display language, countries from its days (no day without lodge /
 destination except the last; no Zanzibar / Kenya in the folder words that the days lack), a recipient, a seller with a Hub
-user, a private booking not `_PROGRESS` / `_PROVISIONAL`. Otherwise the seller gets a memo + mail "Travel info to send" with the
-reasons (memo closes itself once the mail is logged); arrivals under 21 days (late bookings) too. Agencies with
+user, a private booking not `_PROGRESS` / `_PROVISIONAL`. Otherwise the case goes to Roberto's list — one memo "Travel info to
+decide" (ext_key `predep-todo`, rewritten every run; the sellers get nothing) with reasons and proposed language / countries /
+recipient; arrivals under 21 days (late bookings) too. A case leaves the list once its mail is logged as sent (Booked → ✈
+Travel info or `predeparture_email`), when dismissed (`predeparture_dismiss`) or once the trip has started. Agencies with
 `predep_auto_off` (they send their own documents) are skipped. Test mode until `PREDEP_AUTO_LIVE` in includes/config.php:
 nothing sent, a daily memo for Roberto lists what would happen (ext_key `predep-auto-shadow`).
 
@@ -3098,7 +3100,13 @@ the built one). Sent from the Hub as the request's agent (From / Reply-To / sign
 ### `predeparture_auto_status` (GET)
 What the daily run would decide now for each trip in the 30-day window without travel info, and the decisions logged in the
 last `days` (default 30). → `{live, window_days [21, 30], last_run, due[] {request_id, customer_name, folder, arrival, days,
-action (send | seller | skip), reasons[], audience, lang, countries[], to[], greeting_name, from, already_decided}, log[]}`.
+action (send | review | skip), reasons[], audience, lang, countries[], to[], greeting_name, from, already_decided}, log[]}`
+(`log[].outcome`: sent | review | dismissed | skipped; test mode would_send | would_review | would_skip; `closed_at` set =
+left Roberto's list).
+
+### `predeparture_dismiss` (POST, dry-run unless `confirm`)
+`request_id`, `reason` (required): a case of Roberto's list needs no mail from the Hub (sent outside it, not needed).
+→ `{dismissed, open}` (cases left); 404 when the request is not in the list.
 
 ### `predeparture_auto_run` (POST, dry-run unless `confirm`)
 Dry run = `due[]` as above. `"confirm": true` runs the daily decision now (same as the cron, also on a day it already ran;

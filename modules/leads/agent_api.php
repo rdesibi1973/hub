@@ -121,7 +121,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'create_request', 'add_flight_rates', 'timeline_update', 'summary_set', 'rename_folder', 'reopen_cancelled',
                               'set_request_status', 'update_request', 'import_group_folder', 'move_group_folder', 'ck_request_check', 'memo_delete', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact',
                               'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss',
-                              'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run',
+                              'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run', 'predeparture_dismiss',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
                               'set_commission_split', 'commission_backfill'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
@@ -4489,6 +4489,28 @@ try {
         agent_out(['ok' => true, 'dry_run' => false, 'result' => predep_cron($db, true)]);
     }
 
+    // A case of Roberto's "Travel info to decide" list needs no mail from the Hub (sent outside it / not needed).
+    // request_id + reason; dry-run unless "confirm": true.
+    case 'predeparture_dismiss': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/predeparture_service.php';
+        $rid = (int)($in['request_id'] ?? 0);
+        $why = trim((string)($in['reason'] ?? ''));
+        if ($rid <= 0) agent_fail('request_id is required');
+        if ($why === '') agent_fail('reason is required (e.g. "sent by the seller from Outlook")');
+        if (empty($in['confirm'])) {
+            predep_schema($db);
+            $st = $db->prepare("SELECT request_id, outcome, reasons, arrival, closed_at FROM predep_auto WHERE request_id = ? AND live = 1");
+            $st->execute([$rid]);
+            $p = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$p || $p['outcome'] !== 'review') agent_fail('Request ' . $rid . ' is not in the travel-info list to decide.', 404);
+            agent_out(['ok' => true, 'dry_run' => true, 'case' => $p, 'message' => 'Dry run — nothing changed. Resend with "confirm": true.']);
+        }
+        $res = predep_dismiss($db, $rid, $why);
+        if (!$res['ok']) agent_fail($res['error'], 404);
+        agent_out(['ok' => true, 'dismissed' => empty($res['unchanged']), 'open' => $res['open']]);
+    }
+
     // ── Commercial referrers / commissions (logic includes/commission_service.php) ──
     // Referrers with their ids, default rates, penalties rule and period; presets usable as referrer_split.
     case 'list_commercial_referrers': {
@@ -4693,7 +4715,7 @@ try {
             'ai_program_queued', 'ai_program_jobs', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
-            'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run',
+            'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
         ]]);

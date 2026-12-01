@@ -3,7 +3,7 @@
 // includes/predeparture_service.php). Call from cron-job.org, e.g. hourly 07:00–10:00 EAT:
 //   https://hub.savannahexplorers.com/modules/leads/predeparture_cron.php?token=XXX
 // Runs once a day (first call after 07:00 EAT): trips arriving in 21–30 days without travel info are sent
-// automatically from the seller's address when everything is sure, else the seller gets a memo + mail.
+// automatically from the seller's address when everything is sure, else they go to Roberto's memo "Travel info to decide".
 // Test mode (nothing sent, a memo for Roberto) until includes/config.php has define('PREDEP_AUTO_LIVE', true).
 // A separate endpoint, not ck_cron.php: that one loads includes/mail_helper.php (root), which cannot live
 // together with modules/leads/includes/mail_helper.php used here (same function names).

@@ -84,9 +84,11 @@ Once a week (Monday, or the first round of the week — see `daily-check`): `fli
 
 The pre-departure mail, same as the Hub Booked page button "✈ Travel info" (Agent API `predeparture_list` /
 `predeparture_email`, see `docs/AGENT_API.md`). Default window: arrivals in the next 30 days.
-- Since 1 Dec 2026 the Hub sends it **automatically** 21–30 days before arrival when everything is sure, and otherwise
-  asks the seller (memo + mail). `predeparture_auto_status` shows what it does / did per trip: don't redo a trip whose
-  `action` is `send` (it goes out by itself, or went out already when live); help with the `seller` ones and the late ones.
+- Since 1 Dec 2026 the Hub sends it **automatically** 21–30 days before arrival when everything is sure; the doubtful
+  ones go to Roberto's memo "Travel info to decide" (he resolves them, not the sellers). `predeparture_auto_status` shows
+  what it does / did per trip: don't redo a trip whose `action` is `send`. For a `review` case Roberto asks about: check
+  language / countries / recipient (thread, Calc, programme), dry run, send after his ok. Already sent outside the Hub or
+  not needed → `predeparture_dismiss` with the reason (after his ok).
 - `predeparture_list` with `only_unsent: 1` (and `days` if Roberto gives a period). Show Roberto a table: arrival, folder,
   agency / direct (`-Drct` in the folder tag = direct client), email, proposed `lang` and `countries`.
 - `defaults` are a guess when `lang_from` is `default` or `countries_from` is `words` (no itinerary / no lodges in its days).
