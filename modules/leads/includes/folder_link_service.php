@@ -373,12 +373,13 @@ function fl_status_check(PDO $db, array $ids, int $rid, string $newPath): array 
 /**
  * Create or rewrite one open memo on Roberto's board (AGENT_MEMO_USER) by ext_key. Returns the memo id, or 0 when
  * there is no memo owner. Never throws. $source: memos.source of a new memo (VARCHAR 20).
+ * $userId: another user's board instead (e.g. the seller, predeparture_service.php).
  */
-function fl_memo_upsert(PDO $db, string $key, string $title, string $html, ?int $requestId = null, string $priority = 'normal', string $source = 'dropbox'): int {
+function fl_memo_upsert(PDO $db, string $key, string $title, string $html, ?int $requestId = null, string $priority = 'normal', string $source = 'dropbox', ?int $userId = null): int {
     try {
         require_once __DIR__ . '/../../memo/memo_lib.php';
         memo_schema($db);
-        $owner = memo_owner($db);
+        $owner = $userId ? ['id' => $userId] : memo_owner($db);
         if (!$owner) return 0;
         $now = date('Y-m-d H:i:s');
         $st = $db->prepare("SELECT id FROM memos WHERE user_id = ? AND ext_key = ? AND deleted_at IS NULL
@@ -402,11 +403,11 @@ function fl_memo_upsert(PDO $db, string $key, string $title, string $html, ?int 
     }
 }
 
-/** Close the open memo with this ext_key on Roberto's board (if any). Returns true if one was closed. */
-function fl_memo_close(PDO $db, string $key, string $note): bool {
+/** Close the open memo with this ext_key on Roberto's board (or $userId's) if any. Returns true if one was closed. */
+function fl_memo_close(PDO $db, string $key, string $note, ?int $userId = null): bool {
     try {
         require_once __DIR__ . '/../../memo/memo_lib.php';
-        $owner = memo_owner($db);
+        $owner = $userId ? ['id' => $userId] : memo_owner($db);
         if (!$owner) return false;
         $st = $db->prepare("SELECT id FROM memos WHERE user_id = ? AND ext_key = ? AND deleted_at IS NULL AND status NOT IN ('done','archived')");
         $st->execute([$owner['id'], $key]);

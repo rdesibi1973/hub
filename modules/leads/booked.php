@@ -53,9 +53,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $def       = predep_defaults(db(), $row);
         $lang      = isset(PREDEP_SUBJECTS[$_POST['lang'] ?? '']) ? $_POST['lang'] : $def['lang'];
         $countries = isset($_POST['lang']) ? array_values(array_intersect(PREDEP_COUNTRIES, (array)($_POST['countries'] ?? []))) : $def['countries'];
-        $mail      = predep_build($row, $lang, $countries, parse_folder_dates(get_date_folder($row))['start_date']);
-        echo json_encode(['ok'=>true, 'lang'=>$lang, 'countries'=>$countries, 'to'=>$row['email'] ?? '',
-                          'subject'=>$mail['subject'], 'body'=>$mail['body']]);
+        $rec       = predep_recipient(db(), $row);   // agency → to the consultant "for your clients …"; direct → the travellers
+        $mail      = predep_build($row, $lang, $countries, parse_folder_dates(get_date_folder($row))['start_date'],
+                                  ['audience' => $rec['audience'], 'name' => $rec['name']]);
+        echo json_encode(['ok'=>true, 'lang'=>$lang, 'countries'=>$countries, 'to'=>implode(', ', $rec['to']) ?: ($row['email'] ?? ''),
+                          'audience'=>$rec['audience'], 'subject'=>$mail['subject'], 'body'=>$mail['body']]);
         exit;
     }
 

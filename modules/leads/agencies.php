@@ -11,6 +11,8 @@ if (isLeadsRestricted()) { header('Location: requests.php'); exit; }
 comm_schema($db);          // referrer columns (commission_service.php)
 $commView = comm_can_view();
 $commEdit = comm_can_edit();
+require_once __DIR__ . '/includes/predeparture_service.php';
+predep_schema($db);        // agencies.predep_auto_off: the agency sends its own travel info
 require_once __DIR__ . '/../iti/includes/iti_terms.php';   // agencies.iti_terms_id: the agency's own T&C for its programs
 $termsOk  = iti_terms_agency_schema($db);
 $termsStd = [];   // active standard versions id => name
@@ -54,6 +56,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tRes = iti_terms_set_agency($db, (int)$_POST['id'], (int)$_POST['iti_terms_id'] ?: null);
             if (!$tRes['ok']) $errors[] = $tRes['error'];
             elseif ($tRes['changes']) $success .= ' Programs T&C: ' . ($tRes['iti_terms']['name'] ?? 'default by variant (STANDARD AGENTS)') . '.';
+        }
+        // The agency sends its own travel information: no automatic pre-departure mail (predeparture_service.php).
+        if ($res['ok'] && array_key_exists('predep_form', $_POST)) {
+            $pRes = predep_agency_set($db, (int)$_POST['id'], isset($_POST['predep_auto_off']));
+            if ($pRes['changes']) $success .= $pRes['changes']['predep_auto_off']['to'] ? ' Automatic travel info: off.' : ' Automatic travel info: on.';
         }
     }
 
@@ -330,7 +337,8 @@ include 'includes/header.php';
         <?php $agLvl = array_key_exists((string)($ag['price_level'] ?? ''), PRICE_LEVELS) ? $ag['price_level'] : 'sto';
               $agMk  = $agLvl === 'custom' && ($ag['custom_markup'] ?? null) !== null ? (float)$ag['custom_markup'] : null; ?>
         <td class="view-<?= $ag['id'] ?>" style="font-size:.8rem;white-space:nowrap;<?= $agLvl !== 'sto' ? 'font-weight:600;' : 'color:var(--grey-mid);' ?>"><?= h(price_level_label($agLvl, $agMk)) ?>
-          <?php if (!empty($ag['iti_terms_id'])): ?><div title="Terms &amp; Conditions of this agency's ITI programs" style="font-size:.7rem;font-weight:400;color:#1F5FA8;">T&amp;C: <?= h($termsStd[(int)$ag['iti_terms_id']] ?? ('#' . (int)$ag['iti_terms_id'] . ' inactive')) ?></div><?php endif; ?></td>
+          <?php if (!empty($ag['iti_terms_id'])): ?><div title="Terms &amp; Conditions of this agency's ITI programs" style="font-size:.7rem;font-weight:400;color:#1F5FA8;">T&amp;C: <?= h($termsStd[(int)$ag['iti_terms_id']] ?? ('#' . (int)$ag['iti_terms_id'] . ' inactive')) ?></div><?php endif; ?>
+          <?php if (!empty($ag['predep_auto_off'])): ?><div title="The agency sends its own travel information to its clients: no automatic pre-departure mail" style="font-size:.7rem;font-weight:400;color:#8A6A12;">No auto travel info</div><?php endif; ?></td>
         <td class="view-<?= $ag['id'] ?>" style="text-align:center">
           <?= $ag['attiva'] ? '<span style="color:#1A6B3A">✓</span>' : '<span style="color:#C0211B">✗</span>' ?>
         </td>
@@ -370,6 +378,10 @@ include 'includes/header.php';
               </select>
             </label>
             <?php endif; ?>
+            <input type="hidden" name="predep_form" value="1">
+            <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;white-space:nowrap;cursor:pointer;" title="The agency sends its own travel information to its clients: the Hub does not send the pre-departure mail (Jambo, visa, NIC / ZIC, Ebola form) automatically 30 days before arrival">
+              <input type="checkbox" name="predep_auto_off" <?= !empty($ag['predep_auto_off']) ? 'checked' : '' ?>> No auto travel info
+            </label>
             <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;white-space:nowrap;">
               <input type="checkbox" name="attiva" <?= $ag['attiva']?'checked':'' ?>> Active
             </label>

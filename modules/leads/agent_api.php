@@ -121,7 +121,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'create_request', 'add_flight_rates', 'timeline_update', 'summary_set', 'rename_folder', 'reopen_cancelled',
                               'set_request_status', 'update_request', 'import_group_folder', 'move_group_folder', 'ck_request_check', 'memo_delete', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact',
                               'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss',
-                              'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email',
+                              'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
                               'set_commission_split', 'commission_backfill'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
@@ -884,7 +884,9 @@ try {
         require_once __DIR__ . '/includes/price_level_service.php';
         price_level_schema($db);
         comm_schema($db);
-        $st = $db->prepare("SELECT id, nome, short_name, type, attiva, address, email, price_level, custom_markup, referrer_split_json FROM agencies
+        require_once __DIR__ . '/includes/predeparture_service.php';
+        predep_schema($db);   // agencies.predep_auto_off
+        $st = $db->prepare("SELECT id, nome, short_name, type, attiva, address, email, price_level, custom_markup, referrer_split_json, predep_auto_off FROM agencies
                             WHERE nome LIKE ? OR short_name LIKE ? ORDER BY nome LIMIT 50");
         $st->execute([$like, $like]);
         $rows     = $st->fetchAll(PDO::FETCH_ASSOC);
@@ -916,6 +918,7 @@ try {
                                            'warning' => comm_agency_type_warning($db, $a, $agSplit)],
                       'needs_contact' => comm_agency_needs_contact($db, (int)$a['id']),
                       'iti_terms' => $agTerms[(int)$a['id']] ?? null,   // null = default by variant (STANDARD AGENTS)
+                      'predep_auto_off' => (bool)$a['predep_auto_off'],   // true = sends its own travel info, no automatic mail
                       'contacts' => $cOut];
         }
         agent_out(['ok' => true, 'agencies' => $out]);
@@ -980,6 +983,16 @@ try {
             $refRes = comm_agency_set($db, $id, agent_split_in($db, $src['referrer_split']), empty($in['confirm']));
             if (!$refRes['ok']) agent_fail($refRes['error'], 404);
         }
+        // The agency sends its own travel info: no automatic pre-departure mail (predeparture_service.php).
+        if (array_key_exists('predep_auto_off', $src)) {
+            require_once __DIR__ . '/includes/predeparture_service.php';
+            $pv = $src['predep_auto_off'];
+            if (!is_bool($pv) && !in_array($pv, [0, 1, '0', '1'], true)) agent_fail('predep_auto_off must be true or false');
+            $pRes = predep_agency_set($db, $id, (bool)$pv, empty($in['confirm']));
+            if (!$pRes['ok']) agent_fail($pRes['error'], 404);
+            $refRes = $refRes ?: ['changes' => [], 'referrer_split' => null, 'warnings' => []];
+            $refRes['changes'] += $pRes['changes'];
+        }
         // The agency's own T&C for its programmes (iti_terms.php; null = default by variant, STANDARD AGENTS).
         if (array_key_exists('iti_terms_id', $src)) {
             require_once __DIR__ . '/../iti/includes/iti_terms.php';
@@ -997,7 +1010,7 @@ try {
                        'referrer_split' => $refRes['referrer_split'], 'warnings' => $refRes['warnings']] + $extra
                       + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
         }
-        if (!$f) agent_fail('Nothing to change — give name, short_name, type, active, address, email, price_level (rack | sto | stospec | custom + custom_markup), referrer_split and/or iti_terms_id');
+        if (!$f) agent_fail('Nothing to change — give name, short_name, type, active, address, email, price_level (rack | sto | stospec | custom + custom_markup), referrer_split, iti_terms_id and/or predep_auto_off');
         if (array_key_exists('attiva', $f) && !is_bool($f['attiva']) && !in_array($f['attiva'], [0, 1, '0', '1'], true)) {
             agent_fail('active must be true or false');
         }
@@ -4422,13 +4435,22 @@ try {
             if ($bad = array_diff($countries, PREDEP_COUNTRIES)) agent_fail('Unknown countries: ' . implode(', ', $bad) . ' (use ' . implode(' | ', PREDEP_COUNTRIES) . ')');
             if (!$countries) agent_fail('countries: at least one of ' . implode(' | ', PREDEP_COUNTRIES));
         }
-        $mail = predep_build($r, $lang, $countries, predep_start_date($r));
+        // Agency booking → written to the consultant "for your clients …"; direct → to the travellers (predep_recipient()).
+        $rec = predep_recipient($db, $r);
+        if (isset($in['audience'])) {
+            if (!in_array($in['audience'], ['agency', 'direct'], true)) agent_fail('audience must be agency | direct');
+            $rec['audience'] = $in['audience'];
+            if ($rec['audience'] === 'direct') $rec['name'] = trim((string)($r['customer_name'] ?? ''));
+        }
+        if (array_key_exists('greeting_name', $in)) $rec['name'] = trim((string)$in['greeting_name']);
+        $mail = predep_build($r, $lang, $countries, predep_start_date($r), ['audience' => $rec['audience'], 'name' => $rec['name']]);
         if (trim((string)($in['subject'] ?? '')) !== '') $mail['subject'] = trim((string)$in['subject']);
         if (trim((string)($in['body'] ?? '')) !== '')    $mail['body']    = (string)$in['body'];
-        $to = isset($in['to']) ? (is_array($in['to']) ? $in['to'] : preg_split('/[,;]+/', (string)$in['to'])) : preg_split('/[,;]+/', (string)($r['email'] ?? ''));
+        $to = isset($in['to']) ? (is_array($in['to']) ? $in['to'] : preg_split('/[,;]+/', (string)$in['to'])) : $rec['to'];
         $to = array_values(array_filter(array_map('trim', $to)));
         $sender = predep_sender($db, $r['agent_id'] ?? null);
         $preview = ['request' => agent_request_out($r), 'lang' => $lang, 'countries' => array_values($countries),
+                    'audience' => $rec['audience'], 'greeting_name' => $rec['name'],
                     'arrival' => predep_start_date($r), 'travel_info_sent' => $db->query("SELECT MAX(rn.created_at) FROM request_notes rn WHERE rn.request_id = " . (int)$r['id'] . " AND " . predep_note_sql($db))->fetchColumn() ?: null,
                     'email' => ['from' => $sender ? $sender['full_name'] . ' <' . $sender['email'] . '>' : null, 'to' => $to,
                                 'subject' => $mail['subject'], 'body' => $mail['body']]];
@@ -4438,6 +4460,33 @@ try {
         $res = predep_send($db, $r, $to, $mail['subject'], $mail['body'], isset($agentUser['id']) ? (int)$agentUser['id'] : null);
         if (!$res['ok']) agent_fail($res['msg'], 409, $preview);
         agent_out(['ok' => true, 'dry_run' => false, 'message' => $res['msg']] + $preview);
+    }
+
+    // Automatic travel info (predep_auto_run()): what the daily run decides for each trip arriving in the next 30 days
+    // without travel info, plus the decisions already logged. GET.
+    case 'predeparture_auto_status': {
+        require_once __DIR__ . '/includes/predeparture_service.php';
+        predep_schema($db);
+        $plan = predep_auto_run($db, predep_auto_live(), false);
+        $log  = $db->query("SELECT p.*, r.customer_name, r.practice_code FROM predep_auto p LEFT JOIN requests r ON r.id = p.request_id
+                            WHERE p.decided_at >= DATE_SUB(NOW(), INTERVAL " . max(1, min(120, (int)($in['days'] ?? 30))) . " DAY)
+                            ORDER BY p.decided_at DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC);
+        try { $last = $db->query("SELECT v FROM ck_meta WHERE k = 'predep_auto_last'")->fetchColumn(); } catch (PDOException $e) { $last = null; }
+        agent_out(['ok' => true, 'live' => predep_auto_live(), 'window_days' => [PREDEP_AUTO_MIN_DAYS, PREDEP_AUTO_DAYS],
+                   'last_run' => $last ?: null, 'due' => $plan['items'], 'log' => $log]);
+    }
+
+    // Run the daily decision now (same as predeparture_cron.php, which runs it once a day after 07:00 EAT). Dry run =
+    // the plan only; "confirm": true writes / sends (live only with PREDEP_AUTO_LIVE; otherwise test mode).
+    case 'predeparture_auto_run': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/predeparture_service.php';
+        if (empty($in['confirm'])) {
+            $plan = predep_auto_run($db, predep_auto_live(), false);
+            agent_out(['ok' => true, 'dry_run' => true, 'live' => predep_auto_live(), 'due' => $plan['items'],
+                       'message' => 'Dry run — nothing written or sent. Resend with "confirm": true.']);
+        }
+        agent_out(['ok' => true, 'dry_run' => false, 'result' => predep_cron($db, true)]);
     }
 
     // ── Commercial referrers / commissions (logic includes/commission_service.php) ──
@@ -4644,7 +4693,7 @@ try {
             'ai_program_queued', 'ai_program_jobs', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
-            'predeparture_list', 'predeparture_email',
+            'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
         ]]);
