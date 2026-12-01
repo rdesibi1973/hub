@@ -145,9 +145,13 @@ function predep_program_countries(PDO $pdo, int $programId): array {
     return $out;
 }
 
-/** 'agency' or 'direct' for a request: the -Drct folder tag (own tag for a GRP member) wins, then the agency link. */
+/**
+ * 'agency' or 'direct' for a request: a direct folder tag (own tag for a GRP member) wins, then the agency link. Direct tags:
+ * "Drct" and the blog-referral tag that replaces it ("EleonoraOngaro", in any position: "(Nuru-EleonoraOngaro)",
+ * "(EleonoraOngaro-Anderson)"; a referrer, not an agency — Roberto, 1 Dec 2026).
+ */
 function predep_audience(array $req): string {
-    if (preg_match('/-Drct\b/i', folder_own_agency($req))) return 'direct';
+    if (preg_match('/(^|[-_])(Drct|EleonoraOngaro)\b/i', folder_own_agency($req))) return 'direct';
     return (($req['channel'] ?? '') === 'agency' || (int)($req['agency_id'] ?? 0) > 0) ? 'agency' : 'direct';
 }
 
