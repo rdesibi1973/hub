@@ -514,7 +514,14 @@ function aij_retry(PDO $db, int $id, string $user, string $text = ''): void {
  * The seller checked the Calc (price) and the programme: validated. The lodge costs the worker proposed for this
  * job become "confirmed" (the worker reuses them, Roberto can still approve / reject).
  */
-function aij_validate(PDO $db, int $id, string $user, string $note = ''): int {
+/**
+ * "Calc checked": the job is validated, its proposed lodge costs confirmed, and the client document saved into the request
+ * folder (1 Dec 2026: PDF for a direct client, Word for an agency — iti_ps_save_client_document(), as program_final.php
+ * Generate). The worker's program was generated through the Agent API, which saves nothing to Dropbox, and its days are
+ * rewritten after: the seller's check is the moment the document is final. A Dropbox error never undoes the validation.
+ * → ['costs' => n confirmed, 'doc' => save result|null, 'doc_error' => string|null].
+ */
+function aij_validate(PDO $db, int $id, string $user, string $note = ''): array {
     $j = aij_get($db, $id);
     if (!$j) throw new InvalidArgumentException('Job not found.');
     if ($j['status'] !== 'done') throw new RuntimeException('Only a finished job can be validated.');
@@ -523,7 +530,16 @@ function aij_validate(PDO $db, int $id, string $user, string $note = ''): int {
        ->execute([$user, $now, aij_push_message($j, 'seller', $user, 'Calc and programme validated' . (trim($note) !== '' ? ': ' . trim($note) : '')), $now, $id]);
     $st = $db->prepare("UPDATE iti_lodge_costs SET status = 'confirmed', decided_by = ?, decided_at = ? WHERE job_id = ? AND status = 'proposed'");
     $st->execute([$user, $now, $id]);
-    return $st->rowCount();
+    $out = ['costs' => $st->rowCount(), 'doc' => null, 'doc_error' => null];
+    $pid = (int)($j['result']['program_id'] ?? 0);
+    if ($pid <= 0) { $out['doc_error'] = 'the job has no program'; return $out; }
+    try {
+        require_once __DIR__ . '/iti_program_service.php';
+        $out['doc'] = iti_ps_save_client_document($db, $pid);
+    } catch (Throwable $e) {
+        $out['doc_error'] = $e->getMessage();
+    }
+    return $out;
 }
 
 /** Stale "working" jobs back in the queue (or failed after AIJ_MAX_TRIES). → number of jobs touched. */

@@ -99,8 +99,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 iti_redirect($self . '#job' . $jid);
             case 'validate':
                 if (empty($_POST['checked'])) throw new InvalidArgumentException('Tick "I checked the Calc" first.');
-                $n = aij_validate($db, $jid, $user, (string)($_POST['note'] ?? ''));
-                iti_flash_set('success', 'Calc and programme validated' . ($n ? ' — ' . $n . ' lodge cost(s) confirmed for the next quotes' : '') . '.');
+                $v = aij_validate($db, $jid, $user, (string)($_POST['note'] ?? ''));
+                $msg = 'Calc and programme validated' . ($v['costs'] ? ' — ' . $v['costs'] . ' lodge cost(s) confirmed for the next quotes' : '') . '.';
+                if ($v['doc']) {
+                    iti_flash_set('success', $msg . ' ' . ($v['doc']['format'] === 'docx' ? 'Word' : 'PDF') . ' saved in Dropbox: ' . $v['doc']['path']
+                        . ($v['doc']['overwritten'] ? ' (replaced the previous file; Dropbox keeps the old version)' : '') . '.');
+                } else {
+                    iti_flash_set('error', $msg . ' But the document was NOT saved in Dropbox: ' . $v['doc_error']
+                        . ' — open the programme and press "💾 Save PDF / Word to Dropbox".');
+                }
                 iti_redirect($self . '#job' . $jid);
             case 'cost_decide':
                 if (!$admin) throw new RuntimeException('Only Roberto approves lodge costs.');
