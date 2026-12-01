@@ -20,6 +20,15 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-01 — ITI: no airline on domestic flights until ticketed
+
+- Client programme outputs (magazine web, Word, PDF, neutral PDF, public link `itinerary.php`, legacy `export_word.php`,
+  Agent API `iti_program` day `flights`) print a flight's airline only when it has a `flight_no`; otherwise route and times
+  only (Roberto: the carrier is confirmed only after booking; SposiLug27 #490). Own arrangement still never shows one.
+- `iti_doc_data()` adds `flights_ops` (always with the airline) and `iti_guide_data()` uses it, so the guide sheet keeps
+  the airline; flight vouchers, Hub editor and `program_view.php` (staff) unchanged. `iti_program_build.php` still copies the
+  route operator into `airline_company`.
+
 ## 2026-11-24 — Rename / confirm date check follows the DATE formulas
 
 - A Calc written by a tool and never re-saved in Excel has a saved value only in A17; A18+ are `=SUM(A17+1)` formulas with

@@ -407,7 +407,7 @@ function iti_doc_data(int $id, string $lang): ?array {
     $country = iti_program_country($p, $dests);
     $T = iti_safari_labels(iti_safari_type($p), $lang, $country) + $T;   // first: a beach stay has its own 'brief'
 
-    // Internal flights of a day → "Dar es Salaam → Ruaha · Auric Air · 07:40–10:05".
+    // Internal flights of a day → "Dar es Salaam → Ruaha · 07:40–10:05" ("· Auric Air UI 403" once ticketed).
     $fltSt = $db->prepare('SELECT f.*, r.from_airport, r.to_airport, r.operator FROM iti_day_flights f
                              LEFT JOIN iti_flight_routes r ON r.id = f.flight_route_id WHERE f.program_day_id = ? ORDER BY f.sort_order, f.id');
     $actSt = $db->prepare('SELECT da.*, a.name_en, a.name_it, a.name_fr, a.name_es, a.name_de
@@ -434,23 +434,28 @@ function iti_doc_data(int $id, string $lang): ?array {
             if (!$transfers && empty($t['own_arrangement'])) $trDur = $tr['duration'] !== '' ? $tr['duration'] : iti_doc_duration($tr['text']);
             $transfers[] = $tr['text'];
         }
-        $flights = [];
+        $flights = []; $flightsOps = [];
         $fltSt->execute([(int)$d['id']]);
         foreach ($fltSt->fetchAll() as $f) {
             $route = $f['flight_route_id'] ? trim($f['from_airport'] . ' → ' . $f['to_airport']) : trim((string)$f['flight_custom']);
             if ($route === '') continue;
-            $parts = [$route];
+            $own = !empty($f['own_arrangement']);
+            $fno = trim((string)($f['flight_no'] ?? ''));
             // Own arrangement: the clients choose the airline, so none is printed (the route's operator, or the
             // one copied from it by the API / editor, would read as booked by us).
-            $air = !empty($f['own_arrangement']) ? '' : trim((string)($f['airline_company'] ?: ($f['operator'] ?? '')));
-            if (!empty($f['flight_no']) && empty($f['own_arrangement'])) $air = trim($air . ' ' . $f['flight_no']);   // "Auric Air UI 403"
-            if ($air !== '') $parts[] = $air;
+            $air = $own ? '' : trim((string)($f['airline_company'] ?: ($f['operator'] ?? '')));
+            if ($fno !== '' && !$own) $air = trim($air . ' ' . $fno);   // "Auric Air UI 403"
+            // Client documents name the carrier only once the ticket is issued (flight number entered): before that
+            // the airline is not confirmed (Roberto, 1 Dec 2026). The guide sheet keeps it ('flights_ops').
+            $airClient = $fno !== '' ? $air : '';
             $t = trim(substr((string)$f['departure_time'], 0, 5) . ($f['arrival_time'] ? '–' . substr((string)$f['arrival_time'], 0, 5) : ''), '–');
-            if ($t !== '') $parts[] = $t;
-            if (!empty($f['own_arrangement'])) $parts[] = iti_oa_text($lang, !$isLastDay);   // booked by the clients (iti_transfer_service.php)
+            $tail = [];
+            if ($t !== '') $tail[] = $t;
+            if ($own) $tail[] = iti_oa_text($lang, !$isLastDay);   // booked by the clients (iti_transfer_service.php)
             $note = trim((string)($f['note_' . $lang] ?? ''));
-            if ($note !== '') $parts[] = $note;
-            $flights[] = implode(' · ', $parts);
+            if ($note !== '') $tail[] = $note;
+            $flights[]    = implode(' · ', array_merge([$route], $airClient !== '' ? [$airClient] : [], $tail));
+            $flightsOps[] = implode(' · ', array_merge([$route], $air !== '' ? [$air] : [], $tail));
         }
         $acts = [];
         $actSt->execute([(int)$d['id']]);
@@ -531,7 +536,8 @@ function iti_doc_data(int $id, string $lang): ?array {
             'date'       => $date,
             'title'      => $title,
             'transfers'  => $transfers,
-            'flights'    => $flights,
+            'flights'    => $flights,      // client documents: airline only with a flight number
+            'flights_ops'=> $flightsOps,   // guide sheet: always the airline (iti_guide_data())
             'duration'   => $trDur,
             'meals'      => iti_doc_meals($mealDay, $T),
             'meal_flags' => array_intersect_key($mealDay, array_flip(['meal_breakfast', 'meal_lunch', 'meal_dinner', 'meal_all_inclusive'])),   // for iti_doc_stay_meals()

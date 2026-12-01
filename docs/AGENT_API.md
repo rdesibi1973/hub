@@ -1466,7 +1466,10 @@ pick from the lodge's `room_categories` when it has them; printed as written in 
 - `flights`: `[{flight_route_id | custom, airline?, flight_no?: "UI 403", dep?: "07:40", arr?: "10:05", note_<lang>?}]` (see `iti_flight_routes`).
   `flight_no` and the times go on the flight voucher and on the transfer to / from the airport that day.
 `iti_program` returns `structure[]`: the stored days in this same shape (with ids), to edit and send back.
-Flights are shown on the day (magazine, Word) as "✈ Dar Es Salaam → Ruaha · Auric Air · 07:40–10:05".
+Flights are shown on the day (magazine web, Word, PDF, neutral PDF, public link) as "✈ Dar Es Salaam → Ruaha · 07:40–10:05":
+**the airline is printed only once the flight has a `flight_no`** (ticket issued) — "✈ Dar Es Salaam → Ruaha · Auric Air UI 403 · 07:40–10:05"
+(1 Dec 2026: the carrier is confirmed only after booking). Flight vouchers, the guide sheet and the Hub editor always show it;
+`airline` is still copied from the route (needed for the booking). `iti_program` day `flights` = the client text.
 **Own arrangement (17 Nov 2026):** `own_arrangement: 1` on a transfer (`{transfer_route_id, own_arrangement}` or
 `{description, own_arrangement}`) or a flight = booked by the clients. Every document (web, PDF, Word, guide sheet) prints the
 route followed by "own arrangement, not included — our services resume on arrival" (5 languages, `iti_oa_text()`; on the

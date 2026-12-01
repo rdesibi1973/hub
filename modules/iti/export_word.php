@@ -242,7 +242,8 @@ foreach ($days as $day) {
         foreach ($flights as $fl) {
             $ftxt = ($fl['from_code']?:$fl['from_airport']).' → '.($fl['to_code']?:$fl['to_airport']);
             if ($fl['departure_time']) $ftxt .= '  '.substr($fl['departure_time'],0,5);
-            if ($fl['operator']) $ftxt .= '  ·  '.$fl['operator'];
+            // Airline only once ticketed (flight number), never on own arrangement — same rule as iti_doc_data().
+            if ($fl['operator'] && trim((string)($fl['flight_no'] ?? '')) !== '' && empty($fl['own_arrangement'])) $ftxt .= '  ·  '.$fl['operator'].' '.trim($fl['flight_no']);
             $section->addText($ftxt, 'normal');
         }
         $section->addText('', null, ['spaceAfter'=>60]);

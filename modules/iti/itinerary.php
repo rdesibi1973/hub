@@ -351,7 +351,8 @@ a { color:var(--red); }
           <span class="pill pill-fl">
             <?= h($fl['from_code']?:$fl['from_airport']) ?> → <?= h($fl['to_code']?:$fl['to_airport']) ?>
             <?= $fl['departure_time'] ? ' '.h(substr($fl['departure_time'],0,5)) : '' ?>
-            <?= $fl['operator'] ? ' · '.h($fl['operator']) : '' ?>
+            <?php /* airline only once ticketed (flight number), never on own arrangement — iti_doc_data() */ ?>
+            <?= ($fl['operator'] && trim((string)($fl['flight_no'] ?? '')) !== '' && empty($fl['own_arrangement'])) ? ' · '.h($fl['operator'].' '.trim($fl['flight_no'])) : '' ?>
           </span>
           <?php endforeach; ?>
         </div>

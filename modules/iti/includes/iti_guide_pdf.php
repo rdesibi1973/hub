@@ -67,6 +67,7 @@ function iti_guide_data(array $D): array {
         if ($drop) continue;
         if ($sea) { $d['lodge'] = ''; $d['room'] = ''; $d['lodge_area'] = ''; $d['lodge_key'] = ''; }   // flies to the sea
         $d['arrival'] = '';
+        if (isset($d['flights_ops'])) $d['flights'] = $d['flights_ops'];   // the guide sees the airline even before ticketing
         $keep[] = $d;
     }
     if ($keep && $arrival !== '' && $keep[0]['n'] === $D['days'][0]['n']) $keep[0]['arrival'] = $arrival;
