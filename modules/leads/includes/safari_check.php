@@ -751,7 +751,7 @@ function sc_calc_rule_checks(string $path, array $ctx = []): array {
             $k = sc_cell($v, 'K', $d['row']);
             if ($k === '') continue;
             $j = trim(sc_cell($v, 'J', $d['row']));
-            if (stripos($k . ' ' . $j, 'own arrangement') !== false) continue;
+            if (preg_match('/own[\s_-]*arr?ang/i', $k . ' ' . $j)) continue;   // typos too ("OWN ARRANGMENT"), as iti_oa_text_says()
             if ($j === '' || (is_numeric($j) && (float)$j <= 0)) {
                 $noCost[] = ($d['date'] ? sc_fmt($d['date']) : 'row ' . $d['row']) . ' (J' . $d['row'] . ', ' . $k . ')';
             }

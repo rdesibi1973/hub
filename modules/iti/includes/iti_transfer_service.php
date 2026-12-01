@@ -150,9 +150,15 @@ function iti_oa_stay_text(string $lang): string {
     return $t[$lang] ?? $t['en'];
 }
 
+/**
+ * The own-arrangement words in a Calc / hotel text, typos included ("OWN ARRANGMENT", "own arangement", "own arrang."):
+ * 1 Dec 2026, a Calc's "MAHARAJA BOUTIQUE HOTEL OWN ARRANGMENT" was taken for a lodge missing from the Hub.
+ */
+const ITI_OA_WORDS = 'own[\s_-]*arr?ang\w*\.?|organizzazione\s+personale';
+
 /** Does this hotel text say own arrangement? ("Riu Palace Nungwi - own arrangement", "… (organizzazione personale)") */
 function iti_oa_text_says(string $txt): bool {
-    return (bool)preg_match('/own[\s_-]*arrangements?|organizzazione\s+personale/iu', $txt);
+    return (bool)preg_match('/' . ITI_OA_WORDS . '/iu', $txt);
 }
 
 /**
@@ -167,7 +173,7 @@ function iti_oa_day(array $d): bool {
 
 /** The hotel name without the own-arrangement words: "SEACLUB … BEACH - own arrangement" → "SEACLUB … BEACH"; "Own Arrangement" → ''. */
 function iti_oa_hotel_name(string $txt): string {
-    $n = preg_replace('/\s*[-–—,:(\[]*\s*(own[\s_-]*arrangements?|organizzazione\s+personale)\s*[)\]]*\s*$/iu', '', trim($txt));
+    $n = preg_replace('/\s*[-–—,:(\[]*\s*(' . ITI_OA_WORDS . ')\s*[)\]]*\s*$/iu', '', trim($txt));
     return trim((string)$n, " \t-–—,:");
 }
 

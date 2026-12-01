@@ -100,8 +100,11 @@ Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/sk
 3. `blocking` / `unmapped` (lodges, activities **and routes**): map each text with **`iti_alias_propose`** (`request_id`, `type`,
    `text`, ids; dry run, then confirm) — for this booking only. A route text that joins several legs ("Crater-Tarangire-Arusha/ZNZ")
    → the road leg that ends the day (`iti_transfer_routes`: here Tarangire – Arusha); the other legs and the flight go on the day in
-   step 5. A lodge that is not in the Hub at all is never mapped to another lodge nor to "own arrangement": `failed` with the
-   reason ("lodge X not in the Hub: Roberto creates it, then Retry"). The Calc stays in the folder.
+   step 5. A lodge that is not in the Hub at all is never mapped to another lodge: `failed` with the reason ("lodge X not in
+   the Hub: Roberto creates it, then Retry"). The Calc stays in the folder. **Except an own-arrangement stay** (the Calc text,
+   the notes, `spec.beach.own_arrangement` or the seller's answers say the clients / agency book that hotel — typos too, e.g.
+   "OWN ARRANGMENT"): no lodge is needed, never `failed` nor `needs_info` for it. The Hub reads "own arrang…" in the Calc text by
+   itself; if it still comes back blocking, map it with `iti_alias_propose` type lodge, `lodge_id` 0 (this booking only).
 4. `iti_final_from_calc` with `sample_id` and `"confirm": true` → `program_id`. It takes prices, pax, rooms and dates from the
    Calc; the day texts come from the sample.
 5. **Make the days say the trip that was asked.** Read the program back (`iti_program`, `structure[]`) and compare each day with
