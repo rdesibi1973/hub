@@ -68,7 +68,7 @@ function predep_defaults(PDO $pdo, array $req): array {
     } catch (Throwable $e) {}   // ITI tables/columns missing: folder words only
 
     $ke  = str_contains($pc, 'KE') || preg_match('/kenya|masai\s*mara|amboseli|tsavo|samburu|naivasha|nakuru|nairobi/i', $text);
-    $znz = (bool)preg_match('/zanzibar|\bznz\b|beach|\bmare\b|pemba|mafia/i', $text);
+    $znz = (bool)preg_match('/zanzibar|znz|beach|\bmare\b|pemba|mafia/i', $text);   // "znz" also glued to a word: _PumbaZNZ(
     // Mainland: the itinerary says so, a Tanzania park is named, or no Kenya and not a beach-only stay.
     $tz  = str_contains($pc, 'TZ') || preg_match('/serengeti|ngorongoro|tarangire|manyara|arusha|kilimanjaro|meru/i', $text)
         || (!$ke && (!$znz || preg_match('/safari|kili|trek/i', $text)));
