@@ -514,7 +514,8 @@ already made in the request folder — the worker starts from it, no `copy_progr
 transfer}|null, `notes`. Day numbers = the template's day rows (row 17 = day 1), before removals / additions.
 
 #### `ai_program_update` (POST D)
-`job_id*`, `status*`: `working` (heartbeat, `note?`) | `needs_info` (`question*` → mail to the seller with the link to answer) |
+`job_id*`, `status*`: `working` (heartbeat, `note?`, `phase?` = `read` | `calc` | `program` | `texts` — the step bar on
+`program_ai.php`, 1 Dec 2026; without it the page guesses the phase from the note's words) | `needs_info` (`question*` → mail to the seller with the link to answer) |
 `done` (`result*` {`calc_file*`, `program_id*`, `calc_path`, `sheet`, `price_pp`, `price_level`, `pax_base`, `total`, `margin`,
 `summary`, `lodge_costs[]` {lodge, amount, basis, source, confirmed}, `warnings[]`} → mail "check the Calc") | `failed` (`error*`
 → mail to the seller, cc Roberto). The job must be `working` (409 otherwise). Dry run returns `would_set` and the `mail`

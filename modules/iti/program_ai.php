@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../includes/auth.php';
 require_login();
 require_once __DIR__ . '/includes/iti_functions.php';
 require_once __DIR__ . '/includes/iti_ai_job_service.php';
+require_once __DIR__ . '/includes/program_ai_jobs_view.php';
 
 $db   = db();
 $_cu  = current_user();
@@ -46,6 +47,20 @@ if (!$queue) {
     $st->execute([$rid]);
     $req = $st->fetch(PDO::FETCH_ASSOC);
     if (!$req) { iti_flash_set('error', 'Hub request not found.'); iti_redirect('programs.php'); }
+}
+
+// ── AJAX: the Requests card, polled while a job is queued / working ──
+if (($_GET['ajax'] ?? '') === 'jobs') {
+    header('Content-Type: application/json; charset=utf-8');
+    try {
+        $jobs = $queue ? aij_list($db, (string)($_GET['status'] ?? '')) : aij_jobs_for_request($db, $rid);
+        $out = ['ok' => true, 'sig' => aij_jobs_sig($jobs), 'open' => aij_jobs_any_open($jobs), 'html' => aij_jobs_card($db, $jobs, $queue, $self)];
+    } catch (Throwable $e) {
+        $out = ['ok' => false, 'error' => $e->getMessage()];
+    }
+    if (ob_get_length()) ob_clean();
+    echo json_encode($out, JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
 // ── POST ────────────────────────────────────────────────────
@@ -151,6 +166,36 @@ $extra_css = iti_extra_css() . '
 .aij-combo div:hover,.aij-combo div.on{background:#fdecee}
 .aij-combo div.none{color:var(--grey-mid);cursor:default;background:none}
 .aij-card input.aij-selsearch{margin-bottom:6px}
+.aij-badge.live{animation:aijPulse 1.6s ease-in-out infinite}
+@keyframes aijPulse{50%{opacity:.6}}
+.aij-live{border:1.5px solid #c7dbf7;background:linear-gradient(180deg,#f3f8ff,#fff);border-radius:10px;padding:12px 14px;margin:6px 0;max-width:760px}
+.aij-live.queued{border-color:#e5e7eb;background:#fafafa}
+.aij-live-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.88rem}
+.aij-live-head strong{color:#1565c0}
+.aij-live.queued .aij-live-head strong{color:#4b5563}
+.aij-live-time{font-size:.76rem;color:var(--grey-mid)}
+.aij-spin{width:16px;height:16px;border:2.5px solid #c7dbf7;border-top-color:#1565c0;border-radius:50%;animation:aijSpin .9s linear infinite;flex:none}
+@keyframes aijSpin{to{transform:rotate(360deg)}}
+.aij-dots{display:inline-flex;gap:3px}
+.aij-dots i{width:6px;height:6px;border-radius:50%;background:#9ca3af;animation:aijDot 1.2s infinite}
+.aij-dots i:nth-child(2){animation-delay:.2s}.aij-dots i:nth-child(3){animation-delay:.4s}
+@keyframes aijDot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.aij-steps{list-style:none;display:flex;margin:12px 0 4px;padding:0;counter-reset:s}
+.aij-steps li{flex:1;position:relative;text-align:center;font-size:.72rem;color:#9ca3af}
+.aij-steps li:before{content:"";position:absolute;top:11px;left:-50%;right:50%;height:2px;background:#e5e7eb}
+.aij-steps li:first-child:before{display:none}
+.aij-steps li.done:before,.aij-steps li.on:before{background:#1565c0}
+.aij-steps .dot{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid #e5e7eb;font-weight:700;font-size:.7rem;color:#9ca3af}
+.aij-steps .lbl{display:block;margin-top:4px;line-height:1.2}
+.aij-steps li.done{color:#1565c0}.aij-steps li.done .dot{background:#1565c0;border-color:#1565c0;color:#fff}
+.aij-steps li.on{color:#0d47a1;font-weight:600}.aij-steps li.on .dot{border-color:#1565c0;color:#1565c0;box-shadow:0 0 0 0 rgba(21,101,192,.45);animation:aijRing 1.6s infinite}
+@keyframes aijRing{70%{box-shadow:0 0 0 7px rgba(21,101,192,0)}100%{box-shadow:0 0 0 0 rgba(21,101,192,0)}}
+.aij-now{font-size:.82rem;background:#eef4ff;border-radius:6px;padding:6px 10px;margin-top:8px}
+.aij-now .who{font-size:.68rem;color:var(--grey-mid);display:block}
+.aij-quiet{font-size:.78rem;color:#8a4b00;background:#fff4e5;border-radius:6px;padding:6px 10px;margin-top:8px}
+.aij-log{margin-top:8px;font-size:.76rem}.aij-log summary{cursor:pointer;color:var(--grey-mid)}
+@media (max-width:640px){.aij-steps .lbl{font-size:.62rem}}
+@media (prefers-reduced-motion:reduce){.aij-spin,.aij-dots i,.aij-badge.live,.aij-steps li.on .dot{animation:none}}
 @media (max-width:640px){.aij-row,.aij-row.add{grid-template-columns:1fr 1fr}.aij-days td:nth-child(4){display:none}}
 ';
 include __DIR__ . '/../../includes/layout_header.php';
@@ -185,69 +230,46 @@ include __DIR__ . '/../../includes/layout_header.php';
   <?php endforeach; ?>
 </div>
 <?php endif; ?>
-<?php // ── Jobs ───────────────────────────────────────────── ?>
-<?php if ($jobs): ?>
-<div class="aij-card">
-  <h3><?= $queue ? 'Requests' : 'Requests for this file' ?></h3>
-  <?php foreach ($jobs as $j): $s = AIJ_STATUSES[$j['status']] ?? ['label' => $j['status'], 'color' => '#999']; $res = $j['result']; ?>
-  <div id="job<?= $j['id'] ?>" style="border-top:1px solid #f0f0f0;padding:10px 0;">
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-      <strong>#<?= $j['id'] ?></strong>
-      <span class="aij-badge" style="background:<?= $s['color'] ?>"><?= h($s['label']) ?></span>
-      <span style="font-size:.8rem;"><?= h($j['program']) ?></span>
-      <?php if ($queue): ?><a style="font-size:.8rem;" href="program_ai.php?request_id=<?= $j['request_id'] ?>#job<?= $j['id'] ?>"><?= h($j['customer_name'] ?? ('request #' . $j['request_id'])) ?></a><?php endif; ?>
-      <span style="font-size:.72rem;color:var(--grey-mid);">by <?= h($j['requested_by']) ?>, <?= h(substr($j['created_at'], 0, 16)) ?><?= $j['attempts'] > 1 ? ' · attempt ' . (int)$j['attempts'] : '' ?></span>
-    </div>
-    <details style="margin:6px 0;font-size:.78rem;"><summary>What was asked</summary>
-      <ul style="margin:6px 0 0 18px;padding:0;"><?php foreach (aij_spec_lines($j['spec']) as $line): ?><li><?= h($line) ?></li><?php endforeach; ?></ul>
-    </details>
-    <?php foreach ($j['messages'] as $m): if (($m['text'] ?? '') === 'Request sent') continue; ?>
-      <div class="aij-msg <?= $m['from'] === 'worker' ? 'worker' : '' ?>"><span class="who"><?= $m['from'] === 'worker' ? '🤖 AI' : h($m['user'] ?? '') ?> · <?= h(substr((string)$m['at'], 0, 16)) ?></span><?= h($m['text']) ?></div>
-    <?php endforeach; ?>
+<?php // ── Jobs (card shared with the ?ajax=jobs poll) ─────────── ?>
+<div id="aijJobs" data-sig="<?= h(aij_jobs_sig($jobs)) ?>" data-open="<?= aij_jobs_any_open($jobs) ? 1 : 0 ?>"><?= aij_jobs_card($db, $jobs, $queue, $self) ?></div>
 
-    <?php if ($res): ?>
-      <div style="font-size:.82rem;margin:8px 0;">
-        Calc: <strong><?= h($res['calc_file'] ?? '') ?></strong>
-        <?php if (isset($res['price_pp'])): ?> · <strong><?= h((string)$res['price_pp']) ?> USD</strong> per person<?= !empty($res['price_level']) ? ' (' . h($res['price_level']) . ')' : '' ?><?= isset($res['pax_base']) ? ', base ' . (int)$res['pax_base'] . ' pax' : '' ?><?php endif; ?>
-        <?php if (isset($res['margin'])): ?> · margin <?= h((string)$res['margin']) ?><?php endif; ?>
-        <?php if (!empty($res['program_id'])): ?> · <a href="program_edit.php?id=<?= (int)$res['program_id'] ?>">Programme</a> · <a href="program_doc.php?id=<?= (int)$res['program_id'] ?>" target="_blank">Preview</a><?php endif; ?>
-        <?php foreach ((array)($res['lodge_costs'] ?? []) as $c): ?>
-          <div style="font-size:.76rem;margin-top:3px;"><?= empty($c['confirmed']) ? '⚠️' : '✓' ?> <?= h(($c['lodge'] ?? '') . ': ' . ($c['amount'] ?? '') . ' ' . ($c['basis'] ?? '')) ?> — <span style="color:var(--grey-mid);"><?= h($c['source'] ?? '') ?></span></div>
-        <?php endforeach; ?>
-        <?php foreach ((array)($res['warnings'] ?? []) as $w): ?><div style="font-size:.76rem;color:#e65100;margin-top:3px;">To check: <?= h($w) ?></div><?php endforeach; ?>
-      </div>
-    <?php endif; ?>
-    <?php if ($j['error']): ?><div style="font-size:.8rem;color:#c62828;">Error: <?= h($j['error']) ?></div><?php endif; ?>
-
-    <?php if ($j['status'] === 'needs_info'): ?>
-      <form method="POST" action="<?= h($self) ?>" style="margin-top:6px;">
-        <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="answer"><input type="hidden" name="job_id" value="<?= $j['id'] ?>">
-        <textarea name="answer" rows="3" placeholder="Your answer to the AI…" style="width:100%;max-width:700px;padding:6px 8px;border:1.5px solid #e5e7eb;border-radius:6px;font-size:.82rem;" required></textarea>
-        <div><button class="btn btn-red btn-sm" type="submit">Send answer</button></div>
-      </form>
-    <?php elseif ($j['status'] === 'done'): ?>
-      <form method="POST" action="<?= h($self) ?>" style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="validate"><input type="hidden" name="job_id" value="<?= $j['id'] ?>">
-        <label style="font-size:.8rem;"><input type="checkbox" name="checked" value="1" required> I checked the Calc (lodges, costs, price) and the programme</label>
-        <input type="text" name="note" placeholder="Note (optional)" style="max-width:260px;padding:5px 8px;border:1.5px solid #e5e7eb;border-radius:6px;font-size:.8rem;">
-        <button class="btn btn-green btn-sm" type="submit">✓ Calc checked</button>
-      </form>
-      <div class="aij-hint">Wrong price or lodge? Fix the Calc in Excel (and regenerate the programme from the Calc), then validate — or ask a new request.</div>
-    <?php endif; ?>
-    <?php if (in_array($j['status'], ['queued', 'needs_info', 'failed'], true)): ?>
-      <div style="display:flex;gap:6px;margin-top:6px;">
-        <?php if ($j['status'] === 'failed'): ?>
-        <form method="POST" action="<?= h($self) ?>"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="retry"><input type="hidden" name="job_id" value="<?= $j['id'] ?>"><button class="btn btn-outline btn-sm">↻ Retry</button></form>
-        <?php endif; ?>
-        <form method="POST" action="<?= h($self) ?>" onsubmit="return confirm('Cancel request #<?= $j['id'] ?>?')"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="job_id" value="<?= $j['id'] ?>"><button class="btn btn-outline btn-sm">✕ Cancel</button></form>
-      </div>
-    <?php endif; ?>
-  </div>
-  <?php endforeach; ?>
-</div>
-<?php elseif ($queue): ?>
-<div class="aij-card"><p style="font-size:.85rem;color:var(--grey-mid);margin:0;">No request in the last 7 days.</p></div>
-<?php endif; ?>
+<script>
+// While a job is queued / working: refresh the "started N min ago" counters and poll the card (swapped only when it changed).
+(function () {
+  var box = document.getElementById('aijJobs');
+  if (!box) return;
+  var url = location.pathname + location.search + (location.search ? '&' : '?') + 'ajax=jobs';
+  function mins(m) { m = Math.max(0, m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + ('0' + (m % 60)).slice(-2); }
+  function tick() {
+    var now = Date.now() / 1000;
+    box.querySelectorAll('[data-since]').forEach(function (el) { el.textContent = mins(Math.floor((now - +el.getAttribute('data-since')) / 60)); });
+  }
+  function busy() {   // never wipe what the seller is typing / has open
+    var a = document.activeElement;
+    if (a && box.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return true;
+    return Array.prototype.some.call(box.querySelectorAll('textarea, input[type=text]'), function (el) { return el.value.trim() !== ''; });
+  }
+  function poll() {
+    if (box.getAttribute('data-open') !== '1' || document.hidden) return;
+    var x = new XMLHttpRequest();
+    x.open('GET', url);
+    x.onload = function () {
+      var d; try { d = JSON.parse(x.responseText); } catch (e) { return; }
+      if (!d || !d.ok || d.sig === box.getAttribute('data-sig') || busy()) return;
+      var openLogs = Array.prototype.map.call(box.querySelectorAll('details[open]'), function (el) { var j = el.closest('[id^=job]'); return (j ? j.id : '') + '|' + el.className; });
+      box.innerHTML = d.html;
+      box.setAttribute('data-sig', d.sig);
+      box.setAttribute('data-open', d.open ? '1' : '0');
+      box.querySelectorAll('details').forEach(function (el) { var j = el.closest('[id^=job]'); if (openLogs.indexOf((j ? j.id : '') + '|' + el.className) >= 0) el.open = true; });
+      if (!d.open) box.querySelectorAll('.aij-auto').forEach(function (el) { el.remove(); });
+    };
+    x.send();
+  }
+  setInterval(tick, 30000);
+  setInterval(poll, 20000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); poll(); } });
+})();
+</script>
 
 <?php if ($queue): // ── Lodge costs ─────────────────────────── ?>
 <div class="aij-card" id="costs">

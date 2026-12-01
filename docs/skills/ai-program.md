@@ -29,8 +29,10 @@ Rules that never change: no mail to agencies or clients, never passport numbers,
 - `context.request` (folder, dropbox_path, seller), `context.price_level` (`level` rack / sto / stospec / custom, `markup`),
   `context.lodge_costs` (costs on file for the lodges of the spec: `approved` / `confirmed` first).
 
-Heartbeat: `POST ai_program_update {"job_id", "status": "working", "note": "<step>", "confirm": true}` after each step below
-(the Hub puts a silent job back in the queue after 45 min).
+Heartbeat: `POST ai_program_update {"job_id", "status": "working", "phase": "<phase>", "note": "<step>", "confirm": true}` after each step below
+(the Hub puts a silent job back in the queue after 45 min). `phase` drives the progress bar the seller watches on the page:
+`read` (§1–2), `calc` (§3), `program` (§4 steps 1–4), `texts` (§4 steps 5–6). Send a heartbeat when you START each phase too,
+and at least every 10 minutes during a long one: the page warns the seller after 20 minutes without news.
 
 ## 2. Enough information?
 

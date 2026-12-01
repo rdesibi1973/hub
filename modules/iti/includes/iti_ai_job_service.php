@@ -30,6 +30,8 @@ const AIJ_STATUSES = [
     'cancelled'  => ['label' => 'Cancelled',           'color' => '#9ca3af'],
 ];
 const AIJ_OPEN       = ['queued', 'working', 'needs_info'];
+// Steps of a working job shown on program_ai.php; the worker sends `phase` with its heartbeats (ai_program_update).
+const AIJ_PHASES     = ['read' => 'Reading the request', 'calc' => 'Filling the Calc', 'program' => 'Building the program', 'texts' => 'Writing the days'];
 const AIJ_STALE_MIN  = 45;   // a "working" job with no heartbeat for this long goes back to the queue
 const AIJ_MAX_TRIES  = 3;    // claims before a job is failed
 const AIJ_LANGS      = ['it', 'en', 'fr', 'es', 'de'];
@@ -420,10 +422,64 @@ function aij_create(PDO $db, int $rid, string $user, array $spec): int {
     return (int)$db->lastInsertId();
 }
 
-function aij_push_message(array $j, string $from, string $user, string $text): string {
+function aij_push_message(array $j, string $from, string $user, string $text, string $phase = ''): string {
     $m = $j['messages'];
-    $m[] = ['at' => aij_now(), 'from' => $from, 'user' => $user, 'text' => mb_substr($text, 0, 4000)];
+    $row = ['at' => aij_now(), 'from' => $from, 'user' => $user, 'text' => mb_substr($text, 0, 4000)];
+    if ($phase !== '') $row['phase'] = $phase;
+    $m[] = $row;
     return json_encode($m, JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * Where a queued / working job stands, for the "still working" panel of program_ai.php (1 Dec 2026).
+ * Phase = the last `phase` the worker sent with a heartbeat; for notes without one (older worker runs), guessed from the words.
+ * Only the notes of the current run count (after the seller's last answer / retry: the worker starts again from step 1).
+ * → ['phase', 'index' (0 = none yet), 'run_msgs' (worker notes of this run), 'earlier' (the messages before it),
+ *    'last' (last worker note|null), 'started' (unix: claim or creation), 'heartbeat' (unix|null), 'quiet_min', 'queue_pos'].
+ */
+function aij_progress(array $j, ?PDO $db = null): array {
+    $msgs = array_values(array_filter($j['messages'], function ($m) { return ($m['text'] ?? '') !== 'Request sent'; }));
+    $cut = 0;
+    foreach ($msgs as $i => $m) if (($m['from'] ?? '') !== 'worker') $cut = $i + 1;
+    $run = array_slice($msgs, $cut);
+    $earlier = array_slice($msgs, 0, $cut);
+    $keys = array_keys(AIJ_PHASES);
+    $idx = 0;
+    foreach ($run as $m) {
+        $p = (string)($m['phase'] ?? '') ?: aij_guess_phase((string)($m['text'] ?? ''));
+        $n = $p !== '' ? array_search($p, $keys, true) + 1 : 0;
+        if ($n > $idx) $idx = $n;   // never goes back
+    }
+    if ($j['status'] === 'working' && $idx === 0) $idx = 1;   // claimed = reading the request
+    $hb = $j['heartbeat_at'] ?? ($j['claimed_at'] ?? null);
+    $hbTs = $hb ? strtotime((string)$hb) : null;
+    $pos = null;
+    if ($j['status'] === 'queued' && $db) {
+        $st = $db->prepare("SELECT COUNT(*) FROM iti_ai_program_jobs WHERE status IN ('queued','working') AND id < ?");
+        $st->execute([$j['id']]);
+        $pos = (int)$st->fetchColumn() + 1;
+    }
+    return [
+        'phase'     => $idx ? $keys[$idx - 1] : '',
+        'index'     => $idx,
+        'run_msgs'  => $run,
+        'earlier'   => $earlier,
+        'last'      => $run ? end($run) : null,
+        'started'   => strtotime((string)($j['status'] === 'working' && !empty($j['claimed_at']) ? $j['claimed_at'] : $j['created_at'])),
+        'heartbeat' => $hbTs,
+        'quiet_min' => $hbTs ? (int)floor((time() - $hbTs) / 60) : null,
+        'queue_pos' => $pos,
+    ];
+}
+
+/** Phase of a worker note without a `phase` (keywords of the skill's steps; '' = no idea). */
+function aij_guess_phase(string $t): string {
+    $t = mb_strtolower($t);
+    if (preg_match('/translat|rewrit|day text|days? \d|narrative|5 lang|languages|checking the program/', $t)) return 'texts';
+    if (preg_match('/sample|generat|programm?e?\b|iti_final|calc_plan|plan clean|alias|mapp/', $t)) return 'program';
+    if (preg_match('/calc|fill|cost|contract|rate|price|f9|jeep|copying/', $t)) return 'calc';
+    if (preg_match('/claim|spec|reading|info/', $t)) return 'read';
+    return '';
 }
 
 /** Seller's answer to the worker's question: back in the queue. */
@@ -546,8 +602,10 @@ function aij_update(PDO $db, int $id, string $worker, array $in, bool $commit): 
     $now = aij_now();
     $set = ['updated_at' => $now, 'heartbeat_at' => $now];
     $msg = null;
+    $phase = (string)($in['phase'] ?? '');
+    if ($phase !== '' && !isset(AIJ_PHASES[$phase])) throw new InvalidArgumentException('phase: ' . implode(' | ', array_keys(AIJ_PHASES)));
     if ($to === 'working') {
-        if (trim((string)($in['note'] ?? '')) !== '') $msg = ['worker', trim((string)$in['note'])];
+        if (trim((string)($in['note'] ?? '')) !== '' || $phase !== '') $msg = ['worker', trim((string)($in['note'] ?? '')) ?: AIJ_PHASES[$phase]];
     } elseif ($to === 'needs_info') {
         $q = trim((string)($in['question'] ?? ''));
         if ($q === '') throw new InvalidArgumentException('question is required with needs_info');
@@ -569,7 +627,7 @@ function aij_update(PDO $db, int $id, string $worker, array $in, bool $commit): 
         $set['finished_at'] = $now;
         $msg = ['worker', 'Failed: ' . $err];
     }
-    if ($msg) $set['messages_json'] = aij_push_message($j, $msg[0], $worker, $msg[1]);
+    if ($msg) $set['messages_json'] = aij_push_message($j, $msg[0], $worker, $msg[1], $to === 'working' ? $phase : '');
     $mail = null;
     if (in_array($to, ['needs_info', 'done', 'failed'], true)) $mail = aij_mail_preview($db, $j, $to, $in);
     if (!$commit) return ['job' => $j, 'would_set' => array_diff_key($set, ['messages_json' => 1]), 'mail' => $mail];
