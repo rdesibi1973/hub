@@ -1164,8 +1164,12 @@ try {
          title="Build the itinerary program from this request's Calc (lodges, dates, guests)">🧩 Create Itinerary Program from Excel Calc</a>
       <?php require_once __DIR__ . '/includes/procedures_service.php'; echo proc_help_link('quotation'); ?>
     </div>
-    <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
-       title="Choose a Calc template and list the changes: the AI fills the Calc and builds the programme, you check the price">🤖 Create Program with AI</a>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:5px 12px;"
+         title="Choose a Calc template and list the changes: the AI fills the Calc and builds the program, you check the price">🤖 Create Program with AI</a>
+      <a href="../iti/program_ai_help.php?request_id=<?= (int)$r['id'] ?>" target="_blank" rel="noopener" title="How to use Create Program with AI (Italiano / English)"
+         style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #C0211B;color:#C0211B;font-size:.7rem;font-weight:700;text-decoration:none;vertical-align:middle;margin-left:6px;line-height:1">?</a>
+    </div>
     <?php foreach ($itiAiJobs as $aj): $as = AIJ_STATUSES[$aj['status']] ?? ['label' => $aj['status'], 'color' => '#999']; ?>
     <div style="font-size:.78rem;">
       <a href="../iti/program_ai.php?request_id=<?= (int)$r['id'] ?>#job<?= (int)$aj['id'] ?>" style="text-decoration:none;">

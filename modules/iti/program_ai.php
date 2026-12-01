@@ -168,7 +168,10 @@ include __DIR__ . '/../../includes/layout_header.php';
         — choose a Calc template (or the Calc you already made in the folder), list the changes: the AI fills the Calc and builds the programme. You check the Calc (prices) before anything goes to the agency.<?php endif; ?>
     </div>
   </div>
-  <?php if ($admin && !$queue): ?><a class="btn btn-outline btn-sm" href="program_ai.php?queue=1">Queue</a><?php endif; ?>
+  <div style="display:flex;gap:6px;">
+    <a class="btn btn-outline btn-sm" href="program_ai_help.php<?= $queue ? '' : '?request_id=' . $rid ?>" target="_blank" rel="noopener">? How it works / Come funziona</a>
+    <?php if ($admin && !$queue): ?><a class="btn btn-outline btn-sm" href="program_ai.php?queue=1">Queue</a><?php endif; ?>
+  </div>
 </div>
 
 <?php if ($queue): $workers = aij_workers($db); ?>
