@@ -163,4 +163,5 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | followup_list / followup_scan / followup_update / followup_upsert | GET / POST D | `type`, `audience`, `status`, `owner` / `id` + campi | intro L2176 | L2312–L2352 |
 | sales_response_status / sales_response_dismiss | GET / POST D | `week` | | L2456 / L2476 |
 | dropbox_conflicts / dropbox_conflicts_run | GET / POST D | `owner_user_id`, `days` | intro L2491 | L2521 / L2537 |
-| predeparture_list / predeparture_email | GET / POST D | `request_id`, `lang`, `countries`, `to` | | L2584 / L2589 |
+| predeparture_list / predeparture_email | GET / POST D | `request_id`, `lang`, `countries`, `audience`, `to` | | L2584 / L2589 |
+| predeparture_auto_status / predeparture_auto_run | GET / POST D | `days` | automatic send 21–30 d | Pre-departure travel info |

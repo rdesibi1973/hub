@@ -3063,25 +3063,54 @@ The mail sent before the trip, also from Leads → Booked "✈ Travel info" (1 N
 (afyamsafiri.moh.go.tz, Zanzibar healthtravelznz.mohz.go.tz), own travel insurance with evacuation, Zanzibar hotel tax.
 Logic `modules/leads/includes/predeparture_service.php`. Languages `it | en | fr | es`; countries `tz` (mainland Tanzania),
 `znz` (Zanzibar), `ke` (Kenya) — only those items go in. Defaults: language and country of the linked itinerary
-(`iti_programs.lead_request_id`), else words in the folder / request type (Zanzibar, beach, Kenya, Masai Mara, Serengeti…),
-language `it` — a guess: check `countries` before sending. A mail counts as sent when a `request_notes` email starts
-with the subject prefix (`Informazioni di viaggio`, `Travel information`, `Informations de voyage`, `Información para el viaje`).
+(`iti_programs.lead_request_id`) — countries from its days (night lodge / destination: Kenya by the destination's country or a
+Kenya place name, Zanzibar by name or lodge coordinates, else mainland) — else words in the folder / request type (Zanzibar,
+beach, Kenya, Masai Mara, Serengeti…), language `it` — a guess: check `countries` before sending. A mail counts as sent
+when a `request_notes` email starts with the subject prefix (`Informazioni di viaggio`, `Travel information`,
+`Informations de voyage`, `Información para el viaje`).
+**Agency or direct** (1 Dec 2026, `predep_recipient()`): a `-Drct` folder tag = direct → to the request email, "Dear <customer>".
+Otherwise agency → written to the consultant "for your clients <customer> (travelling on …)", ready to forward; to the request
+email, else the request's agency contact / primary contact / agency email; the greeting names the contact whose address it goes to.
+
+**Automatic send** (1 Dec 2026, `predeparture_cron.php` from cron-job.org, once a day after 07:00 EAT): trips arriving in
+21–30 days without travel info are decided once each (table `predep_auto`). Sent automatically from the seller's address when
+everything is sure — linked ITI program in `it` / `en` with a display language, countries from its days (no day without lodge /
+destination except the last; no Zanzibar / Kenya in the folder words that the days lack), a recipient, a seller with a Hub
+user, a private booking not `_PROGRESS` / `_PROVISIONAL`. Otherwise the seller gets a memo + mail "Travel info to send" with the
+reasons (memo closes itself once the mail is logged); arrivals under 21 days (late bookings) too. Agencies with
+`predep_auto_off` (they send their own documents) are skipped. Test mode until `PREDEP_AUTO_LIVE` in includes/config.php:
+nothing sent, a daily memo for Roberto lists what would happen (ext_key `predep-auto-shadow`).
 
 ### `predeparture_list` (GET)
-Booked requests (Booked / Paid / Balance / Deposit, not cancelled) arriving from today to today + `days` (default 21,
+Booked requests (Booked / Paid / Balance / Deposit, not cancelled) arriving from today to today + `days` (default 30,
 max 120), arrival order; `only_unsent` drops those already sent.
-→ `{days, count, requests[] {…request, arrival, email, travel_info_sent (datetime | null), defaults {lang, countries[]}}}`.
+→ `{days, count, requests[] {…request, arrival, email, travel_info_sent (datetime | null), defaults {lang, countries[],
+program_id, lang_from (iti | default), countries_from (days | words), words[], days_known, days_unknown}}}`.
 
 ### `predeparture_email` (POST, dry-run unless `confirm`)
-`request_id`; optional `lang`, `countries` (array or "tz,znz"), `to` (array or comma list; default the request email),
-`subject`, `body` (HTML, replaces the built one). Sent from the Hub as the request's agent (From / Reply-To / signature,
-BCC to the agent), logged in `request_notes` (the Booked page shows ✓).
-→ `{dry_run, request, lang, countries, arrival, travel_info_sent, email {from, to[], subject, body}}`; 409 when the agent
-has no Hub user with an email or the send fails.
+`request_id`; optional `lang`, `countries` (array or "tz,znz"), `audience` (`agency | direct`, default from the folder tag),
+`greeting_name` ("" = no name), `to` (array or comma list; default `predep_recipient()`), `subject`, `body` (HTML, replaces
+the built one). Sent from the Hub as the request's agent (From / Reply-To / signature, BCC to the agent), logged in
+`request_notes` (the Booked page shows ✓).
+→ `{dry_run, request, lang, countries, audience, greeting_name, arrival, travel_info_sent, email {from, to[], subject, body}}`;
+409 when the agent has no Hub user with an email or the send fails.
+
+### `predeparture_auto_status` (GET)
+What the daily run would decide now for each trip in the 30-day window without travel info, and the decisions logged in the
+last `days` (default 30). → `{live, window_days [21, 30], last_run, due[] {request_id, customer_name, folder, arrival, days,
+action (send | seller | skip), reasons[], audience, lang, countries[], to[], greeting_name, from, already_decided}, log[]}`.
+
+### `predeparture_auto_run` (POST, dry-run unless `confirm`)
+Dry run = `due[]` as above. `"confirm": true` runs the daily decision now (same as the cron, also on a day it already ran;
+decisions already taken are not repeated) — sends only with `PREDEP_AUTO_LIVE`. → `{result}` (one log line).
+
+`update_agency` takes `predep_auto_off` (true = the agency sends its own travel info); `list_agencies` returns it.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=predeparture_list&only_unsent=1"
 curl -sA "$UA" -H "$H" -X POST "$U?action=predeparture_email" -d '{"request_id":123,"lang":"it","countries":["tz","znz"]}'
+curl -sA "$UA" -H "$H" "$U?action=predeparture_auto_status"
+curl -sA "$UA" -H "$H" -X POST "$U?action=update_agency" -d '{"agency_id":12,"predep_auto_off":true,"confirm":true}'
 ```
 
 ## Request timeline

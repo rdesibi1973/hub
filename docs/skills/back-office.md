@@ -83,15 +83,18 @@ Once a week (Monday, or the first round of the week — see `daily-check`): `fli
 ## 8. Travel info before departure (Jambo, visa, NIC / ZIC, Ebola form)
 
 The pre-departure mail, same as the Hub Booked page button "✈ Travel info" (Agent API `predeparture_list` /
-`predeparture_email`, see `docs/AGENT_API.md`). Default window: arrivals in the next 21 days.
+`predeparture_email`, see `docs/AGENT_API.md`). Default window: arrivals in the next 30 days.
+- Since 1 Dec 2026 the Hub sends it **automatically** 21–30 days before arrival when everything is sure, and otherwise
+  asks the seller (memo + mail). `predeparture_auto_status` shows what it does / did per trip: don't redo a trip whose
+  `action` is `send` (it goes out by itself, or went out already when live); help with the `seller` ones and the late ones.
 - `predeparture_list` with `only_unsent: 1` (and `days` if Roberto gives a period). Show Roberto a table: arrival, folder,
   agency / direct (`-Drct` in the folder tag = direct client), email, proposed `lang` and `countries`.
-- `defaults` are a guess (itinerary if linked, else folder words; language falls back to `it`). Check them: language of
-  the client / agency from the thread or the Calc; countries from the Calc / programme (`tz` mainland, `znz` Zanzibar,
-  `ke` Kenya). Pemba / Mafia count as `znz`.
-- Recipient: the request email; if empty or wrong, find the right one (thread, agency contacts) and pass `to`. Agency
-  bookings: the mail goes to the agency for their clients — adapt the greeting / opening ("vi giriamo le informazioni di
-  viaggio per i vostri clienti …") with `body`, or ask Roberto whether the agency wants it at all.
+- `defaults` are a guess when `lang_from` is `default` or `countries_from` is `words` (no itinerary / no lodges in its days).
+  Check them: language of the client / agency from the thread or the Calc; countries from the Calc / programme (`tz`
+  mainland, `znz` Zanzibar, `ke` Kenya).
+- Recipient: `predep_recipient()` picks it (request email, else the agency contact). Agency bookings are written to the
+  consultant "per i vostri clienti …" by themselves (`audience` agency); if the agency sends its own documents, tell
+  Roberto: `update_agency` `predep_auto_off: true` stops the automatic mail for it.
 - `predeparture_email` dry run for each → show Roberto recipient, subject and the text (short summary is fine when he has
   already seen one in the same language). Send only after his ok, with `"confirm": true`: it goes from the Hub as the
   request's agent (signature, Reply-To), logged on the request, and the Booked page shows ✓.
