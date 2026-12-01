@@ -47,7 +47,7 @@ Rispondimi in italiano. Mail e documenti per clienti / agenzie nella lingua del 
   (confirm_booking, send_booking_email, mail_send, staff_mail_reply, update_folder_status, cancel_invoice_payment, fill_calc…)
   vanno lanciate prima senza `"confirm": true`; mostrami il risultato e procedi solo dopo il mio ok.
 - **Mai inviare mail** (Gmail, Bluehost o Hub) senza il mio ok esplicito sul testo e sui destinatari.
-- **Mai numeri di passaporto**: non leggerli, non copiarli, non salvarli.
+- **Passaporti**: le copie che mandano agenzie / clienti salvale come file nella sottocartella `passports/` della pratica (`mail_attachment` con `folder_path`, o `staff_mail_attachment`). I numeri di passaporto non leggerli e non trascriverli mai (chat, documenti, report, memo, Calc).
 - **Duplicati:** prima di creare una richiesta cerca con `find_requests` (nome, email, cartella).
 - **Fatture:** `SE-…` = Savannah Explorers; `SH-…` = Savannah Holidays → pagamento sul conto **AfrAsia**,
   lo controllo io (non l'accountant). Le vecchie fatture Zoho sono `INV-…` (`import_zoho_invoice`).
