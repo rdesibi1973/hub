@@ -264,6 +264,11 @@ include __DIR__ . '/includes/layout_header.php';
       <div><div class="lc-label">WhatsApp Web</div><div class="lc-sub">web.whatsapp.com</div></div>
     </a>
 
+    <a class="link-card lc-navy" href="https://audiototext.com/" target="_blank" rel="noopener">
+      <div class="lc-icon emoji">🎙️</div>
+      <div><div class="lc-label">Audio to Text</div><div class="lc-sub">Transcribe voice messages</div></div>
+    </a>
+
     <?php if (!in_array($_cu['role_name'], ['staff', 'operations'])): ?>
     <a class="link-card lc-orange" href="https://invoice.zoho.com/app/800553733#/home/dashboard" target="_blank">
       <div class="lc-icon" style="background:none;padding:0;">
