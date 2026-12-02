@@ -554,7 +554,7 @@ include 'includes/header.php';
     ?>
     <?php if ($itiConf): ?>
       <div class="iti-conf-top" style="margin-top:8px;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 12px;background:#EEF8EF;border:1px solid #BFE2C6;border-radius:8px;font-size:.82rem;">
-        <span style="padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;">★ CONFIRMED PROGRAM</span>
+        <span style="padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;">★ CONFIRMED PROGRAM<?= $itiConf['number'] ? ' ' . h($itiConf['number']) : '' ?></span>
         <a href="../iti/program_doc.php?id=<?= (int)$itiConf['id'] ?>" target="_blank" style="font-weight:700;color:#1A6B3A;"><?= h($itiConf['title']) ?></a>
         <span style="color:var(--grey-mid);font-size:.74rem;">#<?= (int)$itiConf['id'] ?><?= $itiConf['ref_number'] ? ' · ' . h($itiConf['ref_number']) : ($itiConf['calc_file'] ? ' · ' . h($itiConf['calc_file']) : '') ?></span>
         <a href="../iti/program_doc.php?id=<?= (int)$itiConf['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.72rem;padding:2px 8px;">👁 Preview</a>
@@ -1197,6 +1197,7 @@ try {
         <td style="padding:8px 14px;">
           <div style="font-weight:600;">
             <?php if ($conf): ?><span style="display:inline-block;padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;margin-right:6px;vertical-align:1px;">★ CONFIRMED</span><?php endif; ?>
+            <?php if ($ip['number']): ?><span title="Program number = its Calc's number" style="display:inline-block;min-width:22px;text-align:center;padding:0 5px;border-radius:5px;background:#374151;color:#fff;font-size:.72rem;font-weight:700;margin-right:6px;vertical-align:1px;"><?= h($ip['number']) ?></span><?php endif; ?>
             <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title']) ?></a>
             <span style="color:var(--grey-mid);font-weight:400;font-size:.75rem;">#<?= (int)$ip['id'] ?> · <?= h(strtoupper($ip['language'])) ?><?= $ip['ref_number'] ? ' · ' . h($ip['ref_number']) : '' ?></span>
           </div>

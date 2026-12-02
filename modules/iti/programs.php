@@ -128,6 +128,8 @@ if ($action === 'duplicate' && $id && $can_edit) {
     if ($new_id && $lead_id) {
         require_once __DIR__ . '/includes/iti_terms.php';
         iti_terms_apply(db(), (int)$new_id);   // T&C of the request's channel (direct 60 days / agency 45)
+        require_once __DIR__ . '/includes/iti_confirmed_service.php';
+        iti_conf_after_change(db(), (int)$new_id);   // one program per number (01, 02…): a Calc program of the same number stays
         // Prices at the request's level (direct client → RACK, else the agency's): iti_price_service.php. Never blocks the copy.
         try {
             require_once __DIR__ . '/includes/iti_price_service.php';

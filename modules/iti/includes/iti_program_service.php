@@ -527,6 +527,8 @@ function iti_ps_create_personal(PDO $db, array $in, string $who, bool $go): arra
         timeline_log((int)$set['lead_request_id'], 'program_update', 'Personal program created (#' . $id . ')',
                      ['body' => $s ? 'From sample #' . $sid . ': ' . iti_doc_pick($s, 'title', $lang) : 'Built day by day (' . count($items) . ' days)',
                       'refs' => ['program_id' => $id]]);
+        require_once __DIR__ . '/iti_confirmed_service.php';
+        iti_conf_after_change($db, $id);   // one program per number (01, 02…) in the request
     }
     $out = iti_ps_program_out($db, $id, $lang);
     // Sample transfers still free text after the copy (iti_duplicate_program() links the certain ones): to link by hand.
@@ -671,6 +673,11 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
         if ($variant === null && $termsId === null) iti_terms_apply($db, $id);
         require_once __DIR__ . '/../../leads/includes/timeline_service.php';
         timeline_log($lead, 'program_update', 'Personal program linked (#' . $id . ')', ['refs' => ['program_id' => $id]]);
+    }
+    if ($go && ($linked || isset($changes['ref_number']))) {   // one program per number (01, 02…) in the request
+        require_once __DIR__ . '/iti_confirmed_service.php';
+        $sup = iti_conf_after_change($db, $id);
+        if ($sup) $changes['superseded'] = ['older_versions' => $sup];
     }
     if ($linked) {
         require_once __DIR__ . '/iti_terms.php';

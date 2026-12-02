@@ -1294,6 +1294,18 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
  * folder-based iti_lead_ref_number().
  */
 function iti_final_ref_number(PDO $db, int $requestId, array $calc) {
+    $ref  = iti_final_ref_number_found($db, $requestId, $calc);
+    $file = basename((string)($calc['calc_path'] ?? ($calc['file'] ?? '')));
+    // Program and Calc carry the same number (Roberto, 2 Dec 2026): Calc 01_… → program 01_…, whatever the source of the name.
+    if ($ref !== null && $ref !== '' && preg_match('/^(\d{1,3})_/', $file, $cm)) {
+        $nn = str_pad($cm[1], 2, '0', STR_PAD_LEFT);
+        if (!preg_match('/^(\d{1,3})_/', $ref, $rm)) $ref = mb_substr($nn . '_' . $ref, 0, 120);
+        elseif ((int)$rm[1] !== (int)$cm[1]) $ref = $nn . substr($ref, strlen($rm[1]));
+    }
+    return $ref;
+}
+
+function iti_final_ref_number_found(PDO $db, int $requestId, array $calc) {
     $file = basename((string)($calc['calc_path'] ?? ($calc['file'] ?? '')));
     $st = $db->prepare("SELECT ref_number, source_calc_path FROM iti_programs WHERE lead_request_id = ? AND stage = 'final'
                          AND superseded_by IS NULL AND ref_number IS NOT NULL AND ref_number <> '' ORDER BY id DESC");
@@ -1638,6 +1650,9 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
     timeline_log($requestId, 'program_update', 'Final program generated from the Calc (#' . $newId . ')',
                  array('body' => 'Calc: ' . (isset($calc['file']) ? $calc['file'] : '?') . ($old ? "\nReplaces program #" . implode(', #', (array)$old) : ''),
                        'refs' => array('program_id' => $newId, 'calc_file' => isset($calc['file']) ? $calc['file'] : null)));
+    // One program per number (01, 02…) in the request: e.g. a copy of a sample numbered like this Calc (iti_confirmed_service.php).
+    require_once __DIR__ . '/iti_confirmed_service.php';
+    $old = array_values(array_unique(array_merge((array)$old, iti_conf_heal_superseded($db, $requestId))));
     // The sample's texts in $lang: most samples have no Spanish / German, and the program came out in English with
     // Italian pieces (30 Nov 2026). Before the caller saves the client document. Never throws.
     require_once __DIR__ . '/iti_translate.php';

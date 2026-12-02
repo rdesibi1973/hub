@@ -660,6 +660,8 @@ function iti_im_import(PDO $db, array $in, string $who, bool $go): array {
 
     if ($tv !== 'auto' || !empty($set['lead_request_id'])) iti_terms_apply($db, $id, $tv !== 'auto' ? $tv : null);
     if (!empty($set['lead_request_id'])) {
+        require_once __DIR__ . '/iti_confirmed_service.php';
+        iti_conf_after_change($db, $id);   // one program per number (01, 02…) in the request
         require_once __DIR__ . '/../../leads/includes/timeline_service.php';
         timeline_log((int)$set['lead_request_id'], 'program_update', 'Personal program imported (#' . $id . ')',
                      ['body' => count($dayItems) . ' days, ' . $country . ($supplier !== '' ? ', from a partner programme' : ''), 'refs' => ['program_id' => $id]]);
