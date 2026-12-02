@@ -544,6 +544,27 @@ include 'includes/header.php';
       <?php if ($r['status'] === PK_STATUS): ?>&nbsp;·&nbsp; <span title="<?= h(PK_TIP) ?>">🅿️ <?= h($parkedLine) ?></span><?php endif; ?>
       &nbsp;·&nbsp; Added <?= date('d M Y', strtotime($r['created_at'])) ?>
     </div>
+    <?php
+      // The program the client confirmed, in plain view (iti_confirmed_service.php): several programs can come from Calcs
+      // with the same "01_" number, the list alone is not enough (2 Dec 2026).
+      require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
+      $itiPrograms = iti_conf_programs($db, (int)$r['id']);
+      $itiConf     = iti_conf_get($db, (int)$r['id'], $itiPrograms);
+      $itiActiveN  = count(array_filter($itiPrograms, function ($p) { return $p['active']; }));
+    ?>
+    <?php if ($itiConf): ?>
+      <div class="iti-conf-top" style="margin-top:8px;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 12px;background:#EEF8EF;border:1px solid #BFE2C6;border-radius:8px;font-size:.82rem;">
+        <span style="padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;">★ CONFIRMED PROGRAM</span>
+        <a href="../iti/program_doc.php?id=<?= (int)$itiConf['id'] ?>" target="_blank" style="font-weight:700;color:#1A6B3A;"><?= h($itiConf['title']) ?></a>
+        <span style="color:var(--grey-mid);font-size:.74rem;">#<?= (int)$itiConf['id'] ?><?= $itiConf['ref_number'] ? ' · ' . h($itiConf['ref_number']) : ($itiConf['calc_file'] ? ' · ' . h($itiConf['calc_file']) : '') ?></span>
+        <a href="../iti/program_doc.php?id=<?= (int)$itiConf['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.72rem;padding:2px 8px;">👁 Preview</a>
+        <a href="../iti/program_edit.php?id=<?= (int)$itiConf['id'] ?>" class="btn btn-outline" style="font-size:.72rem;padding:2px 8px;">✏️ Edit</a>
+      </div>
+    <?php elseif ($itiActiveN && ($r['status'] ?? '') === 'Booked'): ?>
+      <div class="iti-conf-top" style="margin-top:8px;display:inline-block;padding:6px 12px;background:#FFF6E0;border:1px solid #F0DDA8;border-radius:8px;font-size:.8rem;color:#7A5A00;">
+        ⚠️ No confirmed program yet — <a href="#itineraries" style="color:#7A5A00;font-weight:700;">mark it in Itineraries ↓</a>
+      </div>
+    <?php endif; ?>
   </div>
   <div class="gap-8">
     <?php
@@ -1144,12 +1165,9 @@ include 'includes/header.php';
 
 <!-- ITINERARIES (ITI programs linked via iti_programs.lead_request_id) -->
 <?php
-// Confirmed program first, then the active ones, older versions / cancelled folded (iti_confirmed_service.php).
-require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
-$itiPrograms = iti_conf_programs($db, (int)$r['id']);
+// Confirmed program first, then the active ones, older versions / cancelled folded ($itiPrograms / $itiConf: page header).
 $itiActive   = array_values(array_filter($itiPrograms, function ($p) { return $p['active']; }));
 $itiOld      = array_values(array_filter($itiPrograms, function ($p) { return !$p['active']; }));
-$itiConf     = iti_conf_get($db, (int)$r['id'], $itiPrograms);
 $itiAskConf  = !$itiConf && ($r['status'] ?? '') === 'Booked' && count($itiActive) > 1;
 $itiCanCreate = true;   // all staff since 7 Oct 2026 (was admin/manager)
 // "Create Program with AI" (29 Nov 2026) replaces "Create from sample": open requests of this file shown here.
@@ -1171,14 +1189,16 @@ try {
     // One program row: title + where it comes from (kind · Calc · when), status, actions.
     $itiRow = function (array $ip, bool $old) {
         $made = $ip['made_at'] ? date('d M Y H:i', strtotime($ip['made_at'])) : '';
-        $src  = array_filter([$ip['kind_label'], $ip['calc_file'], $made !== '' ? $made : null]);
+        // The Calc only when its name is not already the Ref. Number shown next to the title ("01_X_DumaShort" ↔ "01_X_DumaShort_Calc.xlsx").
+        $calcShown = $ip['calc_file'] && !($ip['ref_number'] && stripos($ip['calc_file'], $ip['ref_number']) === 0) ? 'Calc ' . $ip['calc_file'] : null;
+        $src  = array_filter([$ip['kind_label'], $calcShown, $made !== '' ? $made : null]);
         $conf = $ip['confirmed'] && $ip['active']; ?>
       <tr class="iti-row<?= $conf ? ' iti-conf' : '' ?>" style="border-bottom:1px solid #f3f4f6;<?= $conf ? 'background:#EEF8EF;' : '' ?><?= $old ? 'opacity:.6;' : '' ?>">
         <td style="padding:8px 14px;">
           <div style="font-weight:600;">
             <?php if ($conf): ?><span style="display:inline-block;padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;margin-right:6px;vertical-align:1px;">★ CONFIRMED</span><?php endif; ?>
             <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title']) ?></a>
-            <span style="color:var(--grey-mid);font-weight:400;font-size:.75rem;">#<?= (int)$ip['id'] ?> · <?= h(strtoupper($ip['language'])) ?></span>
+            <span style="color:var(--grey-mid);font-weight:400;font-size:.75rem;">#<?= (int)$ip['id'] ?> · <?= h(strtoupper($ip['language'])) ?><?= $ip['ref_number'] ? ' · ' . h($ip['ref_number']) : '' ?></span>
           </div>
           <div style="font-size:.72rem;color:var(--grey-mid);margin-top:2px;">
             <?= h(implode(' · ', $src)) ?>

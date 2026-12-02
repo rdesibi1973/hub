@@ -1202,6 +1202,10 @@ of the request are `skipped`, reason "not the confirmed program of the request")
   Dry-run unless `"confirm": true`. 400 on a program not of the request, cancelled, or superseded (mark the newer version).
 - Set automatically by `confirm_booking` / Confirm Safari and the group import (see `confirm_booking`). A final program
   regenerated from the same Calc keeps the mark. Logged in the request timeline (`program_update`).
+- **Same Calc = same file name** (2 Dec 2026): a final program supersedes the older finals of the request whose Calc has the
+  same file name, whatever folder it was in (the folder is renamed / moved as the booking goes on). Older pairs left active
+  before the fix are healed when the request's programs are read (`iti_conf_heal_superseded()`: newest stays, a confirmed
+  mark moves to it, timeline note).
 
 ### `iti_texts` (GET)
 `program_id`, `lang` (`en`|`it`|`fr`|`es`|`de`), `all?`, `from?` (source language; default: the program's display language when it

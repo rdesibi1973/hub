@@ -1594,9 +1594,12 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
 
         // One active final per Calc file of the request (a request can have two Calc
         // files, e.g. the same safari with other lodges): older ones are kept, marked superseded.
+        // Same Calc = same file name (2 Dec 2026): the folder is renamed / moved as the booking goes on (tags, 001_Safari),
+        // the full path is not stable (#379 stayed active next to #447, both from 01_…_Calc.xlsx).
+        $calcPath = isset($calc['calc_path']) && $calc['calc_path'] !== '' ? (string)$calc['calc_path'] : null;
         $st = $db->prepare("SELECT id FROM iti_programs WHERE lead_request_id = ? AND stage = 'final' AND superseded_by IS NULL AND id <> ?
-                              AND source_calc_path <=> ?");
-        $st->execute(array($requestId, $newId, $calc['calc_path'] ?? null));
+                              AND " . ($calcPath === null ? 'source_calc_path IS NULL' : "SUBSTRING_INDEX(source_calc_path, '/', -1) = ?"));
+        $st->execute($calcPath === null ? array($requestId, $newId) : array($requestId, $newId, basename($calcPath)));
         $old = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
         if ($old) {
             $db->prepare("UPDATE iti_programs SET superseded_by = ?, superseded_at = ? WHERE id IN (" . implode(',', $old) . ")")

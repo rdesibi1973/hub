@@ -33,6 +33,7 @@ const ITI_CONF_KINDS = [
  */
 function iti_conf_programs(PDO $db, int $requestId): array {
     if ($requestId <= 0) return [];
+    iti_conf_heal_superseded($db, $requestId);
     try {
         $st = $db->prepare('SELECT * FROM iti_programs WHERE lead_request_id = ? ORDER BY id DESC');
         $st->execute([$requestId]);
@@ -74,6 +75,7 @@ function iti_conf_programs(PDO $db, int $requestId): array {
             'made_at' => !empty($p['generated_at']) ? $p['generated_at'] : ($p['created_at'] ?? null),
             'start_date' => $p['start_date'] ?? null, 'published' => !empty($p['is_published']),
             'language' => $lang, 'stage' => $p['stage'] ?? null,
+            'ref_number' => trim((string)($p['ref_number'] ?? '')) !== '' ? trim((string)$p['ref_number']) : null,   // = the program files' name
         ];
     }
     usort($out, function ($a, $b) {
@@ -82,6 +84,41 @@ function iti_conf_programs(PDO $db, int $requestId): array {
         return $ka <=> $kb;
     });
     return $out;
+}
+
+/**
+ * Final programs generated before 2 Dec 2026 were superseded only when the Calc's full path matched: after a folder
+ * rename / move two versions of the same Calc stayed active (#379 / #447). Here: among the active finals of the request
+ * with the same Calc file name, the newest stays, the older ones are marked replaced by it (a confirmed mark moves to it).
+ * Idempotent, never throws. Returns the ids marked superseded.
+ */
+function iti_conf_heal_superseded(PDO $db, int $requestId): array {
+    $done = [];
+    try {
+        $st = $db->prepare("SELECT id, source_calc_path, status FROM iti_programs WHERE lead_request_id = ? AND stage = 'final'
+                             AND superseded_by IS NULL AND status <> 'cancelled' AND source_calc_path IS NOT NULL AND source_calc_path <> ''
+                             ORDER BY id DESC");
+        $st->execute([$requestId]);
+        $byFile = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) $byFile[basename((string)$p['source_calc_path'])][] = $p;
+        foreach ($byFile as $file => $ps) {
+            if (count($ps) < 2) continue;
+            $new = (int)$ps[0]['id'];
+            $old = array_map(function ($p) { return (int)$p['id']; }, array_slice($ps, 1));
+            $wasConf = (bool)array_filter(array_slice($ps, 1), function ($p) { return $p['status'] === 'confirmed'; });
+            $in = implode(',', $old);
+            $db->prepare("UPDATE iti_programs SET superseded_by = ?, superseded_at = ? WHERE id IN ($in)")->execute([$new, date('Y-m-d H:i:s')]);
+            if ($wasConf) {
+                $db->exec('UPDATE iti_programs SET status = ' . iti_conf_unmarked_status_sql() . " WHERE status = 'confirmed' AND id IN ($in)");
+                $db->prepare("UPDATE iti_programs SET status = 'confirmed' WHERE id = ?")->execute([$new]);
+            }
+            iti_conf_log($requestId, $new, 'Older version' . (count($old) > 1 ? 's' : '') . ' of program #' . $new . ': #' . implode(', #', $old),
+                         'Same Calc ' . $file . ' (the folder was renamed / moved after the first generation).',
+                         $wasConf ? 'The confirmed mark moved to #' . $new . '.' : '');
+            $done = array_merge($done, $old);
+        }
+    } catch (Throwable $e) { error_log('iti_conf_heal_superseded #' . $requestId . ': ' . $e->getMessage()); }
+    return $done;
 }
 
 /** The confirmed program of a request (row of iti_conf_programs()), or null. */

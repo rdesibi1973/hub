@@ -43,6 +43,8 @@ function iti_ck_programs(PDO $db, string $folder): array {
     $out = ['programs' => [], 'skipped' => [], 'documents' => []];
     if (!$reqs) return $out;
 
+    require_once __DIR__ . '/iti_confirmed_service.php';
+    foreach (array_keys($reqs) as $rid) iti_conf_heal_superseded($db, $rid);   // older finals of a renamed Calc path
     $in = implode(',', array_fill(0, count($reqs), '?'));
     $st = $db->prepare("SELECT * FROM iti_programs WHERE lead_request_id IN ($in)
                           AND program_type = 'personal' AND status <> 'cancelled' ORDER BY id DESC");

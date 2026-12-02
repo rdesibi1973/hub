@@ -53,7 +53,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `iti_confirmed_program`): `iti_programs.status = 'confirmed'`, at most one per request (`iti_conf_set()` unmarks the others).
   Request page "Itineraries shortcut" lists confirmed → active → older versions / cancelled, with kind / Calc / date; "☆ Confirmed"
   marks it. Set at booking by `iti_conf_auto()` (Confirm Safari: chosen in the panel / `program_id`, else the only final, else the
-  only program; group import too); a regenerated final keeps the mark. A new reader of "the program of the booking" prefers it;
+  only program; group import too); a regenerated final keeps the mark. Header of the request page: "★ CONFIRMED PROGRAM" link.
+  Same Calc = same file name, not path (`iti_final_generate()` supersede + `iti_conf_heal_superseded()` for older pairs). A new reader of "the program of the booking" prefers it;
   a new path that books a request calls `iti_conf_auto()`.
 - **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
   own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
