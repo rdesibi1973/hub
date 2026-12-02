@@ -379,6 +379,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         'grpmain' => $_POST['cs_grpmain'] ?? '',
         'grp_program' => $_POST['cs_grpprog'] ?? '',
         'reopen_lost' => !empty($_POST['cs_reopen']),   // Lost request: the user agreed to reopen it (JS confirm)
+        'program_id'  => $_POST['cs_program'] ?? 0,      // confirmed itinerary program when there are several
     ]);
 
     if (!$plan['found']) {
@@ -401,6 +402,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
             'fields' => $plan['fields'], 'block' => $plan['block'], 'can_override' => $plan['can_override'],
             'grps' => $plan['grps'], 'grp_rename' => $plan['grp_rename'], 'accepted' => (array)($_POST['cs_accept'] ?? []),
             'accept_msg' => count($missingAcc) . ' check(s) not accepted — tick "Accept" on each one (or fix it), then confirm.',
+            'programs' => bs_confirm_programs($db, $reqId)['candidates'], 'program_id' => $plan['program_id'],
         ];
     } elseif ($action === 'confirm_safari') {
         // ── COMMIT (all checks accepted) ──────────────────────────────────────
@@ -424,6 +426,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
             'can_override' => $plan['can_override'],
             'grps'         => $plan['grps'],
             'grp_rename'   => $plan['grp_rename'],
+            'programs'     => bs_confirm_programs($db, $reqId)['candidates'],   // several itinerary programs: choose the confirmed one
+            'program_id'   => $plan['program_id'],
         ];
     }
 }
@@ -1196,6 +1200,17 @@ include 'includes/header.php';
                   <input type="hidden" name="action" value="confirm_safari">
                   <?php $csHidden(); ?>
                   <input type="hidden" name="cs_grpmain" value="<?= h($pv['grpMain']) ?>">
+                  <?php if (!empty($previewData['programs'])): $pvPid = (int)($previewData['program_id'] ?? 0); ?>
+                    <!-- Several itinerary programs: the one the client confirmed (iti_confirmed_service.php). -->
+                    <label class="cs-prog" style="display:block;font-size:.66rem;color:var(--grey-mid);margin-bottom:6px;font-family:'Open Sans',sans-serif">Itinerary program confirmed by the client
+                      <select name="cs_program" style="width:100%;font-size:.72rem;padding:4px 6px;border:1.5px solid var(--grey-lt);border-radius:5px">
+                        <option value="0">Decide later (on the request page)</option>
+                        <?php foreach ($previewData['programs'] as $pp):
+                              $ppInfo = array_filter([$pp['kind_label'], $pp['calc_file'], $pp['made_at'] ? date('d M H:i', strtotime($pp['made_at'])) : null]); ?>
+                          <option value="<?= (int)$pp['id'] ?>" <?= $pvPid === (int)$pp['id'] ? 'selected' : '' ?>>#<?= (int)$pp['id'] ?> <?= h($pp['title']) ?> — <?= h(implode(' · ', $ppInfo)) ?></option>
+                        <?php endforeach; ?>
+                      </select></label>
+                  <?php endif; ?>
                   <?php if ($pvBlock && $pvOverride): ?>
                     <label style="display:flex;gap:6px;align-items:flex-start;font-size:.7rem;color:#B26A00;margin-bottom:6px;font-weight:600">
                       <input type="checkbox" name="cs_proceed" value="1" id="csproc<?= $rid ?>" onchange="csAccCheck(<?= $rid ?>)" style="margin-top:2px">

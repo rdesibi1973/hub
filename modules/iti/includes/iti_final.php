@@ -1601,6 +1601,12 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
         if ($old) {
             $db->prepare("UPDATE iti_programs SET superseded_by = ?, superseded_at = ? WHERE id IN (" . implode(',', $old) . ")")
                ->execute(array($newId, date('Y-m-d H:i:s')));
+            // The confirmed program (iti_confirmed_service.php) regenerated from the same Calc: the new version keeps the mark.
+            $wasConf = (int)$db->query("SELECT COUNT(*) FROM iti_programs WHERE status = 'confirmed' AND id IN (" . implode(',', $old) . ")")->fetchColumn();
+            if ($wasConf) {
+                $db->exec("UPDATE iti_programs SET status = IF(is_published = 1, 'sent', 'draft') WHERE status = 'confirmed' AND id IN (" . implode(',', $old) . ")");
+                $db->prepare("UPDATE iti_programs SET status = 'confirmed' WHERE id = ?")->execute(array($newId));
+            }
         }
         $db->commit();
     } catch (Throwable $e) {

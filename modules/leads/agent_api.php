@@ -123,7 +123,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss',
                               'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run', 'predeparture_dismiss',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
-                              'set_commission_split', 'commission_backfill'], true) && empty($payload['confirm']);
+                              'set_commission_split', 'commission_backfill', 'iti_confirmed_program'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
     if (in_array($action, ['mail_get', 'mail_attachment', 'staff_mail_get', 'staff_mail_attachment', 'iti_document', 'iti_vouchers', 'commissions_report'], true) && $code === 200) {
         $res = json_decode($resultJson, true);
@@ -357,6 +357,7 @@ function agent_confirm_input(array $in): array {
         'grpcode' => $in['grp_code'] ?? '',
         'grpmain' => $in['grp_main'] ?? '',
         'grp_program' => $in['grp_program'] ?? '',   // Duma | Simba | Nyumbu (else folder name, else group Calc)
+        'program_id'  => $in['program_id'] ?? 0,     // confirmed itinerary program (else the only final / only program)
     ];
 }
 
@@ -1767,6 +1768,12 @@ try {
             'checks'       => $checks,
             'blocking'     => $blocking,
             'reopen'       => $plan['lost'] !== null ? 'Lost (' . $plan['lost'] . ') → Quoted, then confirmed' : null,
+            // Confirmed itinerary program: current (already marked) / auto (marked by the confirm) / candidates (pass program_id).
+            'iti_programs' => (function () use ($db, $r) {
+                $ip = bs_confirm_programs($db, (int)$r['id']);
+                $brief = function ($p) { return $p ? ['id' => $p['id'], 'title' => $p['title'], 'kind' => $p['kind'], 'calc_file' => $p['calc_file'], 'made_at' => $p['made_at']] : null; };
+                return ['current' => $brief($ip['current']), 'auto' => $brief($ip['auto']), 'candidates' => array_map($brief, $ip['candidates'])];
+            })(),
         ];
         // Booking-team email as it will be after the confirm, with the edits in "email"
         // (same keys as send_booking_email); "email": {"send": true} sends it on confirm.
@@ -1794,7 +1801,8 @@ try {
         if (!$res['ok']) agent_fail($res['msg'], 409, $preview);
         $out = ['ok' => true, 'dry_run' => false, 'message' => $res['msg'], 'folder' => $res['folder'],
                 'group_folder' => $res['group_folder'], 'dropbox_path' => $res['dropbox_path'],
-                'status' => 'Booked', 'checks' => $checks, 'commission_split' => $res['commission_split'] ?? null];
+                'status' => 'Booked', 'checks' => $checks, 'commission_split' => $res['commission_split'] ?? null,
+                'iti_confirmed' => $res['iti_confirmed'] ?? null];
         if ($mailSend) {
             // Rebuilt from the confirmed folder names; a mail failure does not undo the confirm.
             $email = agent_booking_email($db, $r, $plan['grp_action'], (string)$res['folder'], (string)$res['group_folder'], $mailEdit);
@@ -2079,6 +2087,30 @@ try {
                            ? 'https://hub.savannahexplorers.com/modules/iti/itinerary.php?token=' . $r['public_token'] : null];
         }
         agent_out(['ok' => true, 'programs' => $rows]);
+    }
+
+    // ── Confirmed itinerary program of a request (iti_confirmed_service.php) ──
+    // GET: request_id → confirmed + programs. POST: program_id (mark) or "unset": true (remove the mark); dry-run unless confirm.
+    case 'iti_confirmed_program': {
+        require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
+        $r = agent_request($db, $in['request_id'] ?? 0);
+        $rid = (int)$r['id'];
+        $agentReqId = $rid;
+        $progs = iti_conf_programs($db, $rid);
+        $conf  = iti_conf_get($db, $rid, $progs);
+        $pid   = (int)($in['program_id'] ?? 0);
+        $unset = !empty($in['unset']);
+        if (!$pid && !$unset) agent_out(['ok' => true, 'request_id' => $rid, 'confirmed' => $conf, 'programs' => $progs]);
+        agent_require_method('POST');
+        if ($unset && !$pid) $pid = $conf ? $conf['id'] : 0;
+        if (!$pid) agent_fail('No confirmed program to unset', 400);
+        if (empty($in['confirm'])) {
+            agent_out(['ok' => true, 'dry_run' => true, 'request_id' => $rid, 'confirmed' => $conf, 'would' => ($unset ? 'unset' : 'set') . ' #' . $pid,
+                       'message' => 'Dry run — nothing saved. Resend with "confirm": true.']);
+        }
+        try { $res = $unset ? iti_conf_unset($db, $rid, $pid, 'agent') : iti_conf_set($db, $rid, $pid, 'agent'); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400, ['programs' => $progs]); }
+        agent_out(['ok' => true, 'dry_run' => false, 'request_id' => $rid] + $res + ['confirmed' => iti_conf_get($db, $rid)]);
     }
 
     case 'iti_texts': {
@@ -4696,7 +4728,7 @@ try {
         agent_fail('Unknown action "' . $agentAction . '"', 400, ['actions' => [
             'find_requests', 'list_agencies', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact', 'create_request', 'update_request', 'import_group_folder', 'move_group_folder', 'list_standard_programs',
             'copy_program', 'get_rates', 'fill_calc', 'read_calc', 'booking_check', 'gate_status', 'gate_run', 'confirm_preview', 'confirm_booking', 'send_booking_email',
-            'rollback_booking', 'reopen_cancelled', 'iti_programs', 'iti_texts', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
+            'rollback_booking', 'reopen_cancelled', 'iti_programs', 'iti_confirmed_program', 'iti_texts', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
             'iti_lodges', 'iti_lodge', 'iti_destinations', 'iti_destination', 'iti_lodge_photos', 'iti_destination_photo',
             'iti_update_lodge', 'iti_update_destination', 'iti_create_lodge', 'iti_samples', 'iti_program', 'iti_document', 'iti_vouchers', 'iti_create_personal', 'iti_update_program',
             'iti_update_day', 'iti_publish', 'iti_delete_draft', 'iti_terms_list', 'iti_terms_override', 'iti_terms_save', 'iti_calc_plan', 'iti_final_from_calc', 'iti_save_alias', 'iti_aliases', 'iti_tag_sample',

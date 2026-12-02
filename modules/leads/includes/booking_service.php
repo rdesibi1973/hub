@@ -848,7 +848,8 @@ function bs_confirm_plan(PDO $db, int $reqId, array $in): array {
              'member_name' => null, 'pd' => ['start_date' => null, 'end_date' => null],
              'token' => null, 'cur_path' => null, 'dbx_err' => '', 'grps' => [],
              'block' => false, 'can_override' => false, 'block_msg' => '', 'fields' => [],
-             'reopen_lost' => !empty($in['reopen_lost']), 'lost' => null];
+             'reopen_lost' => !empty($in['reopen_lost']), 'lost' => null,
+             'program_id' => max(0, (int)($in['program_id'] ?? 0))];   // confirmed itinerary program chosen (0 = automatic)
 
     $stmt = $db->prepare("SELECT id, customer_name, practice_code, group_folder, dropbox_url, status, payment_status, agent_id, lost_reason
                           FROM requests WHERE id = ?");
@@ -1114,6 +1115,13 @@ function bs_confirm_checks(array $plan): array {
             $checks[] = ['level' => 'warn', 'msg' => 'Itinerary program #' . (int)$pid . ' has indicative dates — enter the real dates in the Calc and regenerate it.'];
         }
     } catch (Throwable $e) { /* columns not there yet: no ITI program uses them */ }
+    // Confirmed itinerary program (iti_confirmed_service.php): what the confirmation will mark. Several → chosen in the panel.
+    $ip = bs_confirm_programs(db(), (int)$plan['request_id']);
+    if ($ip['current']) {
+        $checks[] = ['level' => 'ok', 'msg' => 'Itinerary program #' . $ip['current']['id'] . ' is marked as the confirmed one.'];
+    } elseif ($ip['auto']) {
+        $checks[] = ['level' => 'ok', 'msg' => 'Itinerary program #' . $ip['auto']['id'] . ' (' . $ip['auto']['title'] . ') will be marked as the confirmed one.'];
+    }
     if ($plan['dbx_err'] !== '') {
         $checks[] = ['level' => 'info', 'msg' => 'Dropbox error while checking: ' . $plan['dbx_err']];
     } elseif (!$curPath) {
@@ -1192,8 +1200,27 @@ function bs_confirm_commit(PDO $db, array $plan, bool $proceed): array {
         timeline_log((int)$plan['r']['id'], 'confirmation', 'Booking confirmed — ' . $res['folder'],
                      ['body' => ($res['group_folder'] ? 'Group: ' . $res['group_folder'] . "\n" : '') . 'Previous folder: ' . $plan['old_folder'],
                       'refs' => ['dropbox_path' => $res['dropbox_path']]]);
+        // Confirmed itinerary program: the one chosen in the panel, else the only final / only program (never fails the confirm).
+        require_once __DIR__ . '/../../iti/includes/iti_confirmed_service.php';
+        $res['iti_confirmed'] = iti_conf_auto($db, (int)$plan['r']['id'], (int)($plan['program_id'] ?? 0));
+        if (($m = iti_conf_auto_msg($res['iti_confirmed'])) !== '') $res['msg'] .= ' ' . $m;
     }
     return $res;
+}
+
+/**
+ * Itinerary programs of a request for the confirm panel: 'current' = already marked confirmed, 'auto' = the one the
+ * confirmation will mark by itself (only final / only program), 'candidates' = active programs to choose from when
+ * neither (rows of iti_conf_programs()).
+ */
+function bs_confirm_programs(PDO $db, int $reqId): array {
+    require_once __DIR__ . '/../../iti/includes/iti_confirmed_service.php';
+    $progs = iti_conf_programs($db, $reqId);
+    $cands = array_values(array_filter($progs, function ($p) { return $p['active']; }));
+    $cur   = iti_conf_get($db, $reqId, $progs);
+    $fin   = array_values(array_filter($cands, function ($p) { return $p['stage'] === 'final'; }));
+    $auto  = $cur ? null : (count($fin) === 1 ? $fin[0] : (!$fin && count($cands) === 1 ? $cands[0] : null));
+    return ['current' => $cur, 'auto' => $auto, 'candidates' => ($cur || $auto) ? [] : $cands];
 }
 
 function bs_confirm_commit_run(PDO $db, array $plan, bool $proceed): array {

@@ -225,6 +225,8 @@ function gi_import(PDO $db, array $v, string $mode, int $targetId = 0): int {
     if ($status === 'Booked') {   // commission split frozen like at Confirm Safari (commission_service.php)
         require_once __DIR__ . '/commission_service.php';
         comm_snapshot($db, $reqId, 'group_import');
+        require_once __DIR__ . '/../../iti/includes/iti_confirmed_service.php';
+        iti_conf_auto($db, $reqId);   // only final / only program → the confirmed one (several: the request page asks)
     }
     return $reqId;
 }

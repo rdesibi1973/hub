@@ -143,6 +143,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+        // Status Confirmed on a client program: the confirmed one of its request, the others unmarked (iti_confirmed_service.php).
+        $confLead = (int)($db->query('SELECT lead_request_id FROM iti_programs WHERE id = ' . (int)$id)->fetchColumn() ?: 0);
+        if (($_POST['status'] ?? '') === 'confirmed' && $confLead && $program['program_type'] === 'personal') {
+            require_once __DIR__ . '/includes/iti_confirmed_service.php';
+            try {
+                $cr = iti_conf_set($db, $confLead, $id, $program['status'] === 'confirmed' ? 'hub' : 'editor');
+                if ($cr['unmarked']) $tMsg = ($tMsg ?? '') . ' Confirmed program of request #' . $confLead . '; no longer confirmed: #' . implode(', #', $cr['unmarked']) . '.';
+            } catch (InvalidArgumentException $e) { $tMsg = ($tMsg ?? '') . ' ' . $e->getMessage() . '.'; }
+        }
         // Language changed on a client program: the texts it does not have in the new language, translated with AI (30 Nov 2026).
         $newLang = (string)($_POST['display_language'] ?? '');
         $trMsg = '';
@@ -648,7 +657,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // ── Pubblica / genera token ──
     if ($sub === 'publish') {
-        $db->prepare("UPDATE iti_programs SET is_published=1, public_token=COALESCE(public_token,UUID()), published_at=NOW(), status='sent' WHERE id=?")->execute([$id]);
+        $db->prepare("UPDATE iti_programs SET is_published=1, public_token=COALESCE(public_token,UUID()), published_at=NOW(), status=IF(status='confirmed','confirmed','sent') WHERE id=?")->execute([$id]);   // the confirmed program stays confirmed
         iti_flash_set('success','Program published. Public link is now active.');
         iti_redirect("program_edit.php?id={$id}&tab=info");
     }

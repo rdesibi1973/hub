@@ -334,6 +334,27 @@ if (!empty($cu['id'])) {
     $cuEmail = (string)($stmt2->fetchColumn() ?: '');
 }
 
+// ── Confirmed itinerary program (iti_confirmed_service.php, 2 Dec 2026) ──────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_iti_conf'])) {
+    require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
+    if (!hash_equals(csrf_token(), (string)($_POST['csrf_token'] ?? ''))) {
+        flash('Expired page: reload it and try again.', 'error');
+    } else {
+        $pid = (int)($_POST['program_id'] ?? 0);
+        try {
+            if ($_POST['action_iti_conf'] === 'unset') {
+                iti_conf_unset($db, $id, $pid);
+                flash('Program #' . $pid . ' is no longer marked as confirmed.', 'success');
+            } else {
+                $cr = iti_conf_set($db, $id, $pid);
+                flash('Program #' . $pid . ' marked as the confirmed one.'
+                      . ($cr['unmarked'] ? ' No longer confirmed: #' . implode(', #', $cr['unmarked']) . '.' : ''), 'success');
+            }
+        } catch (InvalidArgumentException $e) { flash($e->getMessage(), 'error'); }
+    }
+    header("Location: request_view.php?id=$id#itineraries"); exit;
+}
+
 // ── Notes POST ──────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_note'])) {
     $action = $_POST['action_note'];
@@ -1123,12 +1144,13 @@ include 'includes/header.php';
 
 <!-- ITINERARIES (ITI programs linked via iti_programs.lead_request_id) -->
 <?php
-$itiPrograms = []; $itiSamples = [];
-try {
-    $st = $db->prepare("SELECT id, title_en, status, start_date, is_published FROM iti_programs WHERE lead_request_id = ? ORDER BY id DESC");
-    $st->execute([$r['id']]);
-    $itiPrograms = $st->fetchAll();
-} catch (PDOException $e) { /* column created on first use of the ITI module */ }
+// Confirmed program first, then the active ones, older versions / cancelled folded (iti_confirmed_service.php).
+require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
+$itiPrograms = iti_conf_programs($db, (int)$r['id']);
+$itiActive   = array_values(array_filter($itiPrograms, function ($p) { return $p['active']; }));
+$itiOld      = array_values(array_filter($itiPrograms, function ($p) { return !$p['active']; }));
+$itiConf     = iti_conf_get($db, (int)$r['id'], $itiPrograms);
+$itiAskConf  = !$itiConf && ($r['status'] ?? '') === 'Booked' && count($itiActive) > 1;
 $itiCanCreate = true;   // all staff since 7 Oct 2026 (was admin/manager)
 // "Create Program with AI" (29 Nov 2026) replaces "Create from sample": open requests of this file shown here.
 $itiAiJobs = [];
@@ -1138,24 +1160,62 @@ try {
 } catch (Throwable $e) { /* table created on first use of the page */ }
 ?>
 <?php if ($itiPrograms || $itiCanCreate): ?>
-<div class="section-label">Itineraries shortcut</div>
+<div class="section-label" id="itineraries">Itineraries shortcut</div>
 <div class="table-wrap" style="max-width:860px;margin-bottom:20px">
-  <?php if ($itiPrograms): ?>
-  <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
-    <tbody>
-      <?php foreach ($itiPrograms as $ip): ?>
-      <tr style="border-bottom:1px solid #f3f4f6;">
-        <td style="padding:8px 14px;font-weight:600;"><a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title_en']) ?></a></td>
-        <td style="padding:8px 14px;color:var(--grey-mid);font-size:.8rem;"><?= $ip['start_date'] ? date('d M Y', strtotime($ip['start_date'])) : '—' ?></td>
-        <td style="padding:8px 14px;font-size:.78rem;"><?= h($ip['status']) ?><?= $ip['is_published'] ? ' · published' : '' ?></td>
-        <td style="padding:8px 14px;display:flex;gap:8px;justify-content:flex-end;">
-          <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">✏️ Edit</a>
-          <a href="../iti/program_doc.php?id=<?= (int)$ip['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">👁 Preview</a>
+  <?php if ($itiAskConf): ?>
+  <div class="iti-ask" style="padding:9px 14px;background:#FFF6E0;border-bottom:1px solid #F0DDA8;font-size:.8rem;color:#7A5A00;">
+    ⚠️ Booked, with <?= count($itiActive) ?> programs: mark the one the client confirmed (☆ Confirmed). Vouchers, Travel info and the CK check use it.
+  </div>
+  <?php endif; ?>
+  <?php
+    // One program row: title + where it comes from (kind · Calc · when), status, actions.
+    $itiRow = function (array $ip, bool $old) {
+        $made = $ip['made_at'] ? date('d M Y H:i', strtotime($ip['made_at'])) : '';
+        $src  = array_filter([$ip['kind_label'], $ip['calc_file'], $made !== '' ? $made : null]);
+        $conf = $ip['confirmed'] && $ip['active']; ?>
+      <tr class="iti-row<?= $conf ? ' iti-conf' : '' ?>" style="border-bottom:1px solid #f3f4f6;<?= $conf ? 'background:#EEF8EF;' : '' ?><?= $old ? 'opacity:.6;' : '' ?>">
+        <td style="padding:8px 14px;">
+          <div style="font-weight:600;">
+            <?php if ($conf): ?><span style="display:inline-block;padding:1px 7px;border-radius:10px;background:#1A6B3A;color:#fff;font-size:.68rem;font-weight:700;margin-right:6px;vertical-align:1px;">★ CONFIRMED</span><?php endif; ?>
+            <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" style="color:var(--black);text-decoration:none;"><?= h($ip['title']) ?></a>
+            <span style="color:var(--grey-mid);font-weight:400;font-size:.75rem;">#<?= (int)$ip['id'] ?> · <?= h(strtoupper($ip['language'])) ?></span>
+          </div>
+          <div style="font-size:.72rem;color:var(--grey-mid);margin-top:2px;">
+            <?= h(implode(' · ', $src)) ?>
+            <?php if ($ip['superseded_by']): ?> · <em>replaced by #<?= (int)$ip['superseded_by'] ?></em><?php endif; ?>
+          </div>
+        </td>
+        <td style="padding:8px 14px;color:var(--grey-mid);font-size:.8rem;white-space:nowrap;"><?= $ip['start_date'] ? date('d M Y', strtotime($ip['start_date'])) : '—' ?></td>
+        <td style="padding:8px 14px;font-size:.78rem;white-space:nowrap;"><?= h($ip['status']) ?><?= $ip['published'] ? ' · published' : '' ?></td>
+        <td style="padding:8px 14px;width:1%;">
+          <div style="display:flex;gap:6px;justify-content:flex-end;white-space:nowrap;">
+          <?php if ($ip['active']): ?>
+            <form method="POST" style="margin:0" <?= $conf ? 'onsubmit="return confirm(\'Remove the Confirmed mark from this program?\')"' : '' ?>>
+              <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action_iti_conf" value="<?= $conf ? 'unset' : 'set' ?>">
+              <input type="hidden" name="program_id" value="<?= (int)$ip['id'] ?>">
+              <button type="submit" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;<?= $conf ? 'color:#1A6B3A;border-color:#1A6B3A;' : '' ?>"
+                      title="<?= $conf ? 'Remove the mark' : 'The program the client confirmed: used by vouchers, Travel info and the CK check' ?>"><?= $conf ? '★ Unmark' : '☆ Confirmed' ?></button>
+            </form>
+          <?php endif; ?>
+            <a href="../iti/program_edit.php?id=<?= (int)$ip['id'] ?>" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">✏️ Edit</a>
+            <a href="../iti/program_doc.php?id=<?= (int)$ip['id'] ?>" target="_blank" class="btn btn-outline" style="font-size:.75rem;padding:4px 10px;">👁 Preview</a>
+          </div>
         </td>
       </tr>
-      <?php endforeach; ?>
-    </tbody>
+  <?php }; ?>
+  <?php if ($itiActive): ?>
+  <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+    <tbody><?php foreach ($itiActive as $ip) $itiRow($ip, false); ?></tbody>
   </table>
+  <?php endif; ?>
+  <?php if ($itiOld): ?>
+  <details style="border-top:1px solid #f3f4f6;">
+    <summary style="padding:7px 14px;font-size:.76rem;color:var(--grey-mid);cursor:pointer;">Older versions / cancelled (<?= count($itiOld) ?>)</summary>
+    <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+      <tbody><?php foreach ($itiOld as $ip) $itiRow($ip, true); ?></tbody>
+    </table>
+  </details>
   <?php endif; ?>
   <?php if ($itiCanCreate): ?>
   <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px 14px;<?= $itiPrograms ? 'border-top:1px solid #f3f4f6;' : '' ?>">

@@ -12,6 +12,7 @@
  *     not compared, it is renamed as its tags change — the runner compares the Calc file
  *     name), or
  *   - 'confirmed': marked Confirmed by hand in ITI (programmes not built from the Calc).
+ * A request with a confirmed program (iti_confirmed_service.php, 2 Dec 2026) counts that one only.
  * The others are returned as 'skipped' with the reason, for the report. The runner picks
  * among them by the Calc it checks (safariagent iti_program.choose()).
  * 'documents': the skipped ones with a start date, with their full data — the runner uses one
@@ -46,7 +47,13 @@ function iti_ck_programs(PDO $db, string $folder): array {
     $st = $db->prepare("SELECT * FROM iti_programs WHERE lead_request_id IN ($in)
                           AND program_type = 'personal' AND status <> 'cancelled' ORDER BY id DESC");
     $st->execute(array_keys($reqs));
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    // A request with a confirmed program (iti_confirmed_service.php): that one only, the others are skipped.
+    $confOf = [];
+    foreach ($rows as $p) {
+        if (($p['status'] ?? '') === 'confirmed' && empty($p['superseded_by']) && !isset($confOf[(int)$p['lead_request_id']])) $confOf[(int)$p['lead_request_id']] = (int)$p['id'];
+    }
+    foreach ($rows as $p) {
         if (!empty($p['superseded_by'])) continue;        // an older version of a final programme
         $rid   = (int)$p['lead_request_id'];
         $final = ($p['stage'] ?? '') === 'final';
@@ -56,6 +63,8 @@ function iti_ck_programs(PDO $db, string $folder): array {
         $reason = null;
         if (empty($p['start_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$p['start_date'])) {
             $reason = 'no start date';
+        } elseif (isset($confOf[$rid]) && $confOf[$rid] !== (int)$p['id']) {
+            $reason = 'not the confirmed program of the request (#' . $confOf[$rid] . ')';
         } elseif (!$fromBooking && !$confirmed) {
             $reason = $final ? 'final program generated before the booking was confirmed (Calc ' . $calc . '), not marked Confirmed'
                              : 'proposal, not marked Confirmed';

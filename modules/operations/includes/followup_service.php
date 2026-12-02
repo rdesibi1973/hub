@@ -2973,7 +2973,8 @@ function followup_transfer_key(string $type, int $requestId, string $audience, s
 /** Program language of a request for the seller split: 'it', or 'en' for any other language; no ITI program → 'it'. */
 function followup_request_lang(PDO $db, int $requestId): string {
     try {
-        $st = $db->prepare("SELECT display_language FROM iti_programs WHERE lead_request_id = ? ORDER BY (stage = 'final') DESC, id DESC LIMIT 1");
+        $st = $db->prepare("SELECT display_language FROM iti_programs WHERE lead_request_id = ?
+                             ORDER BY (status = 'confirmed') DESC, (stage = 'final') DESC, id DESC LIMIT 1");   // confirmed program first
         $st->execute([$requestId]);
         $l = $st->fetchColumn();
         if ($l !== false && $l !== null && $l !== '') return $l === 'it' ? 'it' : 'en';

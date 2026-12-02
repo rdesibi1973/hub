@@ -57,7 +57,9 @@ function predep_defaults(PDO $pdo, array $req): array {
     $pid  = 0;
     $plang = null;
     try {
-        $st = $pdo->prepare("SELECT * FROM iti_programs WHERE lead_request_id = ? ORDER BY (stage = 'final') DESC, id DESC LIMIT 1");
+        // The confirmed program first (iti_confirmed_service.php), then the active final, newest.
+        $st = $pdo->prepare("SELECT * FROM iti_programs WHERE lead_request_id = ? AND status <> 'cancelled'
+                              ORDER BY (status = 'confirmed' AND superseded_by IS NULL) DESC, (stage = 'final' AND superseded_by IS NULL) DESC, id DESC LIMIT 1");
         $st->execute([(int)$req['id']]);
         if ($p = $st->fetch(PDO::FETCH_ASSOC)) {
             $pid = (int)$p['id'];

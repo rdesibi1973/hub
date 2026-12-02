@@ -840,7 +840,7 @@ rate table / not `=cost*$B$1` · other nights without hotel · guests / country 
 
 ### `confirm_preview` (POST)
 `request_id`, `start`, `end`, optional `mid`, `mid2`, `dest`, `grp` (`NONE`|`CREATE`|`ADD`),
-`grp_code` (DDMM), `grp_main`, `grp_program` (`Duma`|`Simba`|`Nyumbu`).
+`grp_code` (DDMM), `grp_main`, `grp_program` (`Duma`|`Simba`|`Nyumbu`), `program_id?` (confirmed itinerary program, see `confirm_booking`).
 Dates: ISO `2027-01-19` or Hub format (`19JAN`; `end` = `28JAN2027`). `dest`: a label from
 `list_standard_programs.destinations`, or its suffix (`ZNZ`, `TREK`, `KENYA`…); empty = Tanzania safari.
 Returns `new_name`, `checks` (Excel dates vs folder dates, flights, GRP, destination) and `blocking`.
@@ -876,6 +876,11 @@ unless `"force": true`. Moves the folder to `001_Safari`, renames it
 `MM_DDMON_<folder>_STARTddMON[_MIDTddMON]_ENDddMONyyyy_PROGRESS`, status → Booked,
 snapshot stored for Rollback. The commission split is frozen now (consultant → agency default) and returned as
 `commission_split {split, label, source}` (see [Commercial referrers](#commercial-referrers-and-commissions)).
+**Confirmed itinerary program** (2 Dec 2026, see `iti_confirmed_program`): the preview returns `iti_programs`
+`{current, auto, candidates[]}` (`{id, title, kind, calc_file, made_at}`); `current` = already marked, `auto` = the one the confirm
+will mark (the only active final program, else the only active program). With several `candidates` pass `program_id` (ask the
+seller which one the client confirmed); without it none is marked and the request page asks. The confirm returns
+`iti_confirmed {result (kept|chosen|auto|ambiguous|none|error), program_id, candidates}`; it never fails the confirm.
 **Lost request** (Roberto, 18 Oct 2026): preview and confirm fail (400, `hint`) unless `"reopen_lost": true` — ask the
 seller first. With it, the preview shows `reopen` ("Lost (reason) → Quoted, then confirmed") and the confirm reopens the
 request exactly like the status menu (Lost → Quoted, Lost reason/note cleared, timeline) before moving the folder; if the
@@ -1184,6 +1189,19 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=move_group_folder" -d '{"source":"09_1
 ### `iti_programs` (GET)
 `q?`, `type?` (`sample`|`personal`), `lead_request_id?` (alias `request_id`: the programs of one Hub request) →
 ITI programs: id, title, lead_request_id, language, days, published, public_url.
+
+### `iti_confirmed_program` (GET / POST)
+The itinerary program the client confirmed (2 Dec 2026; logic `modules/iti/includes/iti_confirmed_service.php`):
+`iti_programs.status = 'confirmed'`, **at most one per request** — marking one puts the others of the request back to `sent`
+(published) / `draft`. Travel info, the follow-up language and the CK export (`ck_agent_api.php ?action=iti`: the other programs
+of the request are `skipped`, reason "not the confirmed program of the request") use it first.
+- GET `request_id` → `confirmed` (row or null) and `programs[]` `{id, title, status, confirmed, active, cancelled, superseded_by,
+  kind (calc|ai|sample|import|manual), kind_label, calc_file, made_at, start_date, published, language, stage}` — confirmed first,
+  then active (not cancelled / superseded), newest first.
+- POST `request_id`, `program_id` → mark it; or `"unset": true` (+ `program_id?`, default the confirmed one) → remove the mark.
+  Dry-run unless `"confirm": true`. 400 on a program not of the request, cancelled, or superseded (mark the newer version).
+- Set automatically by `confirm_booking` / Confirm Safari and the group import (see `confirm_booking`). A final program
+  regenerated from the same Calc keeps the mark. Logged in the request timeline (`program_update`).
 
 ### `iti_texts` (GET)
 `program_id`, `lang` (`en`|`it`|`fr`|`es`|`de`), `all?`, `from?` (source language; default: the program's display language when it

@@ -49,6 +49,12 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `iti_if_program()` (`includes/iti_intl_flights.php`; vouchers, `iti_doc_data()` ✈ lines, `iti_program`, `iti_update_program`).
   Header line "Zanzibar, Dar es Salaam & Pemba transfers" only when `iti_voucher_beach_contact_needed()`; numbers from ITI settings
   (`voucher_contacts()`). No master voucher (dropped by Roberto, 1 Dec 2026): agencies get the final program + the vouchers.
+- **Confirmed program of a request** (2 Dec 2026; logic `modules/iti/includes/iti_confirmed_service.php`, Agent API
+  `iti_confirmed_program`): `iti_programs.status = 'confirmed'`, at most one per request (`iti_conf_set()` unmarks the others).
+  Request page "Itineraries shortcut" lists confirmed → active → older versions / cancelled, with kind / Calc / date; "☆ Confirmed"
+  marks it. Set at booking by `iti_conf_auto()` (Confirm Safari: chosen in the panel / `program_id`, else the only final, else the
+  only program; group import too); a regenerated final keeps the mark. A new reader of "the program of the booking" prefers it;
+  a new path that books a request calls `iti_conf_auto()`.
 - **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
   own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
   that creates / links a client program calls `iti_terms_apply()`. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
