@@ -7,23 +7,34 @@
 /**
  * Exchange the stored refresh token for a short-lived access token.
  * Dropbox access tokens expire in ~4h; we always fetch a fresh one per request.
+ * A temporary Dropbox fault (network error, 429, 5xx) is retried twice (after 2 s,
+ * then 4 s); a 4xx (bad / revoked refresh token) fails at once.
  */
 function dropbox_get_access_token(): string {
-    $ch = curl_init('https://api.dropbox.com/oauth2/token');
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_POSTFIELDS     => http_build_query([
-            'grant_type'    => 'refresh_token',
-            'refresh_token' => DROPBOX_REFRESH_TOKEN,
-            'client_id'     => DROPBOX_APP_KEY,
-            'client_secret' => DROPBOX_APP_SECRET,
-        ]),
-    ]);
-    $body = curl_exec($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    $attempts = 3;
+    for ($i = 1; ; $i++) {
+        $ch = curl_init('https://api.dropbox.com/oauth2/token');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_POSTFIELDS     => http_build_query([
+                'grant_type'    => 'refresh_token',
+                'refresh_token' => DROPBOX_REFRESH_TOKEN,
+                'client_id'     => DROPBOX_APP_KEY,
+                'client_secret' => DROPBOX_APP_SECRET,
+            ]),
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        $temporary = ($code === 0 || $code === 429 || $code >= 500);
+        if ($code === 200 || !$temporary || $i >= $attempts) break;
+        sleep(2 * $i);
+    }
 
     if ($code !== 200) {
         throw new RuntimeException("Dropbox token refresh failed (HTTP $code): $body");
