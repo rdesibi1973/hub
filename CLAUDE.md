@@ -41,6 +41,9 @@ outdated — this file wins where they disagree (PHP version, local lint).
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
   Sellers' guide IT / EN: `modules/iti/program_ai_help.php` ("?" next to the button, link on program_ai.php; 1 Dec 2026) —
   static text, change it when the form, the statuses or the seller mails change.
+- **Lodge photos by kind** (3 Dec 2026; `modules/iti/includes/iti_photos.php`): `iti_lodges.photo_kinds` = `{photo URL: room|bathroom|exterior|common|other}`,
+  set on ITI → Lodges or `iti_lodge_photos` `kinds`; column added by `iti_photos_schema()`. The client documents read `lodge_gallery`
+  (`iti_photos_for_doc()`: main, room, bathroom, rest), web + PDF + Word. A new writer of `iti_lodges.photos` keeps the kinds.
 - **Vouchers / meals / flights of a program** (1 Dec 2026; `modules/iti/includes/voucher_program.php`, Agent API `iti_vouchers`):
   meal basis of a night = `iti_night_basis()` (iti_functions.php; also the documents' stays summary) — never from the check-in day's
   flags alone. Transfers are catalogue routes: a new path that writes day transfers from a route uses `{route: id}`

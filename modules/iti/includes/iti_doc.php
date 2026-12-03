@@ -460,7 +460,7 @@ function iti_doc_data(int $id, string $lang): ?array {
             if ($name !== '') $acts[] = $name;
         }
 
-        $lodgeName = ''; $lodgeDesc = ''; $lodgePhotos = []; $lodgeUrl = ''; $lodgeKey = ''; $lodgeArea = ''; $lodgeKind = '';
+        $lodgeName = ''; $lodgeDesc = ''; $lodgePhotos = []; $lodgeGallery = []; $lodgeUrl = ''; $lodgeKey = ''; $lodgeArea = ''; $lodgeKind = '';
         if (!empty($d['end_lodge_id']) && isset($lodges[(int)$d['end_lodge_id']])) {
             $lr = $lodges[(int)$d['end_lodge_id']];
             $lodgeName = $lr['name'];
@@ -470,6 +470,7 @@ function iti_doc_data(int $id, string $lang): ?array {
                 $lodgeArea = iti_doc_own($dests[(int)$lr['destination_id']], 'name', $lang, 'destination', $missing, $dn);
             }
             $lodgePhotos = iti_photos_decode($lr['photos'] ?? null);
+            $lodgeGallery = iti_photos_for_doc($lodgePhotos, iti_photo_kinds($lr['photo_kinds'] ?? null, $lodgePhotos));
             $lodgeUrl  = trim((string)($lr['website'] ?? ''));
             if (empty($seenLodge[$lr['id']])) { $lodgeDesc = iti_doc_own($lr, 'description', $lang, 'lodge', $missing, $dn); $seenLodge[$lr['id']] = true; }
         } elseif (!empty($d['end_lodge_custom'])) {
@@ -542,6 +543,7 @@ function iti_doc_data(int $id, string $lang): ?array {
             'lodge_area' => $lodgeArea,
             'lodge_desc' => $lodgeDesc,
             'lodge_photos' => $lodgePhotos,
+            'lodge_gallery' => $lodgeGallery,   // main, room, bathroom, others: [['url', 'kind'], …] (lodge card)
             'lodge_url'  => $lodgeUrl,
             // "Junior Suite Sea View (1 Double + 1 Twin)": category and configuration, both free text (iti_rooms.php)
             // A hut / campsite night: its kind first ("Rifugio"), shown wherever the room is (stays, day chips, guide sheet).

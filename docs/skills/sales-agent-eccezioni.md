@@ -83,7 +83,7 @@ Only for a climber travelling alone (1 pax). For 2+ pax use the Kili Calc templa
 
 ## §H. Special ITI cases
 
-- Lodge not in the Hub (e.g. a beach hotel): `iti_create_lodge` (name, `destination_id` of the area, category, type, website, email, address, coordinates, `description_it` + `description_en`) → `iti_lodge_photos` with 6–8 photos (aerial view, room, beach, dining): extracted from the hotel's rate/brochure PDF in /000_Contracts (`pdfimages`, shrunk to ~1600 px, sent as `uploads`) or links from its official website. Dry run first for both.
+- Lodge not in the Hub (e.g. a beach hotel): `iti_create_lodge` (name, `destination_id` of the area, category, type, website, email, address, coordinates, `description_it` + `description_en`) → `iti_lodge_photos` with 6–8 photos (aerial view, room, bathroom, beach, dining), the room and the bathroom tagged with `kinds` (clients look for them first): extracted from the hotel's rate/brochure PDF in /000_Contracts (`pdfimages`, shrunk to ~1600 px, sent as `uploads`) or links from its official website. Dry run first for both.
 - "Programma senza prezzi" (18 Nov 2026): after the same check as in sales-agent §3 step 4, `iti_document` with `no_prices=1` → `<ref_number>_SenzaPrezzi.pdf/.docx` (price table and price notes removed; inclusions, exclusions and terms stay; the file with prices is untouched). Never delete the price box by hand in a PDF.
 
 **Kilimanjaro / Meru trekking proposals (21 Nov 2026).** Same steps 1–6 of sales-agent §3, from a trekking sample (`iti_samples` rows with

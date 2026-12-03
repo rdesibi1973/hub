@@ -64,6 +64,40 @@ function iti_mw_img(string $url, int $maxW, array &$tmp): ?string {
     return $out;
 }
 
+/**
+ * A photo cut to $ratio (width / height, centred) so several fit in one row at the same height:
+ * local temp JPEG ≤ $maxW px wide, or the whole photo without GD, or null.
+ */
+function iti_mw_img_crop(string $url, int $maxW, float $ratio, array &$tmp): ?string {
+    $f = iti_mw_img($url, $maxW, $tmp);
+    $info = $f ? @getimagesize($f) : false;
+    $img = ($info && function_exists('imagecreatetruecolor')) ? iti_photo_load($f, $info[2]) : null;
+    if (!$img) return $f;
+    $w = imagesx($img); $h = imagesy($img);
+    $cw = min($w, (int)round($h * $ratio)); $ch = min($h, (int)round($w / $ratio));
+    if ($cw === $w && $ch === $h) { imagedestroy($img); return $f; }
+    $cut = imagecreatetruecolor($cw, $ch);
+    imagecopy($cut, $img, 0, 0, (int)(($w - $cw) / 2), (int)(($h - $ch) / 2), $cw, $ch);
+    imagedestroy($img);
+    $out = tempnam(sys_get_temp_dir(), 'mwcut');
+    $tmp[] = $out;
+    $out .= '.jpg';
+    imagejpeg($cut, $out, 84);
+    imagedestroy($cut);
+    $tmp[] = $out;
+    return $out;
+}
+
+/** The photos of a lodge card (main, room, bathroom: iti_photos_for_doc()): [[file, caption], …], three or none at all. */
+function iti_mw_lodge_row(array $d, array $M, array &$tmp): array {
+    $out = [];
+    foreach (count($d['lodge_gallery']) >= 3 ? $d['lodge_gallery'] : [] as $g) {
+        if ($f = iti_mw_img_crop($g['url'], 700, 4 / 3, $tmp)) $out[] = [$f, iti_mag_photo_caption($g, $M)];
+        if (count($out) === 3) return $out;
+    }
+    return [];
+}
+
 /** Plain text with blank-line paragraphs and "- " bullets → Word paragraphs / list items. */
 function iti_mw_paras($c, string $txt, string $font = 'mwBody', string $para = 'mwP'): void {
     foreach (preg_split('/\n\s*\n/u', trim($txt)) as $p) {
@@ -265,10 +299,20 @@ function iti_mag_word_build(array $D): array {
             $seenLodge[$lk] = (int)$d['n'];
             $card = $s->addTable(['cellMargin' => 110]);
             $card->addRow(null, ['cantSplit' => true]);   // photo and text stay together on one page
-            // One photo beside the text: a second one stacked below left an empty sand box.
-            $pi = $d['lodge_photos'] ? iti_mw_img($d['lodge_photos'][0], 700, $tmp) : null;
-            if ($pi) $card->addCell(4300, ['bgColor' => $SAND, 'valign' => 'top'])->addImage($pi, ['width' => 200]);
-            $cc = $card->addCell($pi ? 5400 : 9700, ['bgColor' => $SAND, 'valign' => 'top']);
+            $row = iti_mw_lodge_row($d, $M, $tmp);
+            if ($row) {   // main photo, room and bathroom in one row, the text below
+                foreach ($row as $k => $r) {
+                    $pc = $card->addCell($k === 0 ? 3234 : 3233, ['bgColor' => $SAND, 'valign' => 'top']);
+                    $pc->addImage($r[0], ['width' => 148]);
+                    $pc->addText($r[1], 'mwSmall', ['spaceAfter' => 0, 'keepNext' => true]);   // the row stays with the text
+                }
+                $card->addRow(null, ['cantSplit' => true]);
+                $cc = $card->addCell(9700, ['bgColor' => $SAND, 'valign' => 'top', 'gridSpan' => 3]);
+            } else {      // one photo beside the text
+                $pi = $d['lodge_photos'] ? iti_mw_img($d['lodge_photos'][0], 700, $tmp) : null;
+                if ($pi) $card->addCell(4300, ['bgColor' => $SAND, 'valign' => 'top'])->addImage($pi, ['width' => 200]);
+                $cc = $card->addCell($pi ? 5400 : 9700, ['bgColor' => $SAND, 'valign' => 'top']);
+            }
             $cc->addText($T['overnight'], 'mwKicker', 'mwTight');
             $cc->addText($d['lodge'], 'mwH3', ['spaceAfter' => 80]);
             iti_mw_paras($cc, $d['lodge_desc'], 'mwSmall', 'mwP');

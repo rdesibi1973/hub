@@ -242,11 +242,14 @@ td{vertical-align:top}
         $lk = $d['lodge_key'] !== '' ? $d['lodge_key'] : $d['lodge'];
         if ($d['lodge'] !== '' && !isset($seenLodge[$lk])):
             $seenLodge[$lk] = (int)$d['n'];
-            $ph = $d['lodge_photos'] ? iti_mp_img($d['lodge_photos'][0], 700, $tmp, 'width:100%') : '';   // one photo, as in Word
+            $row = iti_mw_lodge_row($d, $M, $tmp);   // main photo, room and bathroom in one row, the text below; else one photo beside it (as in Word)
+            $ph = !$row && $d['lodge_photos'] ? iti_mp_img($d['lodge_photos'][0], 700, $tmp, 'width:100%') : '';
             $meta = trim(($d['lodge_area'] ?? '') . ($d['lodge_url'] !== '' ? ((isset($d['lodge_area']) && $d['lodge_area'] !== '' ? ' · ' : '') . $d['lodge_url']) : '')); ?>
-<table class="lodge nobrk" style="margin:6px 0 4px"><tr>
+<table class="lodge nobrk" style="margin:6px 0 4px">
+<?php if ($row): ?><tr><?php foreach ($row as $r): ?><td style="width:33.3%;padding:6px 4px 0"><img src="<?= h($r[0]) ?>" style="width:100%"><?php if ($r[1] !== ''): ?><div class="small" style="text-align:center"><?= h($r[1]) ?></div><?php endif; ?></td><?php endforeach; ?></tr><?php endif; ?>
+<tr>
 <?php if ($ph !== ''): ?><td style="width:44%"><?= $ph ?></td><?php endif; ?>
-<td><p class="kick"><?= h($T['overnight']) ?></p><h3><?= h($d['lodge']) ?></h3><?= iti_mp_paras($d['lodge_desc']) ?>
+<td<?= $row ? ' colspan="3"' : '' ?>><p class="kick"><?= h($T['overnight']) ?></p><h3><?= h($d['lodge']) ?></h3><?= iti_mp_paras($d['lodge_desc']) ?>
 <?php if ($meta !== ''): ?><span class="small"><?= h($meta) ?></span><?php endif; ?></td>
 </tr></table>
 <?php   elseif ($d['lodge'] !== '' && $lk !== $prevKey): ?>

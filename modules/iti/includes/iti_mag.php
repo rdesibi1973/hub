@@ -14,7 +14,8 @@
 /** Extra UI strings of this layout (on top of iti_doc_labels()). */
 function iti_mag_labels(string $lang): array {
     $L = [
-        'it' => ['overview' => 'Il viaggio', 'facts' => 'In breve', 'route' => 'Il percorso', 'stays' => 'Le sistemazioni',
+        'it' => ['ph_room' => 'Esempio di camera', 'ph_bathroom' => 'Bagno', 'ph_all' => 'Tutte le foto', 'ph_close' => 'Chiudi', 'ph_prev' => 'Foto precedente', 'ph_next' => 'Foto successiva',
+                 'overview' => 'Il viaggio', 'facts' => 'In breve', 'route' => 'Il percorso', 'stays' => 'Le sistemazioni',
                  'days_nav' => 'Giorni', 'prices_nav' => 'Quote', 'info_nav' => 'Info', 'see_day' => 'vedi giorno',
                  'website' => 'Sito web', 'start' => 'Arrivo', 'end' => 'Partenza', 'km' => 'km in linea d\'aria',
                  'destinations' => 'Destinazioni', 'lodges' => 'Sistemazioni', 'online' => 'Itinerario digitale', 'online_btn' => 'Apri l’itinerario digitale',
@@ -23,7 +24,8 @@ function iti_mag_labels(string $lang): array {
                  'teen' => 'ragazzo', 'teens' => 'ragazzi', 'teen_age' => '(minori di 16 anni)', 'child_age' => '(minori di 12 anni)',
                  'months' => ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'],
                  'wdays' => ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab']],
-        'en' => ['overview' => 'Your journey', 'facts' => 'At a glance', 'route' => 'The route', 'stays' => 'Where you stay',
+        'en' => ['ph_room' => 'Sample room', 'ph_bathroom' => 'Bathroom', 'ph_all' => 'All photos', 'ph_close' => 'Close', 'ph_prev' => 'Previous photo', 'ph_next' => 'Next photo',
+                 'overview' => 'Your journey', 'facts' => 'At a glance', 'route' => 'The route', 'stays' => 'Where you stay',
                  'days_nav' => 'Days', 'prices_nav' => 'Rates', 'info_nav' => 'Info', 'see_day' => 'see day',
                  'website' => 'Website', 'start' => 'Arrival', 'end' => 'Departure', 'km' => 'km as the crow flies',
                  'destinations' => 'Destinations', 'lodges' => 'Accommodation', 'online' => 'Digital itinerary', 'online_btn' => 'Open the digital itinerary',
@@ -32,7 +34,8 @@ function iti_mag_labels(string $lang): array {
                  'teen' => 'teenager', 'teens' => 'teenagers', 'teen_age' => '(under 16)', 'child_age' => '(under 12)',
                  'months' => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
                  'wdays' => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']],
-        'fr' => ['overview' => 'Votre voyage', 'facts' => 'En bref', 'route' => 'L\'itinéraire', 'stays' => 'Vos hébergements',
+        'fr' => ['ph_room' => 'Exemple de chambre', 'ph_bathroom' => 'Salle de bain', 'ph_all' => 'Toutes les photos', 'ph_close' => 'Fermer', 'ph_prev' => 'Photo précédente', 'ph_next' => 'Photo suivante',
+                 'overview' => 'Votre voyage', 'facts' => 'En bref', 'route' => 'L\'itinéraire', 'stays' => 'Vos hébergements',
                  'days_nav' => 'Jours', 'prices_nav' => 'Tarifs', 'info_nav' => 'Infos', 'see_day' => 'voir jour',
                  'website' => 'Site web', 'start' => 'Arrivée', 'end' => 'Départ', 'km' => 'km à vol d\'oiseau',
                  'destinations' => 'Destinations', 'lodges' => 'Hébergements', 'online' => 'Itinéraire numérique', 'online_btn' => 'Ouvrir l’itinéraire numérique',
@@ -41,7 +44,8 @@ function iti_mag_labels(string $lang): array {
                  'teen' => 'adolescent', 'teens' => 'adolescents', 'teen_age' => '(moins de 16 ans)', 'child_age' => '(moins de 12 ans)',
                  'months' => ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
                  'wdays' => ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam']],
-        'es' => ['overview' => 'Tu viaje', 'facts' => 'En breve', 'route' => 'El recorrido', 'stays' => 'Alojamientos',
+        'es' => ['ph_room' => 'Ejemplo de habitación', 'ph_bathroom' => 'Baño', 'ph_all' => 'Todas las fotos', 'ph_close' => 'Cerrar', 'ph_prev' => 'Foto anterior', 'ph_next' => 'Foto siguiente',
+                 'overview' => 'Tu viaje', 'facts' => 'En breve', 'route' => 'El recorrido', 'stays' => 'Alojamientos',
                  'days_nav' => 'Días', 'prices_nav' => 'Precios', 'info_nav' => 'Info', 'see_day' => 'ver día',
                  'website' => 'Sitio web', 'start' => 'Llegada', 'end' => 'Salida', 'km' => 'km en línea recta',
                  'destinations' => 'Destinos', 'lodges' => 'Alojamientos', 'online' => 'Itinerario digital', 'online_btn' => 'Abrir el itinerario digital',
@@ -50,7 +54,8 @@ function iti_mag_labels(string $lang): array {
                  'teen' => 'adolescente', 'teens' => 'adolescentes', 'teen_age' => '(menos de 16 años)', 'child_age' => '(menos de 12 años)',
                  'months' => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
                  'wdays' => ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']],
-        'de' => ['overview' => 'Ihre Reise', 'facts' => 'Auf einen Blick', 'route' => 'Die Route', 'stays' => 'Ihre Unterkünfte',
+        'de' => ['ph_room' => 'Zimmerbeispiel', 'ph_bathroom' => 'Badezimmer', 'ph_all' => 'Alle Fotos', 'ph_close' => 'Schließen', 'ph_prev' => 'Vorheriges Foto', 'ph_next' => 'Nächstes Foto',
+                 'overview' => 'Ihre Reise', 'facts' => 'Auf einen Blick', 'route' => 'Die Route', 'stays' => 'Ihre Unterkünfte',
                  'days_nav' => 'Tage', 'prices_nav' => 'Preise', 'info_nav' => 'Infos', 'see_day' => 'siehe Tag',
                  'website' => 'Webseite', 'start' => 'Ankunft', 'end' => 'Abreise', 'km' => 'km Luftlinie',
                  'destinations' => 'Reiseziele', 'lodges' => 'Unterkünfte', 'online' => 'Digitale Reiseroute', 'online_btn' => 'Digitale Reiseroute öffnen',
@@ -222,6 +227,11 @@ function iti_mag_lodge_nights(array $stays, array $T): array {
     return $out;
 }
 
+/** Caption of a lodge photo: "Esempio di camera" (a room of the lodge, not necessarily the booked category), "Bagno"; else ''. */
+function iti_mag_photo_caption(array $ph, array $M): string {
+    return isset($M['ph_' . $ph['kind']]) && in_array($ph['kind'], ['room', 'bathroom'], true) ? $M['ph_' . $ph['kind']] : '';
+}
+
 /** Cover photo: the destination where most days are spent, else the first lodge photo. */
 function iti_mag_cover(array $D): string {
     if (!empty($D['program']['cover_photo'])) return (string)$D['program']['cover_photo'];
@@ -341,20 +351,35 @@ function iti_mag_css(): string {
 .mag-acts{margin:4px 0 0;font-size:14px}
 .mag-acts b{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);margin-right:8px}
 
-/* Lodge card */
-.mag-lodge{margin:26px 0 0;background:var(--sand);border-radius:4px;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr}
-.mag-lodge-ph{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr;gap:3px;min-height:280px}
-.mag-lodge-ph img{display:block;width:100%;height:100%;object-fit:cover;background:#d9cfbf;min-height:0}
-.mag-lodge-ph img:first-child{grid-row:1/3}
-.mag-lodge-ph.one{grid-template-columns:1fr;grid-template-rows:1fr}
-.mag-lodge-ph.one img:first-child{grid-row:auto}
-.mag-lodge-ph.two{grid-template-rows:1fr}
-.mag-lodge-ph.two img:first-child{grid-row:auto}
+/* Lodge card: main photo, room and bathroom side by side above the text; a tap opens the gallery (iti_mag_gallery_js()) */
+.mag-lodge{margin:26px 0 0;background:var(--sand);border-radius:4px;overflow:hidden}
+.mag-lodge-ph{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.mag-lodge-ph a{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:#d9cfbf;cursor:zoom-in}
+.mag-lodge-ph img{width:100%;height:100%;object-fit:cover}
+.mag-lodge-ph.two{grid-template-columns:1fr 1fr}
+.mag-lodge-ph.two a{aspect-ratio:3/2}
+.mag-lodge-ph span{position:absolute;left:0;bottom:0;padding:4px 11px;background:rgba(35,31,28,.72);color:#fff;font-size:12px;font-weight:600}
+.mag-lodge-ph button{position:absolute;right:10px;top:10px;border:0;border-radius:999px;padding:6px 14px;background:rgba(255,253,249,.94);color:var(--ink);font:600 12.5px "Open Sans","Segoe UI",Arial,sans-serif;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.mag-lodge-ph button:hover{color:var(--red)}
+.mag-lodge.one{display:grid;grid-template-columns:1.1fr 1fr}
+.mag-lodge.one .mag-lodge-ph{grid-template-columns:1fr}
+.mag-lodge.one .mag-lodge-ph a{aspect-ratio:auto;min-height:280px;height:100%}
+.mag-lodge.one .mag-lodge-ph img{position:absolute;inset:0}
+/* Full-screen gallery */
+.mag-gal{position:fixed;inset:0;z-index:2000;background:rgba(20,17,15,.95);color:#fff;display:flex;flex-direction:column;font-family:"Open Sans","Segoe UI",Arial,sans-serif;touch-action:pan-y pinch-zoom}
+.mag-gal-top,.mag-gal-cap{flex:none;display:flex;align-items:center;gap:14px;padding:10px 16px;font-size:14px;min-height:48px}
+.mag-gal-top b{font-family:"Cormorant Garamond",Georgia,serif;font-size:21px;font-weight:600;flex:1;line-height:1.1}
+.mag-gal-cap{justify-content:center}
+.mag-gal-pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 64px}
+.mag-gal-pic img{max-width:100%;max-height:100%;object-fit:contain;transition:opacity .15s}
+.mag-gal button{border:0;background:rgba(255,255,255,.14);color:#fff;width:44px;height:44px;border-radius:50%;font-size:22px;line-height:1;cursor:pointer;flex:none}
+.mag-gal button:hover,.mag-gal button:focus-visible{background:rgba(255,255,255,.32)}
+.mag-gal .prev,.mag-gal .next{position:absolute;top:50%;margin-top:-22px}
+.mag-gal .prev{left:10px}.mag-gal .next{right:10px}
 .mag-lodge-b{padding:22px 26px}
 .mag-lodge-b h4{font-family:"Cormorant Garamond",Georgia,serif;font-size:28px;line-height:1.1;margin:4px 0 10px;font-weight:600}
 .mag-lodge-b p{font-size:14px}
 .mag-lodge-meta{font-size:12.5px;color:var(--mute);margin-top:6px}
-.mag-lodge.noph{grid-template-columns:1fr}
 .mag-again{margin:22px 0 0;padding:12px 16px;background:var(--sand);border-radius:4px;font-size:14px}
 .mag-again b{font-family:"Cormorant Garamond",Georgia,serif;font-size:19px;font-weight:600}
 /* Tip note on the last safari day: a quiet note, not a highlight. */
@@ -388,9 +413,12 @@ function iti_mag_css(): string {
   .mag-wrap{padding:0 16px}
   .mag-cover{min-height:78vh}.mag-cover-in{padding:0 16px 36px}.mag-cover-logo{left:16px;top:16px;width:70px;height:70px}
   .mag-cover h1{font-size:44px}.mag-sec h2{font-size:32px}.mag-day h3{font-size:28px}.mag-dayno{font-size:60px}
-  .mag-intro,.mag-route,.mag-daybody,.mag-lodge,.mag-prices,.mag-lists{grid-template-columns:1fr;gap:24px}
+  .mag-intro,.mag-route,.mag-daybody,.mag-lodge.one,.mag-prices,.mag-lists{grid-template-columns:1fr;gap:24px}
   .mag-map{height:320px}.mag-hero{aspect-ratio:16/9}.mag-terms{columns:1}
   .mag-daybody.stack .mag-aside{columns:1}
+  .mag-lodge-ph{grid-template-columns:1fr 1fr}.mag-lodge-ph:not(.two) a:first-child{grid-column:1/3;aspect-ratio:3/2}
+  .mag-lodge.one{gap:0}.mag-lodge.one .mag-lodge-ph a:first-child{grid-column:auto;min-height:220px}
+  .mag-gal-pic{padding:0}.mag-gal .prev,.mag-gal .next{top:auto;bottom:6px}
 }
 @media print{
   @page{size:A4;margin:14mm 13mm}
@@ -409,7 +437,7 @@ function iti_mag_css(): string {
   .mag-dayhead,.mag-sec h2,.mag-sec h3{break-after:avoid}
   .mag-stays{break-before:avoid}
   .mag-map{height:110mm}
-  .mag-lodge-ph{min-height:62mm}
+  .mag-lodge-ph{break-after:avoid}.mag-lodge-ph button,.mag-gal{display:none!important}
   .mag-foot{margin-top:10mm;break-inside:avoid}
   .mag a{text-decoration:none}
 }
@@ -561,11 +589,12 @@ $cover = iti_mag_cover($D);
           <?php endif; ?>
         </div>
 
-        <?php if ($firstLodge): $seenLodge[$lk] = (int)$d['n']; $ph = array_slice($d['lodge_photos'], 0, 3); ?>
-          <div class="mag-lodge<?= $ph ? '' : ' noph' ?>">
+        <?php if ($firstLodge): $seenLodge[$lk] = (int)$d['n']; $gal = $d['lodge_gallery']; $ph = array_slice($gal, 0, 3); ?>
+          <div class="mag-lodge<?= count($ph) === 1 ? ' one' : '' ?>">
             <?php if ($ph): ?>
-              <div class="mag-lodge-ph<?= count($ph) === 1 ? ' one' : (count($ph) === 2 ? ' two' : '') ?>">
-                <?php foreach ($ph as $k => $u): ?><img src="<?= h(iti_photo_variant($u, $k === 0 ? 960 : 480)) ?>" alt="<?= h($d['lodge']) ?>" loading="lazy" decoding="async"><?php endforeach; ?>
+              <div class="mag-lodge-ph<?= count($ph) === 2 ? ' two' : '' ?>" data-name="<?= h($d['lodge']) ?>" data-gal="<?= h(json_encode(array_map(function ($g) use ($M) { return [iti_photo_variant($g['url'], 1600), iti_mag_photo_caption($g, $M)]; }, $gal), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>">
+                <?php foreach ($ph as $k => $g): $cap = iti_mag_photo_caption($g, $M); ?><a href="<?= h(iti_photo_variant($g['url'], 1600)) ?>" target="_blank" data-i="<?= $k ?>"><img src="<?= h(iti_photo_variant($g['url'], 960)) ?>" alt="<?= h($d['lodge'] . ($cap !== '' ? ' — ' . $cap : '')) ?>" loading="lazy" decoding="async"><?php if ($cap !== ''): ?><span><?= h($cap) ?></span><?php endif; ?></a><?php endforeach; ?>
+                <?php if (count($gal) > count($ph)): ?><button type="button"><?= h($M['ph_all']) ?> (<?= count($gal) ?>)</button><?php endif; ?>
               </div>
             <?php endif; ?>
             <div class="mag-lodge-b">
@@ -634,9 +663,79 @@ $cover = iti_mag_cover($D);
       <?php if ($publicUrl !== ''): ?><br><a href="<?= h($publicUrl) ?>" target="_blank" style="display:inline-block;margin-top:10px;background:var(--red);color:#fff;font-weight:700;padding:7px 16px;border-radius:18px;text-decoration:none"><?= h($M['online_btn']) ?> →</a><?php endif; ?>
     </div>
   </div></footer>
+  <div class="mag-gal" id="mag-gal" role="dialog" aria-modal="true" hidden style="display:none">
+    <div class="mag-gal-top"><b></b><span></span><button type="button" class="x" aria-label="<?= h($M['ph_close']) ?>" title="<?= h($M['ph_close']) ?>">×</button></div>
+    <div class="mag-gal-pic"><img alt=""></div>
+    <div class="mag-gal-cap"></div>
+    <button type="button" class="prev" aria-label="<?= h($M['ph_prev']) ?>">‹</button><button type="button" class="next" aria-label="<?= h($M['ph_next']) ?>">›</button>
+  </div>
 </div>
 <?php
     return (string)ob_get_clean();
+}
+
+/**
+ * Full-screen gallery of a lodge card (data-gal = [[url, caption], …]): arrows, keys, swipe; the phone's Back button
+ * closes it. Without JS a photo opens in a new tab.
+ */
+function iti_mag_gallery_js(): string {
+    return <<<'JS'
+(function(){
+  var box = document.getElementById('mag-gal');
+  if (!box) return;
+  var img = box.querySelector('.mag-gal-pic img'), name = box.querySelector('.mag-gal-top b'), num = box.querySelector('.mag-gal-top span');
+  var cap = box.querySelector('.mag-gal-cap'), prev = box.querySelector('.prev'), next = box.querySelector('.next'), x = box.querySelector('.x');
+  var list = [], i = 0, open = false, from = null, x0 = null;
+  function show(n) {
+    i = (n + list.length) % list.length;
+    if (img.src !== list[i][0]) { img.style.opacity = 0; img.src = list[i][0]; }   // the old photo never shows under the new caption
+    img.alt = name.textContent + (list[i][1] ? ' — ' + list[i][1] : '');
+    cap.textContent = list[i][1]; num.textContent = (i + 1) + ' / ' + list.length;
+    prev.style.display = next.style.display = list.length > 1 ? '' : 'none';
+    if (list.length > 1) new Image().src = list[(i + 1) % list.length][0];   // the next one is ready
+  }
+  function hide() {
+    if (!open) return;
+    open = false; box.hidden = true; box.style.display = 'none'; document.documentElement.style.overflow = ''; img.removeAttribute('src');   // reopened: loads again
+    if (from) from.focus({preventScroll: true});
+  }
+  function close() { if (open) history.back(); }   // → popstate → hide()
+  document.querySelectorAll('.mag-lodge-ph').forEach(function (ph) {
+    ph.addEventListener('click', function (e) {
+      var t = e.target.closest('a,button');
+      if (!t || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      list = JSON.parse(ph.getAttribute('data-gal')); name.textContent = ph.getAttribute('data-name');
+      from = t; open = true; box.hidden = false; box.style.display = ''; document.documentElement.style.overflow = 'hidden';
+      history.pushState({magGal: 1}, '');
+      show(+(t.getAttribute('data-i') || 0)); x.focus({preventScroll: true});
+    });
+  });
+  img.addEventListener('load', function () { img.style.opacity = 1; });
+  window.addEventListener('popstate', hide);
+  x.addEventListener('click', close);
+  prev.addEventListener('click', function () { show(i - 1); });
+  next.addEventListener('click', function () { show(i + 1); });
+  box.querySelector('.mag-gal-pic').addEventListener('click', function (e) { if (e.target !== img) close(); });
+  document.addEventListener('keydown', function (e) {
+    if (!open) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') show(i - 1);
+    else if (e.key === 'ArrowRight') show(i + 1);
+    else if (e.key === 'Tab') {   // the focus stays in the gallery
+      var b = Array.prototype.filter.call(box.querySelectorAll('button'), function (k) { return k.style.display !== 'none'; });
+      e.preventDefault();
+      b[(b.indexOf(document.activeElement) + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
+    }
+  });
+  box.addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, {passive: true});
+  box.addEventListener('touchend', function (e) {
+    if (x0 === null || list.length < 2 || (window.visualViewport && visualViewport.scale > 1.05)) return;   // zoomed in: the finger moves the photo
+    var d = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(d) > 45) show(i + (d < 0 ? 1 : -1));
+  }, {passive: true});
+})();
+JS;
 }
 
 /** Leaflet map from the data-map JSON (iti_get_program_map()). Static fallback if Leaflet is missing. */
@@ -644,7 +743,7 @@ function iti_mag_map_js(): string {
     return <<<'JS'
 // "Download PDF": photos load as you scroll, so load them all first, then print (max 15 s).
 function magPrint(btn) {
-  var imgs = Array.prototype.slice.call(document.querySelectorAll('.mag img'));
+  var imgs = Array.prototype.slice.call(document.querySelectorAll('.mag img[src]'));   // not the closed gallery's
   imgs.forEach(function (i) { i.loading = 'eager'; });
   var label = btn ? btn.innerHTML : '';
   if (btn) btn.innerHTML = '…';
@@ -712,6 +811,7 @@ html,body{margin:0;background:#fffdf9}
 <?= iti_mag_render($D, $publicUrl, $printBtn) ?>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script><?= iti_mag_map_js() ?></script>
+<script><?= iti_mag_gallery_js() ?></script>
 </body>
 </html>
 <?php

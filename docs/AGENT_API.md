@@ -1870,8 +1870,10 @@ day header and program cover (destination).
 
 #### `iti_lodges` (GET)
 `q?` (lodge / destination name), `destination?` (id, name or code), `active?` (`1` default, `0`, `all`),
-`missing?` (`photos` | `coords` | `website` | `description_<lang>` | `placeholder` | `stub` = made by `iti_import_program`, to complete), `limit?` ≤ 300 →
-`lodges[]` `{id, name, destination_id, destination, category, lodge_type, type, website, latitude, longitude, photos[], room_categories[], description_langs[], active, needs_completion}`.
+`missing?` (`photos` | `room_photo` | `bathroom_photo` = no photo of that kind, huts / campsites left out | `coords` | `website` | `description_<lang>` | `placeholder` | `stub` = made by `iti_import_program`, to complete), `limit?` ≤ 300 →
+`lodges[]` `{id, name, destination_id, destination, category, lodge_type, type, website, latitude, longitude, photos[], photo_kinds{}, room_categories[], description_langs[], active, needs_completion}`.
+`photo_kinds` = what each photo shows, `{photo URL: room|bathroom|exterior|common|other}` (3 Dec 2026). The client documents show main photo, first
+`room` ("Sample room") and first `bathroom` first; the other photos open in the online gallery.
 `room_categories` = the room categories the hotel sells (beach hotels, Meliá…; `[]` for most lodges), offered as the day's `room_category`.
 `lodge_type` is the name used by `iti_create_lodge` / `iti_update_lodge`; `type` is the same value, kept for older callers.
 
@@ -1889,6 +1891,8 @@ left out (no other language — see **Texts in the program language** under `iti
 
 #### `iti_lodge_photos` (POST)
 `lodge_id` + one of: `photos` [ordered final list, ≤ 12, first = main] | `add` [appended] ; `remove?` [];
+`kinds?` {photo link as sent | current URL | upload `name`: `room`|`bathroom`|`exterior`|`common`|`other`, `""` clears} — may be sent alone
+(photos unchanged); photos not named keep theirs; the reply has the resulting `kinds`. Always tag the room and the bathroom of a new lodge.
 `download?` (default **true**: web links are downloaded, checked as images, shrunk to 2000 px and stored in
 `uploads/lodges/`; `false` keeps them as links). Photos already on the lodge stay as they are.
 `uploads?` [{`name`, `content_base64`}] sends our own photo files (no web link), appended after the links

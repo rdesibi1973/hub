@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
             $st->execute([$id]);
             $old = iti_photos_decode($st->fetchColumn());
         }
-        $photos = iti_photos_from_post($old, 'lodges', $fields['name'], 12, $photo_errors);
+        $photos = iti_photos_from_post($old, 'lodges', $fields['name'], 12, $photo_errors, $photoKinds);
         $fields['photos'] = $photos ? json_encode($photos, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
     }
 
@@ -96,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
         iti_set_season_twin($newLodge, (int)($_POST['season_twin_id'] ?? 0));
         $db->prepare('UPDATE iti_lodges SET season_months = ? WHERE id = ?')->execute([$seasonMonths, $newLodge]);
         $db->prepare('UPDATE iti_lodges SET room_categories = ? WHERE id = ?')->execute([$roomCats, $newLodge]);
+        $db->prepare('UPDATE iti_lodges SET photo_kinds = ? WHERE id = ?')->execute([iti_photo_kinds_json($photoKinds), $newLodge]);
         iti_sh_log_row($db, 'lodge', $newLodge, 'create', null);
         iti_flash_set($photo_errors ? 'error' : 'success', '"' . $fields['name'] . '" created.' . ($photo_errors ? ' Photos: ' . implode(' ', $photo_errors) : ''));
         iti_redirect('lodges.php');
@@ -116,6 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
         iti_set_season_twin($id, (int)($_POST['season_twin_id'] ?? 0));
         $db->prepare('UPDATE iti_lodges SET season_months = ? WHERE id = ?')->execute([$seasonMonths, $id]);
         $db->prepare('UPDATE iti_lodges SET room_categories = ? WHERE id = ?')->execute([$roomCats, $id]);
+        $db->prepare('UPDATE iti_lodges SET photo_kinds = ? WHERE id = ?')->execute([iti_photo_kinds_json($photoKinds), $id]);
         iti_sh_log_row($db, 'lodge', $id, 'update', $before);
         if ($photo_errors) {
             iti_flash_set('error', 'Lodge saved, but some photos were not: ' . implode(' ', $photo_errors));
@@ -246,7 +248,8 @@ include __DIR__ . '/../../includes/layout_header.php';
   </div>
 
   <div class="form-section-title">Photos <span style="font-weight:400;font-size:.8rem;color:var(--grey-mid)">for the client program — lodge card and stays</span></div>
-  <?= iti_photo_editor(iti_photos_decode($row['photos'] ?? null), 12, 'The first photo is the main one: rooms, main area, view.') ?>
+  <?php $edPhotos = iti_photos_decode($row['photos'] ?? null); ?>
+  <?= iti_photo_editor($edPhotos, 12, 'The first photo is the main one (view, main area). Mark a Room and a Bathroom: the client program shows them next to the main photo, the first of each kind.', iti_photo_kinds($row['photo_kinds'] ?? null, $edPhotos)) ?>
 
   <div class="form-section-title">Supplier contacts <span style="font-weight:400;font-size:.8rem;color:var(--grey-mid)">for the supplier list of programs built from the Calc</span></div>
   <div class="form-grid">
@@ -401,7 +404,7 @@ include __DIR__ . '/../../includes/layout_header.php';
           <?php $lph = iti_photos_decode($l['photos'] ?? null); ?>
           <div style="width:54px;height:40px;flex:none;border-radius:4px;background:#eee center/cover no-repeat<?= $lph ? ";background-image:url('" . h($lph[0]) . "')" : '' ?>" title="<?= count($lph) ?> photo<?= count($lph) !== 1 ? 's' : '' ?>"></div>
           <div>
-          <div style="font-weight:600;"><?= h($l['name']) ?><?php if (!$lph): ?> <span style="font-size:.68rem;font-weight:400;color:var(--grey-mid);">· no photos</span><?php endif; ?></div>
+          <div style="font-weight:600;"><?= h($l['name']) ?><?php if (!$lph): ?> <span style="font-size:.68rem;font-weight:400;color:var(--grey-mid);">· no photos</span><?php elseif (!in_array($l['lodge_type'], ['hut', 'campsite'], true) && ($noKind = array_diff(['room', 'bathroom'], iti_photo_kinds($l['photo_kinds'] ?? null, $lph)))): ?> <span style="font-size:.68rem;font-weight:400;color:var(--grey-mid);">· no <?= h(implode(' / ', $noKind)) ?> photo</span><?php endif; ?></div>
           <?php if ($l['website']): ?><div style="font-size:.7rem;"><a href="<?= h($l['website']) ?>" target="_blank" style="color:var(--blue);">🔗 website</a></div><?php endif; ?>
           </div>
         </td>

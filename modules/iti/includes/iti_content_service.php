@@ -123,6 +123,7 @@ function iti_cs_lodge_out(array $r, bool $full = false): array {
         'latitude' => $r['latitude'] !== null ? (float)$r['latitude'] : null,
         'longitude' => $r['longitude'] !== null ? (float)$r['longitude'] : null,
         'photos' => iti_photos_decode($r['photos'] ?? null),
+        'photo_kinds' => (object)iti_photo_kinds($r['photo_kinds'] ?? null, iti_photos_decode($r['photos'] ?? null)),   // {url: room|bathroom|…}
         'room_categories' => iti_room_categories_list($r['room_categories'] ?? ''),   // beach hotels, Meliá…: suggested on the days
         'description_langs' => [], 'active' => (bool)$r['is_active'],
         'needs_completion' => !empty($r['needs_completion']),   // stub made by iti_import_program
@@ -154,7 +155,7 @@ function iti_cs_destination_out(array $r, bool $full = false): array {
 
 /**
  * Lodges. Filters: q (name / destination), destination (id or name), active (default 1, "all"),
- * missing: photos | coords | website | description_<lang> (empty or the website placeholder) | placeholder ; limit ≤ 300.
+ * missing: photos | room_photo | bathroom_photo (no photo of that kind; huts / campsites left out) | coords | website | description_<lang> (empty or the website placeholder) | placeholder ; limit ≤ 300.
  */
 function iti_cs_lodges(PDO $db, array $f): array {
     iti_photos_schema();
@@ -169,6 +170,10 @@ function iti_cs_lodges(PDO $db, array $f): array {
     $miss = (string)($f['missing'] ?? '');
     if ($miss === 'stub')    $w[] = in_array('needs_completion', iti_table_columns_cs($db, 'iti_lodges'), true) ? 'l.needs_completion = 1' : '0 = 1';
     if ($miss === 'photos')  $w[] = "(l.photos IS NULL OR l.photos IN ('', '[]', 'null'))";
+    if ($miss === 'room_photo' || $miss === 'bathroom_photo') {
+        $w[] = "(l.photo_kinds IS NULL OR l.photo_kinds NOT LIKE ?) AND l.lodge_type NOT IN ('hut', 'campsite')";
+        $a[] = '%:"' . substr($miss, 0, -6) . '"%';
+    }
     if ($miss === 'coords')  $w[] = '(l.latitude IS NULL OR l.longitude IS NULL)';
     if ($miss === 'website') $w[] = "(l.website IS NULL OR l.website = '')";
     if (preg_match('/^description_(en|it|fr|es|de)$/', $miss)) $w[] = "(l.$miss IS NULL OR l.$miss = '' OR " . iti_placeholder_sql("l.$miss") . ")";
@@ -228,7 +233,8 @@ function iti_cs_destination_row(PDO $db, int $id): ?array {
  * Set the photos of a lodge or a destination (list, ≤ 12, first = main / cover).
  * Destination: "photo" = a new cover, put first (the others stay as gallery).
  * $in: photos [ordered final list] | add [append] , remove [drop], download (default true:
- * web links are copied into uploads/, false: kept as links).
+ * web links are copied into uploads/, false: kept as links), kinds {photo link as sent / current URL / upload name:
+ * room|bathroom|exterior|common|other, "" clears} (lodges; alone = only the kinds change, the others keep theirs).
  * Returns the plan; with $go the downloads happen and the row is written. Photos that
  * fail to download are left out and listed in errors.
  */
@@ -263,14 +269,29 @@ function iti_cs_set_photos(PDO $db, string $kind, int $id, array $in, bool $go):
     }
     if (count($want) + count($files) > $max) throw new InvalidArgumentException('At most ' . $max . ' photos (got ' . (count($want) + count($files)) . ')');
 
+    // What the photos show (lodges): kept for the photos that stay, changed by "kinds".
+    $kinds = $isLodge ? iti_photo_kinds($row['photo_kinds'] ?? null, $want) : [];
+    foreach ((array)($in['kinds'] ?? []) as $u => $k) {
+        if (!$isLodge) throw new InvalidArgumentException('kinds: only for lodge photos');
+        $k = is_string($k) ? $k : '';
+        if ($k !== '' && !isset(ITI_PHOTO_KINDS[$k])) throw new InvalidArgumentException('kinds: ' . implode('|', array_keys(ITI_PHOTO_KINDS)));
+        if (!in_array((string)$u, $want, true) && !in_array((string)$u, array_column($files, 'name'), true)) throw new InvalidArgumentException('kinds: not a photo of this lodge: ' . $u);
+        if ($k === '') unset($kinds[$u]); else $kinds[$u] = $k;
+    }
+
     $plan = [];
     foreach ($want as $u) $plan[] = ['url' => $u, 'action' => in_array($u, $old, true) ? 'keep' : ($download ? 'download' : 'link')];
     foreach ($files as $i => $f) $plan[] = ['url' => $f['name'], 'action' => 'upload', 'file' => $i, 'bytes' => strlen($f['data'])];
     $removed = array_values(array_diff($old, $want));
     $res = ['id' => $id, 'name' => $isLodge ? $row['name'] : $row['name_en'], 'before' => $old, 'plan' => $plan, 'remove' => $removed];
+    if ($isLodge) $res['kinds'] = (object)$kinds;
     if (!$go) return $res;
 
-    $final = []; $errors = [];
+    $final = []; $errors = []; $finalKinds = [];
+    $add = function (string $url, string $from) use (&$final, &$finalKinds, $kinds) {   // stored URL, URL / name it was sent with
+        $final[] = $url;
+        if (isset($kinds[$from])) $finalKinds[$url] = $kinds[$from];
+    };
     $shBefore = iti_sh_row($db, $isLodge ? 'lodge' : 'destination', $id);
     if (function_exists('set_time_limit')) @set_time_limit(300);
     foreach ($plan as $p) {
@@ -280,23 +301,23 @@ function iti_cs_set_photos(PDO $db, string $kind, int $id, array $in, bool $go):
             file_put_contents($tmp, $files[$p['file']]['data']);
             $local = iti_photo_store($tmp, $p['url'], $sub, $name, false, $err);
             if (is_file($tmp)) @unlink($tmp);
-            if ($local !== null) $final[] = $local; else $errors[] = $err ?: ($p['url'] . ': failed');
+            if ($local !== null) $add($local, $p['url']); else $errors[] = $err ?: ($p['url'] . ': failed');
             continue;
         }
-        if ($p['action'] !== 'download') { $final[] = $p['url']; continue; }
+        if ($p['action'] !== 'download') { $add($p['url'], $p['url']); continue; }
         $local = iti_photo_fetch($p['url'], $sub, $name, $err);
-        if ($local !== null) $final[] = $local; else $errors[] = $err ?: ($p['url'] . ': failed');
+        if ($local !== null) $add($local, $p['url']); else $errors[] = $err ?: ($p['url'] . ': failed');
     }
     if ($isLodge) {
-        $db->prepare('UPDATE iti_lodges SET photos = ? WHERE id = ?')
-           ->execute([$final ? json_encode($final, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null, $id]);
+        $db->prepare('UPDATE iti_lodges SET photos = ?, photo_kinds = ? WHERE id = ?')
+           ->execute([$final ? json_encode($final, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null, iti_photo_kinds_json($finalKinds), $id]);
     } else {
         $db->prepare('UPDATE iti_destinations SET photos = ?, cover_photo = ? WHERE id = ?')
            ->execute([$final ? json_encode($final, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null, $final ? $final[0] : '', $id]);
     }
     foreach ($removed as $u) iti_photo_unlink($u, $sub);
     iti_sh_log_row($db, $isLodge ? 'lodge' : 'destination', $id, 'update', $shBefore, 'photos');
-    return array_merge($res, ['photos' => $final, 'errors' => $errors]);
+    return array_merge($res, ['photos' => $final, 'errors' => $errors], $isLodge ? ['kinds' => (object)$finalKinds] : []);
 }
 
 /**

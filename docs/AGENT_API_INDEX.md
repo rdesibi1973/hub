@@ -104,9 +104,9 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | lodge_costs / lodge_cost_propose | GET / POST D | `lodge_id`, `q`, `date` / `rows[]*` con `source_path*`, `job_id` | costi lodge letti dai contratti (proposed → confirmed dal venditore → approved da Roberto) | L510 |
 | iti_alias_proposals / iti_alias_decide / iti_aliases / iti_change_log | GET / POST D | `proposal_id`, `decision` | revisione mapping | L1343–L1363 |
 | iti_tag_sample | POST D | `sample_id`, `code` | lega un codice Calc a un sample | L1370 |
-| iti_lodges / iti_lodge | GET | `q`, `destination`, `missing` (photos/coords/…) / `lodge_id` | | L1388 |
+| iti_lodges / iti_lodge | GET | `q`, `destination`, `missing` (photos/room_photo/bathroom_photo/coords/…) / `lodge_id` | | L1388 |
 | iti_destinations / iti_destination | GET | `q`, `missing` | | L1398 |
-| iti_lodge_photos / iti_destination_photo | POST D | `lodge_id` + `photos`/`add` / `destination_id`, `photo` | | L1407 |
+| iti_lodge_photos / iti_destination_photo | POST D | `lodge_id` + `photos`/`add`/`kinds` (room, bathroom…) / `destination_id`, `photo` | | L1407 |
 | iti_create_lodge / iti_update_lodge / iti_update_destination | POST D | `fields` (`name*`, `destination_id*`…) | | L1422 |
 | iti_create_destination | POST D | `fields` (`name_en*`, `country*`) | | L1169 |
 | iti_activities / iti_activity / iti_update_activity | GET / POST D | `q`, `missing` / `activity_id`, `fields` | | L1446 |

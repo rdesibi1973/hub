@@ -32,6 +32,47 @@ function iti_photos_decode($json): array {
     return $out;
 }
 
+// What a lodge photo shows (iti_lodges.photo_kinds, JSON {photo URL: kind}; since 3 Dec 2026). Kept apart from the
+// photos list, so every reader of the list stays as it is. A photo without a kind is fine: it is only not preferred.
+const ITI_PHOTO_KINDS = ['room' => 'Room', 'bathroom' => 'Bathroom', 'exterior' => 'Exterior', 'common' => 'Common area', 'other' => 'Other'];
+
+/** iti_lodges.photo_kinds → [url => kind], only for the photos in $photos and known kinds. */
+function iti_photo_kinds($json, array $photos): array {
+    $a = is_string($json) && $json !== '' ? json_decode($json, true) : null;
+    $out = [];
+    foreach ($photos as $u) {
+        $k = is_array($a) && isset($a[$u]) && is_string($a[$u]) ? $a[$u] : '';
+        if (isset(ITI_PHOTO_KINDS[$k])) $out[$u] = $k;
+    }
+    return $out;
+}
+
+/** [url => kind] → the column's value (null when empty). */
+function iti_photo_kinds_json(array $kinds): ?string {
+    return $kinds ? json_encode($kinds, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
+}
+
+/**
+ * A lodge's photos in the order of the client documents: main photo, a room, a bathroom, then the others as
+ * they are. The lodge card shows the first three, the gallery of the web page all of them.
+ * $kinds = [url => kind]; without kinds the order does not change. Returns [['url', 'kind'], …].
+ */
+function iti_photos_for_doc(array $photos, array $kinds): array {
+    $photos = array_values(array_unique($photos));
+    $order = array_slice($photos, 0, 1);
+    foreach (['room', 'bathroom'] as $want) {
+        foreach ($photos as $u) {
+            if (($kinds[$u] ?? '') !== $want) continue;
+            // The main photo may already be the room: no second one needed.
+            if (!in_array($u, $order, true)) $order[] = $u;
+            break;
+        }
+    }
+    $out = [];
+    foreach (array_merge($order, array_diff($photos, $order)) as $u) $out[] = ['url' => $u, 'kind' => $kinds[$u] ?? ''];
+    return $out;
+}
+
 /** A destination's photos: its gallery (photos JSON), else the single cover_photo. First = cover. */
 function iti_dest_photos(array $row): array {
     $list = iti_photos_decode($row['photos'] ?? null);
@@ -47,7 +88,8 @@ function iti_photos_schema(): void {
     $done = true;
     try {
         $db = db();
-        foreach ([['iti_lodges', 'photos', 'TEXT NULL DEFAULT NULL'], ['iti_destinations', 'cover_photo', 'VARCHAR(255) NULL DEFAULT NULL'],
+        foreach ([['iti_lodges', 'photos', 'TEXT NULL DEFAULT NULL'], ['iti_lodges', 'photo_kinds', 'TEXT NULL DEFAULT NULL'],
+                  ['iti_destinations', 'cover_photo', 'VARCHAR(255) NULL DEFAULT NULL'],
                   ['iti_destinations', 'photos', 'TEXT NULL DEFAULT NULL']] as $c) {
             if (!$db->query('SHOW COLUMNS FROM `' . $c[0] . '` LIKE ' . $db->quote($c[1]))->fetch()) {
                 $db->exec('ALTER TABLE `' . $c[0] . '` ADD COLUMN `' . $c[1] . '` ' . $c[2]);
@@ -315,13 +357,20 @@ function iti_photo_unlink(string $url, string $sub): void {
  * The photo list after a form post of iti_photo_editor():
  * photos_keep[] (existing photos, in the new order) + photos_urls (pasted links)
  * + photos_new[] (uploads). Photos dropped from the list are deleted from disk.
- * $max caps the list; $errors collects messages for the flash.
+ * $max caps the list; $errors collects messages for the flash. $kinds gets [url => kind] of the kept photos
+ * and uploads (photos_kind[] / photos_new_kind[], same order as the photos; lodges only).
  */
-function iti_photos_from_post(array $old, string $sub, string $prefix, int $max, array &$errors): array {
-    $keep = []; $links = []; $ups = [];
-    foreach ((array)($_POST['photos_keep'] ?? []) as $u) {
+function iti_photos_from_post(array $old, string $sub, string $prefix, int $max, array &$errors, ?array &$kinds = null): array {
+    $keep = []; $links = []; $ups = []; $kinds = [];
+    $kindOf = function (string $field, $i): string {
+        $k = $_POST[$field][$i] ?? '';
+        return is_string($k) && isset(ITI_PHOTO_KINDS[$k]) ? $k : '';
+    };
+    foreach ((array)($_POST['photos_keep'] ?? []) as $i => $u) {
         $u = trim((string)$u);
-        if ($u !== '' && in_array($u, $old, true)) $keep[] = $u;
+        if ($u === '' || !in_array($u, $old, true)) continue;
+        $keep[] = $u;
+        if (($k = $kindOf('photos_kind', $i)) !== '') $kinds[$u] = $k;
     }
     foreach (preg_split('/\s+/', (string)($_POST['photos_urls'] ?? '')) as $u) {
         $u = trim($u);
@@ -329,17 +378,20 @@ function iti_photos_from_post(array $old, string $sub, string $prefix, int $max,
         if (!preg_match('~^https?://~i', $u)) { $errors[] = 'Not a web link: ' . $u; continue; }
         $links[] = $u;
     }
-    foreach (iti_photo_files($_FILES['photos_new'] ?? []) as $f) {
+    foreach (iti_photo_files($_FILES['photos_new'] ?? []) as $i => $f) {
         if (count($keep) + count($links) + count($ups) >= $max && $max > 1) { $errors[] = 'Only ' . $max . ' photos kept; the rest was skipped.'; break; }
         $err = null;
         $url = iti_photo_save($f, $sub, $prefix, $err);
-        if ($url !== null) $ups[] = $url;
-        elseif ($err !== null) $errors[] = $err;
+        if ($url !== null) {
+            $ups[] = $url;
+            if (($k = $kindOf('photos_new_kind', $i)) !== '') $kinds[$url] = $k;
+        } elseif ($err !== null) $errors[] = $err;
     }
     // One-photo fields (destination cover): the newest photo replaces the old one.
     $list = $max === 1 ? array_merge($ups, $links, $keep) : array_merge($keep, $links, $ups);
     $list = array_slice(array_values(array_unique($list)), 0, $max);
     foreach (array_merge($old, $ups) as $u) if (!in_array($u, $list, true)) iti_photo_unlink($u, $sub);
+    $kinds = array_intersect_key($kinds, array_flip($list));
     return $list;
 }
 
@@ -347,11 +399,17 @@ function iti_photos_from_post(array $old, string $sub, string $prefix, int $max,
  * Photo editor for a form with enctype="multipart/form-data": thumbnails to
  * reorder (◀ ▶) or remove (✕), file picker (several at once, shrunk in the
  * browser to ITI_PHOTO_MAX_SIDE before upload), box for pasted image links.
- * The first photo is marked as the main one.
+ * The first photo is marked as the main one. $kinds ([url => kind], lodges): a menu under each photo says
+ * what it shows (ITI_PHOTO_KINDS); null = no menu (destinations).
  */
-function iti_photo_editor(array $photos, int $max, string $hint = ''): string {
+function iti_photo_editor(array $photos, int $max, string $hint = '', ?array $kinds = null): string {
+    $menu = function (string $name, string $sel): string {
+        $o = '<select name="' . $name . '" class="ph-kind" title="What the photo shows"><option value="">— what is it? —</option>';
+        foreach (ITI_PHOTO_KINDS as $k => $l) $o .= '<option value="' . $k . '"' . ($k === $sel ? ' selected' : '') . '>' . h($l) . '</option>';
+        return $o . '</select>';
+    };
     ob_start(); ?>
-<div class="ph-ed" data-max="<?= $max ?>">
+<div class="ph-ed<?= $kinds !== null ? ' kinds' : '' ?>"<?= $kinds !== null ? ' data-kindmenu="' . h($menu('photos_new_kind[]', '')) . '"' : '' ?> data-max="<?= $max ?>">
   <div class="ph-grid">
     <?php foreach ($photos as $u): ?>
       <div class="ph-item">
@@ -359,6 +417,7 @@ function iti_photo_editor(array $photos, int $max, string $hint = ''): string {
         <input type="hidden" name="photos_keep[]" value="<?= h($u) ?>">
         <span class="ph-main">Main</span>
         <div class="ph-tools"><button type="button" data-act="left" title="Move left">◀</button><button type="button" data-act="right" title="Move right">▶</button><button type="button" data-act="del" title="Remove">✕</button></div>
+        <?= $kinds !== null ? $menu('photos_kind[]', $kinds[$u] ?? '') : '' ?>
       </div>
     <?php endforeach; ?>
   </div>
@@ -377,6 +436,10 @@ function iti_photo_editor(array $photos, int $max, string $hint = ''): string {
 .ph-pending:empty{display:none}
 .ph-item{position:relative;width:150px;height:105px;border-radius:6px;overflow:hidden;background:#eee;border:1px solid #ddd}
 .ph-item img{width:100%;height:100%;object-fit:cover;display:block}
+.ph-ed.kinds .ph-item{height:133px}
+.ph-ed.kinds .ph-item img{height:105px}
+.ph-ed.kinds .ph-tools{bottom:32px}
+.ph-ed select.ph-kind{display:block;width:100%;height:26px;margin:0;padding:0 4px;border:0;border-radius:0;font-size:.74rem;background:#fff}
 .ph-item .ph-main{display:none;position:absolute;left:6px;top:6px;background:#C0211B;color:#fff;font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:10px;text-transform:uppercase;letter-spacing:.05em}
 .ph-grid .ph-item:first-child .ph-main{display:block}
 .ph-item.new{border:2px dashed #1A6B3A}
@@ -431,7 +494,7 @@ function iti_photo_editor(array $photos, int $max, string $hint = ''): string {
       try { var dt = new DataTransfer(); out.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; } catch (e) { out = files; }
       out.forEach(function (f) {
         var d = document.createElement('div'); d.className = 'ph-item new';
-        d.innerHTML = '<img alt=""><span class="ph-tag">New</span>';
+        d.innerHTML = '<img alt=""><span class="ph-tag">New</span>' + (ed.getAttribute('data-kindmenu') || '');
         d.querySelector('img').src = URL.createObjectURL(f);
         pend.appendChild(d);
       });
