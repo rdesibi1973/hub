@@ -88,7 +88,7 @@ COMPANY PROFILE — SAVANNAH EXPLORERS:
 - Exclusive 4x4 Land Rover or Toyota Land Cruiser
 - Personally vetted lodges and camps
 - Sustainable company: Tanzanian staff, local training, no plastic
-- Medivac Flying Doctors coverage included (requires client travel insurance)
+- Medivac coverage included (requires client travel insurance)
 - HQ: Arusha, Tanzania | Tel: +255 784 520 453 | +255 747 777 315 (emergencies)
 - Email: info@savannahexplorers.com
 - Website: https://www.savannahexplorers.com (Italian) | www.savannahexplorers.net (all other languages)
@@ -209,7 +209,7 @@ HIGH SEASON SUPPLEMENTS (apply to all packages):
 - Holidays: +35 USD/person/night on Dec 24, 25, 26 and 31
 - Credit card: 5% surcharge on total
 
-INCLUDED in all safaris: all transfers, park fees (single entry 24h), professional guide in client language (Italian, English, Spanish, French, German), exclusive 4x4 jeep, full board (unless stated otherwise), mineral water on the jeep, Medivac Flying Doctors coverage.
+INCLUDED in all safaris: all transfers, park fees (single entry 24h), professional guide in client language (Italian, English, Spanish, French, German), exclusive 4x4 jeep, full board (unless stated otherwise), mineral water on the jeep, Medivac coverage.
 
 EXCLUDED from all safaris: international flights, Tanzania visa, travel insurance (mandatory by law), personal expenses and tips, alcoholic drinks, Zanzibar Infrastructure Tax, activities not in the itinerary.
 

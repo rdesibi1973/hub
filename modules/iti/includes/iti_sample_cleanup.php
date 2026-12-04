@@ -387,9 +387,9 @@ const ITI_SC_INCL_ES_DE = [
     'pensione completa salvo dove diversamente indicato nel programma' => ['es' => 'pensión completa salvo indicación contraria en el programa', 'de' => 'Vollpension, sofern im Programm nicht anders angegeben'],
     'borraccia safari in omaggio' => ['es' => 'cantimplora de safari de regalo', 'de' => 'Safari-Trinkflasche als Geschenk'],
     'acqua minerale sulla jeep' => ['es' => 'agua mineral en el vehículo', 'de' => 'Mineralwasser im Fahrzeug'],
-    'copertura Medivac Flying Doctors (eliambulanza in caso di evacuazione medica, disponibile se ci fornisci i dati della tua assicurazione di viaggio; non copre ricovero e spese mediche)'
-        => ['es' => 'cobertura Medivac Flying Doctors (ambulancia aérea en caso de evacuación médica, disponible si nos facilitas los datos de tu seguro de viaje; no cubre hospitalización ni gastos médicos)',
-            'de' => 'Medivac-Flying-Doctors-Schutz (Luftrettung bei medizinischer Evakuierung, verfügbar, wenn Sie uns die Daten Ihrer Reiseversicherung mitteilen; Krankenhausaufenthalt und Arztkosten sind nicht gedeckt)'],
+    'copertura Medivac (eliambulanza in caso di evacuazione medica, disponibile se ci fornisci i dati della tua assicurazione di viaggio; non copre ricovero e spese mediche)'
+        => ['es' => 'cobertura Medivac (ambulancia aérea en caso de evacuación médica, disponible si nos facilitas los datos de tu seguro de viaje; no cubre hospitalización ni gastos médicos)',
+            'de' => 'Medivac-Schutz (Luftrettung bei medizinischer Evakuierung, verfügbar, wenn Sie uns die Daten Ihrer Reiseversicherung mitteilen; Krankenhausaufenthalt und Arztkosten sind nicht gedeckt)'],
     'il volo aereo internazionale (Italia-Tanzania e ritorno)' => ['es' => 'el vuelo internacional de ida y vuelta a Tanzania', 'de' => 'der internationale Flug nach Tansania und zurück'],
     'il visto d’ingresso (VISA)' => ['es' => 'el visado de entrada', 'de' => 'das Einreisevisum'],
     "l'assicurazione sanitaria obbligatoria per i visitatori in Tanzania (NIC) e a Zanzibar (ZIC)" => ['es' => 'el seguro médico obligatorio para visitantes en Tanzania (NIC) y Zanzíbar (ZIC)', 'de' => 'die obligatorische Krankenversicherung für Besucher in Tansania (NIC) und auf Sansibar (ZIC)'],
