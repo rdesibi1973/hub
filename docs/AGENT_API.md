@@ -880,7 +880,8 @@ snapshot stored for Rollback. The commission split is frozen now (consultant →
 `commission_split {split, label, source}` (see [Commercial referrers](#commercial-referrers-and-commissions)).
 **Confirmed itinerary program** (2 Dec 2026, see `iti_confirmed_program`): the preview returns `iti_programs`
 `{current, auto, candidates[]}` (`{id, title, kind, calc_file, made_at}`); `current` = already marked, `auto` = the one the confirm
-will mark (the only active final program, else the only active program). With several `candidates` pass `program_id` (ask the
+will mark (the only active final program, else the only active program). Two alternatives quoted together (`01_…_DumaShort` and
+`01_…_Pumba`, neither from a Calc) are both `candidates` and `auto` is null (4 Dec 2026). With several `candidates` pass `program_id` (ask the
 seller which one the client confirmed); without it none is marked and the request page asks. The confirm returns
 `iti_confirmed {result (kept|chosen|auto|ambiguous|none|error), program_id, candidates}`; it never fails the confirm.
 **Lost request** (Roberto, 18 Oct 2026): preview and confirm fail (400, `hint`) unless `"reopen_lost": true` — ask the
@@ -1198,19 +1199,31 @@ The itinerary program the client confirmed (2 Dec 2026; logic `modules/iti/inclu
 (published) / `draft`. Travel info, the follow-up language and the CK export (`ck_agent_api.php ?action=iti`: the other programs
 of the request are `skipped`, reason "not the confirmed program of the request") use it first.
 - GET `request_id` → `confirmed` (row or null) and `programs[]` `{id, title, status, confirmed, active, cancelled, superseded_by,
-  kind (calc|ai|sample|import|manual), kind_label, calc_file, made_at, start_date, published, language, stage}` — confirmed first,
+  kind (calc|ai|sample|import|manual), kind_label, calc_file, made_at, start_date, published, language, stage, ref_number, number, version_key}` — confirmed first,
   then active (not cancelled / superseded), newest first.
 - POST `request_id`, `program_id` → mark it; or `"unset": true` (+ `program_id?`, default the confirmed one) → remove the mark.
-  Dry-run unless `"confirm": true`. 400 on a program not of the request, cancelled, or superseded (mark the newer version).
+  Dry-run unless `"confirm": true`. 400 on a program not of the request, cancelled, or superseded (mark the newer version, or `restore` it first).
+- POST `request_id`, `program_id`, `"restore": true` (4 Dec 2026) → the program is no longer an older version (`superseded_by`
+  cleared), then the rule below is applied again → `changed`, `was_superseded_by` (null = it was not an older version),
+  `older_versions[]` (programs it replaces), `programs[]`. Dry-run unless `"confirm": true`. It does not mark the program: call
+  again without `restore`. 400 when an active program has the same `version_key` and wins (it would be an older version again
+  at once): give one its own number (`iti_update_program` `ref_number` `02_…`) or cancel the other. Request page: "Restore" link
+  next to "older version of #N".
 - Set automatically by `confirm_booking` / Confirm Safari and the group import (see `confirm_booking`). A final program
   regenerated from the same Calc keeps the mark. Logged in the request timeline (`program_update`).
-- **One program per number** (Roberto, 2 Dec 2026): a program carries the number of its Calc (`01_…_Calc.xlsx` → Ref. Number
-  `01_…`; `iti_final_from_calc` renumbers the Ref. to the Calc's number), and a request has **at most one active program per
-  number** (`number` in `programs[]`: from the Calc, else the Ref. Number). Among programs with the same number the confirmed
-  one stays (or the newest regeneration of its Calc, which takes the mark), else the newest generated from a Calc, else the
-  newest; the others become older versions (`superseded_by`, kept). Applied after `iti_create_personal`, `iti_update_program`
-  (`lead_request_id` / `ref_number`), `iti_import_program`, `iti_final_from_calc` and when a request's programs are read
-  (heals older pairs, e.g. after a folder rename); `iti_update_program` returns `changes.superseded.older_versions`.
+- **One program per number + programme** (Roberto, 2 Dec 2026; programme since 4 Dec 2026): a program carries the number of its
+  Calc (`01_…_Calc.xlsx` → Ref. Number `01_…`; `iti_final_from_calc` renumbers the Ref. to the Calc's number). Two programs are
+  versions of each other only with the same `version_key` = number + programme (`01|dumashort`), from the Calc name
+  `NN_<folder>_<Prog>_Calc.xlsx`, else from the Ref. Number `NN_<folder>_<Prog>`. The folder part, upper / lower case, punctuation and
+  a final `Safari` / `GRP` / `Gruppo` do not count, and a Copy Programs Word name equals its Calc's (`SimbaSafari_Zanzibar` =
+  `BeachSimba`). So `01_…_DumaShort` and `01_…_Pumba` are two alternatives, both active. A Ref. without programme (`01_<folder>`)
+  belongs to the only programme of that number, if there is just one.
+  A request has **at most one active program per key**: the confirmed one stays (or the newest regeneration of its Calc, which
+  takes the mark), else the newest generated from a Calc, else the newest; the others become older versions (`superseded_by`,
+  kept). Applied after `iti_create_personal`, `iti_update_program` (`lead_request_id` / `ref_number`), `iti_import_program`,
+  `iti_final_from_calc` and when a request's programs are read (heals older pairs, e.g. after a folder rename, and restores
+  programs marked as older versions of a different one, with a timeline line); `iti_update_program` returns
+  `changes.superseded.older_versions`.
 
 ### `iti_texts` (GET)
 `program_id`, `lang` (`en`|`it`|`fr`|`es`|`de`), `all?`, `from?` (source language; default: the program's display language when it

@@ -12,8 +12,10 @@
  *     request page asks).
  * A final program regenerated from the same Calc keeps the mark (iti_final.php, supersede step).
  * Program number (Roberto, 2 Dec 2026): a program carries the number of its Calc (01_…, 02_… from Copy Programs) —
- * iti_conf_number(); at most ONE active program per number in a request (iti_conf_heal_superseded(): the confirmed one
- * stays, else the newest; the others become older versions). Called after every path that creates / links a program.
+ * iti_conf_number(). Versions of each other = same number AND same programme (iti_conf_key(): "01|dumashort"; 4 Dec 2026:
+ * 01_…_DumaShort and 01_…_Pumba are two alternatives quoted together, #409 / #410). At most ONE active program per key in a
+ * request (iti_conf_heal_superseded(): the confirmed one stays, else the newest; the others become older versions). Called
+ * after every path that creates / links a program. By hand: iti_conf_restore().
  * Readers that need "the program of the booking" (Travel info, CK export, follow-up language) prefer it.
  *
  * Shared by modules/leads/request_view.php, backoffice.php (booking_service.php), group_import_service.php,
@@ -80,6 +82,7 @@ function iti_conf_programs(PDO $db, int $requestId): array {
             'language' => $lang, 'stage' => $p['stage'] ?? null,
             'ref_number' => trim((string)($p['ref_number'] ?? '')) !== '' ? trim((string)$p['ref_number']) : null,   // = the program files' name
             'number' => iti_conf_number($p),   // "01", "02"… (Calc first, else Ref. Number), null = none
+            'version_key' => iti_conf_key($p), // "01|dumashort": programs with the same key are versions of each other
         ];
     }
     usort($out, function ($a, $b) {
@@ -103,10 +106,147 @@ function iti_conf_number(array $p): ?string {
 }
 
 /**
- * One active program per number in a request (Roberto, 2 Dec 2026: two "01" programs confuse everyone). Among the
- * active client programs with the same number: the confirmed one stays — or the newest regeneration of its own Calc,
- * which takes the mark —, else the newest generated from a Calc, else the newest; the others are marked replaced by it
- * (older versions, kept for history).
+ * Programme of a program, as a key to compare ("dumashort"), from its Calc file (NN_<folder>_<Prog>_Calc.xlsx), else from its
+ * Ref. Number (NN_<folder>_<Prog>); '' when the name has no programme part ("01_Name(Agency-Agent)"). The folder part is
+ * ignored (folders are renamed). Letters and digits only, lower case, without a trailing Safari / GRP / Gruppo; a Word name of
+ * Copy Programs gives the key of its Calc (std_programs.php: "SimbaSafari_Zanzibar" = "BeachSimba").
+ */
+function iti_conf_programme(array $p): string {
+    foreach ([basename(trim((string)($p['source_calc_path'] ?? ''))), trim((string)($p['ref_number'] ?? ''))] as $s) {
+        if ($s === '') continue;
+        $s = preg_replace('/(_calc)?\.xlsx$/i', '', $s);
+        $s = preg_replace('/^\d{1,3}_/', '', $s);
+        // Group template "…_GRUPPI-Giove(Roberto)": the "(…)" after the programme is not the folder's one.
+        if (preg_match('/^(.*\).*[^)_\s])\([^()]*\)\s*$/', $s, $m)) $s = $m[1];
+        $pos = strrpos($s, ')');
+        if ($pos !== false) $s = substr($s, $pos + 1);
+        else {   // no "(agency)": <folder>_<Prog>
+            $s = preg_replace('/^\d{2}_\d{2}[A-Z]{3}_/', '', $s);
+            $u = strpos($s, '_');
+            $s = $u === false ? '' : substr($s, $u);
+        }
+        // Copies made in a confirmed folder may carry its dates and status tags.
+        $s = preg_replace('/_(?:(?:START|MIDT?|END)\d{1,2}[A-Z]{3}(?:\d{4})?|CONFIRMED|PROVISIONAL|CANCELL?ED|BALANCE[-_]CASH|BALANCE|DEPOSIT|PROGRESS|PAID|CK)(?=_|$)/', '', $s);
+        $k = iti_conf_programme_norm($s);
+        if ($k === '') continue;
+        return iti_conf_programme_words()[$k] ?? $k;
+    }
+    return '';
+}
+
+function iti_conf_programme_norm(string $s): string {
+    $k = preg_replace('/[^a-z0-9]+/', '', strtolower($s));
+    while (preg_match('/^(.+?)(?:safari|grp|gruppo)$/', $k, $m)) $k = $m[1];
+    return $k;
+}
+
+/** Word name → Calc name of the Copy Programs templates, where the two differ (std_programs.php), as programme keys. */
+function iti_conf_programme_words(): array {
+    static $map = null;
+    if ($map !== null) return $map;
+    $map = [];
+    try {
+        foreach ((array)(require __DIR__ . '/../../leads/includes/std_programs.php') as $progs) {
+            foreach ($progs as $files) {
+                $names = []; $calc = null;
+                foreach ($files as $f) {
+                    foreach (array_merge([$f['dst']], (array)($f['old'] ?? [])) as $d) {
+                        $k = iti_conf_programme_norm(preg_replace('/(\([^()]*\))?(_calc)?\.(xlsx|docx?)$/i', '', $d));
+                        if ($calc === null && preg_match('/\.xlsx$/i', $d)) $calc = $k;
+                        $names[] = $k;
+                    }
+                }
+                if ($calc !== null) foreach ($names as $k) if ($k !== $calc && !isset($map[$k])) $map[$k] = $calc;
+            }
+        }
+    } catch (Throwable $e) { error_log('iti_conf_programme_words: ' . $e->getMessage()); }
+    return $map;
+}
+
+/** "01|dumashort" (number | programme), "01|" = programme unknown, null = no number. */
+function iti_conf_key(array $p): ?string {
+    $n = iti_conf_number($p);
+    return $n === null ? null : $n . '|' . iti_conf_programme($p);
+}
+
+/** Different programs for sure: another number, or the same number and two known, different programmes. */
+function iti_conf_keys_differ(?string $a, ?string $b): bool {
+    if ($a === null || $b === null || $a === $b) return false;
+    list($na, $pa) = explode('|', $a, 2);
+    list($nb, $pb) = explode('|', $b, 2);
+    return $na !== $nb || ($pa !== '' && $pb !== '' && $pa !== $pb);
+}
+
+/**
+ * What the one-active-program-per-key rule does on the programs of a request (rows of iti_programs). No DB.
+ * 'restore' = [id => superseded_by]: marked as older versions of a different program (the rule before 4 Dec 2026 compared
+ * the number only); 'groups' = [{key, keep, old[], move (the confirmed mark goes to keep), why}].
+ * Among the active programs with the same key: the confirmed one stays — or the newest regeneration of its own Calc, which
+ * takes the mark —, else the newest generated from a Calc (a copy of a sample must not hide it), else the newest.
+ * A program whose name has no programme belongs to the only programme of its number; with several it stays on its own.
+ */
+function iti_conf_plan(array $rows): array {
+    $byId = [];
+    foreach ($rows as $p) if (($p['program_type'] ?? 'personal') !== 'sample') $byId[(int)$p['id']] = $p;
+    krsort($byId);   // newest first
+    $restore = []; $byNum = [];
+    foreach ($byId as $id => $p) {
+        if (($p['status'] ?? '') === 'cancelled') continue;
+        $key = iti_conf_key($p);
+        $by  = (int)($p['superseded_by'] ?? 0);
+        if ($by) {
+            if (!isset($byId[$by]) || !iti_conf_keys_differ($key, iti_conf_key($byId[$by]))) continue;
+            $restore[$id] = $by;
+            $p['status'] = '';   // a mark left on an older version does not come back with it
+        }
+        if ($key === null) continue;
+        list($num, $prog) = explode('|', $key, 2);
+        $byNum[$num][$prog][$id] = $p;
+    }
+    $calcOf = function ($p) { return strtolower(basename(trim((string)($p['source_calc_path'] ?? '')))); };
+    $groups = [];
+    foreach ($byNum as $num => $progs) {
+        if (isset($progs['']) && count($progs) === 2) {
+            $un = $progs['']; unset($progs['']);
+            $k  = array_key_first($progs);
+            $progs[$k] += $un;
+            krsort($progs[$k]);
+        }
+        foreach ($progs as $prog => $ps) {
+            if (count($ps) < 2) continue;
+            $conf = null;
+            foreach ($ps as $p) if ($p['status'] === 'confirmed') { $conf = $p; break; }
+            $keep = reset($ps);
+            foreach ($ps as $p) if ($calcOf($p) !== '') { $keep = $p; break; }
+            if ($conf) {
+                $keep = $conf;
+                if ($calcOf($conf) !== '') foreach ($ps as $p) if ($calcOf($p) === $calcOf($conf)) { $keep = $p; break; }   // its newest regeneration
+            }
+            $new  = (int)$keep['id'];
+            $move = $conf && (int)$conf['id'] !== $new;
+            $groups[] = ['key' => $num . '|' . $prog, 'keep' => $new, 'old' => array_values(array_diff(array_keys($ps), [$new])), 'move' => $move,
+                         'why' => $conf && !$move ? 'the confirmed program stays.' : ($calcOf($keep) !== '' ? 'the newest generated from the Calc stays.' : 'the newest stays.')];
+        }
+    }
+    return ['restore' => $restore, 'groups' => $groups];
+}
+
+function iti_conf_rows(PDO $db, int $requestId): array {
+    $st = $db->prepare('SELECT * FROM iti_programs WHERE lead_request_id = ? ORDER BY id DESC');
+    $st->execute([$requestId]);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Clear superseded_by of a program. A confirmed mark left on it from before does not come back. */
+function iti_conf_unsupersede(PDO $db, int $programId): void {
+    $db->prepare('UPDATE iti_programs SET superseded_by = NULL, superseded_at = NULL, status = CASE WHEN status = \'confirmed\' THEN '
+                 . iti_conf_unmarked_status_sql() . ' ELSE status END WHERE id = ?')->execute([$programId]);
+}
+
+/**
+ * One active program per number + programme in a request (Roberto, 2 Dec 2026: two "01" programs confuse everyone; 4 Dec 2026:
+ * only when they are the same programme): iti_conf_plan() applied. The older ones are marked replaced (kept for history);
+ * programs wrongly marked as older versions of a different program become active again.
  * Also heals the finals left active before 2 Dec 2026 next to a newer one of the same Calc (folder renamed: #379 / #447).
  * Called when a request's programs are read and after every path that creates / links a program. Idempotent, never
  * throws. Returns the ids marked superseded.
@@ -115,47 +255,64 @@ function iti_conf_heal_superseded(PDO $db, int $requestId): array {
     $done = [];
     if ($requestId <= 0) return $done;
     try {
-        $st = $db->prepare("SELECT * FROM iti_programs WHERE lead_request_id = ? AND superseded_by IS NULL AND status <> 'cancelled'
-                             AND program_type <> 'sample' ORDER BY id DESC");
-        $st->execute([$requestId]);
-        $byNum = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
-            $n = iti_conf_number($p);
-            if ($n !== null) $byNum[$n][] = $p;   // newest first
+        $plan = iti_conf_plan(iti_conf_rows($db, $requestId));
+        foreach ($plan['restore'] as $id => $by) {
+            iti_conf_unsupersede($db, $id);
+            iti_conf_log($requestId, $id, 'Program #' . $id . ' is not an older version of #' . $by . ' (different program): restored', '', '');
         }
-        foreach ($byNum as $num => $ps) {
-            if (count($ps) < 2) continue;
-            $calcOf = function ($p) { return strtolower(basename(trim((string)($p['source_calc_path'] ?? '')))); };
-            $conf = null;
-            foreach ($ps as $p) if ($p['status'] === 'confirmed') { $conf = $p; break; }
-            // No confirmed one: the newest generated from the Calc of that number (a copy of a sample must not hide it), else the newest.
-            $keep = $ps[0];
-            foreach ($ps as $p) if ($calcOf($p) !== '') { $keep = $p; break; }
-            if ($conf) {
-                $keep = $conf;
-                if ($calcOf($conf) !== '') foreach ($ps as $p) if ($calcOf($p) === $calcOf($conf)) { $keep = $p; break; }   // its newest regeneration
-            }
-            $new = (int)$keep['id'];
-            $old = [];
-            foreach ($ps as $p) if ((int)$p['id'] !== $new) $old[] = (int)$p['id'];
-            $in = implode(',', $old);
+        foreach ($plan['groups'] as $g) {
+            $new = $g['keep']; $old = $g['old'];
+            $in  = implode(',', $old);
             $db->prepare("UPDATE iti_programs SET superseded_by = ?, superseded_at = ? WHERE id IN ($in)")->execute([$new, date('Y-m-d H:i:s')]);
-            $moved = $conf && (int)$conf['id'] !== $new;
-            if ($moved) {
+            if ($g['move']) {
                 $db->exec('UPDATE iti_programs SET status = ' . iti_conf_unmarked_status_sql() . " WHERE status = 'confirmed' AND id IN ($in)");
                 $db->prepare("UPDATE iti_programs SET status = 'confirmed' WHERE id = ?")->execute([$new]);
             }
-            iti_conf_log($requestId, $new, 'Program ' . $num . ': #' . $new . ' is the current one; older version' . (count($old) > 1 ? 's' : '') . ' #' . implode(', #', $old),
-                         'One program per number (Calc ' . $num . '_…): ' . ($conf && !$moved ? 'the confirmed program stays.'
-                             : ($calcOf($keep) !== '' ? 'the newest generated from the Calc stays.' : 'the newest stays.')),
-                         $moved ? 'The confirmed mark moved to #' . $new . ' (same Calc, regenerated).' : '');
+            iti_conf_log($requestId, $new, 'Program ' . strstr($g['key'], '|', true) . ': #' . $new . ' is the current one; older version' . (count($old) > 1 ? 's' : '') . ' #' . implode(', #', $old),
+                         'Same number and same program: ' . $g['why'],
+                         $g['move'] ? 'The confirmed mark moved to #' . $new . ' (same Calc, regenerated).' : '');
             $done = array_merge($done, $old);
         }
     } catch (Throwable $e) { error_log('iti_conf_heal_superseded #' . $requestId . ': ' . $e->getMessage()); }
     return $done;
 }
 
-/** After a program was created / linked / renumbered: the one-per-number rule on its request. Never throws. */
+/**
+ * Undo "older version" by hand: $programId becomes active again, then the rule is applied. Refused (InvalidArgumentException)
+ * when the program is not an older version, is cancelled, or the rule would mark it again at once (same number and program
+ * as an active one that wins). $go false = only check. Returns ['changed', 'program_id', 'was_superseded_by', 'older_versions' => ids it replaces].
+ */
+function iti_conf_restore(PDO $db, int $requestId, int $programId, string $how = 'hub', bool $go = true): array {
+    iti_conf_heal_superseded($db, $requestId);
+    $rows = iti_conf_rows($db, $requestId);
+    $by = null;
+    foreach ($rows as $i => $p) {
+        if ((int)$p['id'] !== $programId || ($p['program_type'] ?? 'personal') === 'sample') continue;
+        if ($p['status'] === 'cancelled') throw new InvalidArgumentException('Program #' . $programId . ' is cancelled');
+        $by = (int)($p['superseded_by'] ?? 0);
+        $rows[$i]['superseded_by'] = null;
+        if ($p['status'] === 'confirmed') $rows[$i]['status'] = '';
+    }
+    if ($by === null) throw new InvalidArgumentException('Program #' . $programId . ' is not a client program of request #' . $requestId);
+    if (!$by) return ['changed' => false, 'program_id' => $programId, 'was_superseded_by' => null, 'older_versions' => []];
+    $older = [];
+    foreach (iti_conf_plan($rows)['groups'] as $g) {
+        if (in_array($programId, $g['old'], true)) {
+            throw new InvalidArgumentException('Program #' . $programId . ' has the same number and program as #' . $g['keep']
+                . ', the current one: it stays an older version. To keep both, give one of them its own number (Ref. Number 02_…); to use this one instead, cancel #' . $g['keep'] . ' first');
+        }
+        if ($g['keep'] === $programId) $older = $g['old'];
+    }
+    if ($go) {
+        iti_conf_unsupersede($db, $programId);
+        iti_conf_log($requestId, $programId, 'Program #' . $programId . ' restored (was an older version of #' . $by . ')',
+                     $how === 'agent' ? 'By Claude (Agent API)' : 'Restored on the request page', '');
+        iti_conf_heal_superseded($db, $requestId);
+    }
+    return ['changed' => $go, 'program_id' => $programId, 'was_superseded_by' => $by, 'older_versions' => $older];
+}
+
+/** After a program was created / linked / renumbered: the one-per-number-and-programme rule on its request. Never throws. */
 function iti_conf_after_change(PDO $db, int $programId): array {
     try {
         $st = $db->prepare('SELECT lead_request_id FROM iti_programs WHERE id = ?');
@@ -189,7 +346,15 @@ function iti_conf_set(PDO $db, int $requestId, int $programId, string $how = 'hu
     foreach ($progs as $x) if ($x['id'] === $programId) $p = $x;
     if (!$p) throw new InvalidArgumentException('Program #' . $programId . ' is not a client program of request #' . $requestId);
     if ($p['cancelled']) throw new InvalidArgumentException('Program #' . $programId . ' is cancelled');
-    if ($p['superseded_by']) throw new InvalidArgumentException('Program #' . $programId . ' was replaced by #' . $p['superseded_by'] . ' (regenerated from the same Calc): mark that one');
+    if ($p['superseded_by']) {
+        $by = null;
+        foreach ($progs as $x) if ($x['id'] === $p['superseded_by']) $by = $x;
+        if ($by && $p['calc_file'] !== null && $by['calc_file'] !== null && strcasecmp($p['calc_file'], $by['calc_file']) === 0) {
+            throw new InvalidArgumentException('Program #' . $programId . ' was replaced by #' . $by['id'] . ' (regenerated from the same Calc): mark that one');
+        }
+        throw new InvalidArgumentException('Program #' . $programId . ' was marked as an older version of #' . $p['superseded_by']
+            . ': mark that one, or restore #' . $programId . ' first (request page "Restore", Agent API iti_confirmed_program "restore": true)');
+    }
 
     $others = [];
     foreach ($progs as $x) if ($x['id'] !== $programId && $x['status'] === 'confirmed') $others[] = $x['id'];

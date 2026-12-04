@@ -63,7 +63,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | Azione | Metodo | Parametri principali | Note | Riga |
 |---|---|---|---|---|
 | confirm_preview | POST | `request_id`, `start`, `end`, `mid`, `dest`, `grp` (NONE/CREATE/ADD), `grp_code`, `grp_program` | Calc checks L560 | L566 |
-| confirm_booking | POST D | come confirm_preview + `confirm` | | L598 |
+| confirm_booking | POST D | come confirm_preview + `confirm`, `program_id` (programma ITI confermato dal cliente: da passare se `iti_programs.candidates` ne ha più di uno) | | L598 |
 | send_booking_email | POST | `request_id` (Booked) | | L620 |
 | rollback_booking | POST | `request_id` | annulla una conferma | L637 |
 | rename_folder | POST D | `request_id*`, `new_name*` | | L644 |
@@ -77,6 +77,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | Azione | Metodo | Parametri principali | Note | Riga |
 |---|---|---|---|---|
 | iti_programs | GET | `q`, `type` (sample/personal), `lead_request_id` | | L904 |
+| iti_confirmed_program | GET / POST D | `request_id`, `program_id` (segna il confermato), `unset`, `restore` (non è più una versione vecchia) | versioni = stesso numero **e** stesso programma (`version_key`); 01 Duma e 01 Pumba sono alternative | L1196 |
 | iti_samples | GET | `q` | id, code Calc, titolo, giorni | L942 |
 | iti_program | GET | `program_id`, `lang` | controllo giorni/lodge/prezzi, `links.preview` | L945 |
 | iti_document | GET | `program_id`, `format` (docx/pdf/guide), `lang`, `save`, `request_id`/`folder_path`, `overwrite`, `save_as` | risposta in base64: decodificala in un file, **non stamparla** | L1002 |

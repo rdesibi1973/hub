@@ -152,12 +152,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($cr['unmarked']) $tMsg = ($tMsg ?? '') . ' Confirmed program of request #' . $confLead . '; no longer confirmed: #' . implode(', #', $cr['unmarked']) . '.';
             } catch (InvalidArgumentException $e) { $tMsg = ($tMsg ?? '') . ' ' . $e->getMessage() . '.'; }
         }
-        // One program per number (01, 02…) in the request: Ref. Number or request link may have changed.
+        // One program per number + programme (01_…_Duma) in the request: Ref. Number or request link may have changed.
         if ($confLead && $program['program_type'] === 'personal') {
             require_once __DIR__ . '/includes/iti_confirmed_service.php';
             $sup = iti_conf_after_change($db, $id);
-            if (in_array($id, $sup, true)) $tMsg = ($tMsg ?? '') . ' Another program of request #' . $confLead . ' has the same number: this one is now an older version.';
-            elseif ($sup) $tMsg = ($tMsg ?? '') . ' Same number as #' . implode(', #', $sup) . ': ' . (count($sup) > 1 ? 'they are' : 'it is') . ' now an older version.';
+            if (in_array($id, $sup, true)) $tMsg = ($tMsg ?? '') . ' Another program of request #' . $confLead . ' has the same number and program: this one is now an older version.';
+            elseif ($sup) $tMsg = ($tMsg ?? '') . ' Same number and program as #' . implode(', #', $sup) . ': ' . (count($sup) > 1 ? 'they are' : 'it is') . ' now an older version.';
         }
         // Language changed on a client program: the texts it does not have in the new language, translated with AI (30 Nov 2026).
         $newLang = (string)($_POST['display_language'] ?? '');

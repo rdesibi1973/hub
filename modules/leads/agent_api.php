@@ -2090,7 +2090,8 @@ try {
     }
 
     // ── Confirmed itinerary program of a request (iti_confirmed_service.php) ──
-    // GET: request_id → confirmed + programs. POST: program_id (mark) or "unset": true (remove the mark); dry-run unless confirm.
+    // GET: request_id → confirmed + programs. POST: program_id (mark) or "unset": true (remove the mark)
+    // or program_id + "restore": true (no longer an older version); dry-run unless confirm.
     case 'iti_confirmed_program': {
         require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
         $r = agent_request($db, $in['request_id'] ?? 0);
@@ -2100,6 +2101,18 @@ try {
         $conf  = iti_conf_get($db, $rid, $progs);
         $pid   = (int)($in['program_id'] ?? 0);
         $unset = !empty($in['unset']);
+        $restore = !empty($in['restore']);
+        if ($restore) {
+            agent_require_method('POST');
+            if (!$pid || $unset) agent_fail('restore: pass program_id (and not unset)', 400);
+            $go = !empty($in['confirm']);
+            try { $res = iti_conf_restore($db, $rid, $pid, 'agent', $go); }
+            catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400, ['programs' => $progs]); }
+            if ($res['was_superseded_by'] === null) $msg = 'Program #' . $pid . ' is not an older version: nothing to restore.';
+            else $msg = $go ? 'Program #' . $pid . ' is active again.' : 'Dry run — nothing saved. Resend with "confirm": true.';
+            agent_out(['ok' => true, 'dry_run' => !$go, 'request_id' => $rid] + $res
+                      + ['message' => $msg, 'programs' => $go ? iti_conf_programs($db, $rid) : $progs]);
+        }
         if (!$pid && !$unset) agent_out(['ok' => true, 'request_id' => $rid, 'confirmed' => $conf, 'programs' => $progs]);
         agent_require_method('POST');
         if ($unset && !$pid) $pid = $conf ? $conf['id'] : 0;

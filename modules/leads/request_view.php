@@ -345,6 +345,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_iti_conf'])) {
             if ($_POST['action_iti_conf'] === 'unset') {
                 iti_conf_unset($db, $id, $pid);
                 flash('Program #' . $pid . ' is no longer marked as confirmed.', 'success');
+            } elseif ($_POST['action_iti_conf'] === 'restore') {
+                $cr = iti_conf_restore($db, $id, $pid);
+                flash('Program #' . $pid . ' is active again.'
+                      . ($cr['older_versions'] ? ' Now older versions: #' . implode(', #', $cr['older_versions']) . '.' : ''), 'success');
             } else {
                 $cr = iti_conf_set($db, $id, $pid);
                 flash('Program #' . $pid . ' marked as the confirmed one.'
@@ -1203,7 +1207,17 @@ try {
           </div>
           <div style="font-size:.72rem;color:var(--grey-mid);margin-top:2px;">
             <?= h(implode(' · ', $src)) ?>
-            <?php if ($ip['superseded_by']): ?> · <em>replaced by #<?= (int)$ip['superseded_by'] ?></em><?php endif; ?>
+            <?php if ($ip['superseded_by']): ?> · <em>older version of #<?= (int)$ip['superseded_by'] ?></em>
+            <?php if (!$ip['cancelled']): ?>
+            <form method="POST" style="display:inline;margin:0">
+              <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action_iti_conf" value="restore">
+              <input type="hidden" name="program_id" value="<?= (int)$ip['id'] ?>">
+              · <button type="submit" title="Not an older version: make it an active program again"
+                      style="border:0;background:none;padding:0;font:inherit;color:#1F5FA8;text-decoration:underline;cursor:pointer;">Restore</button>
+            </form>
+            <?php endif; ?>
+            <?php endif; ?>
           </div>
         </td>
         <td style="padding:8px 14px;color:var(--grey-mid);font-size:.8rem;white-space:nowrap;"><?= $ip['start_date'] ? date('d M Y', strtotime($ip['start_date'])) : '—' ?></td>
