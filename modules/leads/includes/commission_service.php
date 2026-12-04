@@ -12,7 +12,7 @@
  *  - Resolution of a request:  snapshot (requests.commission_split_json, taken at confirmation)
  *      → its agency contact (agency_contacts.referrer_split_json, from referrer_from)
  *      → the agency default (agencies.referrer_split_json; NULL = from agencies.type)
- *      → the folder tag (-PS / -LAM) when the request has no agency_id → none.
+ *      → the folder tag (-PS / -LAM / -ELE) when the request has no agency_id → none.
  *    NULL on a contact = "agency default"; "[]" = explicitly no commission.
  *  - The snapshot is taken by Confirm Safari (bs_confirm_commit()) and the group import; afterwards the
  *    booking keeps its split even if the contact's referrer changes. Roberto can change it
@@ -22,11 +22,13 @@
  *    (Promoservice) gets nothing on a cancelled booking (status Cancelled / _CANCELLED = all penalty); a cancellation
  *    line inside a live trip stays in the base (Roberto, 27 Nov 2026).
  *  - Lamprati counts per semester (commercial_referrers.period = semester).
- *  - agencies.type (savannah | promoservice | lamprati) stays for the folder suffix and old reports; a default split
+ *  - agencies.type (savannah | promoservice | lamprati | elena) stays for the folder suffix and old reports; a default split
  *    that does not match it gets a warning, the type is never changed from here.
  *
  * Tables / columns: migrations/088_commission_referrers.sql, also created on first use by comm_schema().
  */
+
+require_once __DIR__ . '/agency_service.php';   // agency_types(), agency_type_schema()
 
 // Bookings before this date make a consultant "existing" (LabTravel: existing → Promoservice 5 %, new → 2.5 + 2.5).
 // Proposed in the handoff of 27 Nov 2026 — Roberto to confirm (override in includes/config.php).
@@ -71,10 +73,13 @@ function comm_schema(PDO $db): void {
                              VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)");
         foreach ([[1, 'Promoservice', 'rep', 5.0, 0, 'month', 'promoservice'],
                   [2, 'Lamprati', 'rep', 3.0, 1, 'semester', 'lamprati'],
-                  [3, 'Elena Perfetti', 'internal', 5.0, 1, 'month', null]] as $s) {
+                  [3, 'Elena Perfetti', 'internal', 5.0, 1, 'month', 'elena']] as $s) {
             try { $ins->execute(array_merge($s, [$now])); } catch (PDOException $e) { /* seeded by a parallel request */ }
         }
     }
+    // Elena is a network of her own since 4 Dec 2026 (agencies.type elena, suffix -ELE): seeded without a type before.
+    $db->exec("UPDATE commercial_referrers SET agency_type = 'elena' WHERE id = 3 AND name LIKE 'Elena%' AND agency_type IS NULL");
+    agency_type_schema($db);
     $want = [
         'agencies'        => ['referrer_split_json' => 'TEXT NULL'],
         'agency_contacts' => ['referrer_split_json' => 'TEXT NULL', 'referrer_from' => 'DATE NULL', 'referrer_note' => 'VARCHAR(500) NULL'],
@@ -271,11 +276,12 @@ function comm_type_split(PDO $db, string $type): array {
     return $out;
 }
 
-/** Folder tag "Short-PS-Agent" / "Short-LAM-Agent" (folder_agency()) → agency type, else ''. */
+/** Folder tag "Short-PS-Agent" / "Short-LAM-Agent" / "Short-ELE-Agent" (folder_agency()) → agency type, else ''. */
 function comm_tag_type(?string $tag): string {
     $tag = (string)$tag;
-    if (preg_match('/-PS(-|$)/i', $tag)) return 'promoservice';
-    if (preg_match('/-LAM(-|$)/i', $tag)) return 'lamprati';
+    foreach (array_filter(agency_types()) as $type => $suffix) {
+        if (preg_match('/' . preg_quote($suffix, '/') . '(-|$)/i', $tag)) return $type;
+    }
     return '';
 }
 
@@ -378,7 +384,7 @@ function comm_agency_type_warning(PDO $db, array $agency, array $split): ?string
         return 'Agency type is ' . $type . ' (folder suffix) but its default split has no ' . $type . ' referrer — check the type on Edit.';
     }
     if ($type === 'savannah' && $types) {
-        return 'Default split has ' . $types[0] . ' but the agency type is savannah (no -PS / -LAM suffix) — change the type on Edit if the folders must carry it.';
+        return 'Default split has ' . $types[0] . ' but the agency type is savannah (no ' . (agency_types()[$types[0]] ?? 'network') . ' suffix) — change the type on Edit if the folders must carry it.';
     }
     return null;
 }
@@ -580,7 +586,7 @@ function comm_resolve(PDO $db, array $r, bool $ignoreSnapshot = false): array {
 /**
  * The request's own folder tag (practice_code "(Short-PS-Agent)", for a GRP member its subfolder) against its split:
  * "-PS" folder whose agency gives no Promoservice (e.g. a member stored with the group's agency), or a Promoservice /
- * Lamprati agency whose folder has no suffix. Warning text or null.
+ * Lamprati / Elena agency whose folder has no suffix. Warning text or null.
  */
 function comm_tag_warning(PDO $db, array $r, array $split): ?string {
     if (!preg_match('/\(([^)]+)\)/', (string)($r['practice_code'] ?? ''), $m)) return null;
@@ -590,7 +596,7 @@ function comm_tag_warning(PDO $db, array $r, array $split): ?string {
     $types = [];
     foreach ($split as $e) if (!empty($refs[$e['referrer_id']]['agency_type'])) $types[] = $refs[$e['referrer_id']]['agency_type'];
     $agency = comm_agency($db, (int)($r['agency_id'] ?? 0));
-    $suffix = ['promoservice' => '-PS', 'lamprati' => '-LAM'];
+    $suffix = array_filter(agency_types());
     if ($tagType !== '' && !in_array($tagType, $types, true)) {
         return 'The folder says ' . $suffix[$tagType] . ' but the request\'s agency (' . ($agency['nome'] ?? 'none') . ') gives no '
              . $tagType . ' commission — check the agency of the request.';

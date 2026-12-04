@@ -9,7 +9,7 @@
  *   any "EleonoraOngaro" (blog referral, e.g. "(Nuru-EleonoraOngaro)", "(Anderson_EleonoraOngaro)") → direct
  *   "(Nuru-Trekk)" / "(Roberto-Trek)" / "-Tekk" (trekking clients)  → direct
  *   "(AgencyShort-…-Agent)", first token = exactly one agency (short_name without its
- *   -PS / -LAM suffix, or name, compared without spaces/punctuation), or a token in
+ *   -PS / -LAM / -ELE suffix, or name, compared without spaces/punctuation), or a token in
  *   $aliases (folder spellings checked by hand, Oct 2026)  → agency + agency_id
  *   "(Agent-…-Agency)" (agent first, e.g. "(Sultan-Yeadimtravel)", "(Roberto-LAM-CREO)"):
  *   the first later token naming one agency                → agency + agency_id
@@ -58,10 +58,10 @@ $directTokens = ['capri', 'robertocapri'];
 // Agents whose "(Agent-Trek)" folders are direct trekking clients.
 $trekAgents = ['nuru', 'roberto'];
 
-// Agency lookup (active agencies): normalised short_name (minus -PS / -LAM) / name → agency ids
+// Agency lookup (active agencies): normalised short_name (minus -PS / -LAM / -ELE) / name → agency ids
 $agencyIdx = [];
 foreach ($pdo->query("SELECT id, nome, short_name FROM agencies WHERE attiva = 1") as $a) {
-    foreach ([preg_replace('/-(PS|LAM)$/i', '', (string)$a['short_name']), $a['nome']] as $k) {
+    foreach ([preg_replace('/-(PS|LAM|ELE)$/i', '', (string)$a['short_name']), $a['nome']] as $k) {
         if (trim((string)$k) !== '') $agencyIdx[$norm($k)][(int)$a['id']] = true;
     }
 }
@@ -105,7 +105,7 @@ foreach ($rows as $r) {
             elseif (($id = $agencyOf($tokens[0])) !== null) { $channel = 'agency'; $agencyId = $id; }
             elseif (isset($agentIdx[$tok])) {   // "(Agent-…-Agency)"
                 foreach (array_slice($tokens, 1) as $t) {
-                    if (in_array(strtoupper($t), ['PS', 'LAM'], true)) continue;
+                    if (in_array(strtoupper($t), ['PS', 'LAM', 'ELE'], true)) continue;
                     if (($id = $agencyOf($t)) !== null) { $channel = 'agency'; $agencyId = $id; break; }
                 }
             }

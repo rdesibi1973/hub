@@ -11,22 +11,52 @@
 
 /** Agency types (radio on the Agencies page) => short_name suffix. */
 function agency_types(): array {
-    return ['savannah' => '', 'promoservice' => '-PS', 'lamprati' => '-LAM'];
+    return ['savannah' => '', 'promoservice' => '-PS', 'lamprati' => '-LAM', 'elena' => '-ELE'];
+}
+
+/** $short with the suffix of $type: any network suffix (-PS / -LAM / -ELE) already there is replaced, never doubled. */
+function agency_with_suffix(string $short, string $type): string {
+    $types = agency_types();
+    $all   = implode('|', array_map('preg_quote', array_filter($types)));
+    return preg_replace('/(?:' . $all . ')$/', '', $short) . ($types[$type] ?? '');
+}
+
+/**
+ * agencies.type is an ENUM on the server: add the types of agency_types() it lacks ('elena', 4 Dec 2026; migration 093).
+ * Once per PHP request, called by comm_schema(). false = a type is still missing (the ALTER failed).
+ */
+function agency_type_schema(PDO $db): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $col = (string)$db->query("SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                               AND TABLE_NAME = 'agencies' AND COLUMN_NAME = 'type'")->fetchColumn();
+    if (stripos($col, 'enum(') !== 0) return $ok = true;
+    $add = '';
+    foreach (array_keys(agency_types()) as $t) if (strpos($col, "'" . $t . "'") === false) $add .= ",'" . $t . "'";
+    if ($add === '') return $ok = true;
+    try {
+        $db->exec('ALTER TABLE agencies MODIFY COLUMN type ' . substr($col, 0, -1) . $add . ") NOT NULL DEFAULT 'savannah'");
+        return $ok = true;
+    } catch (PDOException $e) {
+        error_log('agency_type_schema: ' . $e->getMessage());
+        return $ok = false;
+    }
 }
 
 /**
  * Short name used in folder tags: given, or CamelCase of the name ("eko spostamenti" →
- * "EkoSpostamenti"); any -PS / -LAM is stripped and the type's suffix applied.
+ * "EkoSpostamenti"); any -PS / -LAM / -ELE is stripped and the type's suffix applied.
+ * A word in capitals is kept when the rest of the name is not ("ILV Travel" → "ILVTravel", "MRH GROUP" → "MrhGroup").
  */
 function agency_short_name(string $nome, string $short, string $type): string {
     $short = trim($short);
     if ($short === '') {
-        $short = preg_replace_callback('/(?:^|\s+|-)(\S)/', function ($m) { return strtoupper($m[1]); }, strtolower(trim($nome)));
-        $short = preg_replace('/[\s-]+/', '', $short);
+        $mixed = $nome !== strtoupper($nome);
+        foreach (preg_split('/[\s-]+/', trim($nome), -1, PREG_SPLIT_NO_EMPTY) as $w) {
+            $short .= $mixed && $w === strtoupper($w) ? $w : ucfirst(strtolower($w));
+        }
     }
-    $short = preg_replace('/-PS$|-LAM$/', '', $short);
-    $types = agency_types();
-    return $short . ($types[$type] ?? '');
+    return agency_with_suffix($short, $type);
 }
 
 /** Name / short name reduced to lower-case letters and digits, for duplicate checks. */
@@ -51,8 +81,33 @@ function agency_duplicates(PDO $db, string $nome, string $short): array {
 }
 
 /**
+ * Agency named by a folder tag "Short-Agent" / "Short-PS-Agent" / "Short-ELE-Agent" (first token = short name or name,
+ * ignoring case and hyphens). The short name may be stored with or without its network suffix; the one equal to the
+ * tag wins. Row id, nome, address, or null. Used by invoices/invoice_add.php (Bill To).
+ */
+function agency_by_folder_tag(PDO $db, string $tag): ?array {
+    $parts = array_map('trim', explode('-', $tag));
+    $token = strtolower($parts[0]);
+    if ($token === '' || in_array($token, ['drct', 'sb'], true)) return null;
+    $sfx = [];
+    foreach (array_filter(agency_types()) as $s) $sfx[] = strtolower(ltrim($s, '-'));
+    $net  = strtolower($parts[1] ?? '');
+    $want = $token . (in_array($net, $sfx, true) ? $net : '');
+    $keys = [$token];
+    foreach ($sfx as $s) $keys[] = $token . $s;
+    $st = $db->prepare("SELECT id, nome, COALESCE(address,'') AS address FROM agencies
+                        WHERE REPLACE(LOWER(short_name),'-','') IN (" . implode(',', array_fill(0, count($keys), '?')) . ")
+                           OR REPLACE(LOWER(nome),'-','') = ?
+                        ORDER BY CASE WHEN REPLACE(LOWER(short_name),'-','') = ? THEN 0
+                                      WHEN REPLACE(LOWER(short_name),'-','') = ? OR REPLACE(LOWER(nome),'-','') = ? THEN 1 ELSE 2 END, id
+                        LIMIT 1");
+    $st->execute(array_merge($keys, [$token, $want, $token, $token]));
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/**
  * Check (and, unless $dryRun, insert) a new agency.
- * $f: nome*, short_name, type (savannah|promoservice|lamprati; other → savannah), address, email.
+ * $f: nome*, short_name, type (savannah|promoservice|lamprati|elena; other → savannah), address, email.
  * Returns ok, error, error_code (name|email|short_name|duplicate|db), agency {id?, nome, short_name, type, address, email},
  * duplicates[] (on error_code duplicate).
  */
@@ -82,6 +137,9 @@ function agency_create(PDO $db, array $f, bool $dryRun = false): array {
         return array_merge($res, ['error' => 'Agency "' . $dup[0]['nome'] . '" already exists.', 'error_code' => 'duplicate', 'duplicates' => $dup]);
     }
     if ($dryRun) return array_merge($res, ['ok' => true]);
+    if ($type !== 'savannah' && !agency_type_schema($db)) {
+        return array_merge($res, ['error' => 'Database error: the agency type "' . $type . '" is not available.', 'error_code' => 'db']);
+    }
     try {
         $db->prepare('INSERT INTO agencies (nome, short_name, type, attiva, address, email) VALUES (?, ?, ?, 1, ?, ?)')
            ->execute([$nome, $short, $type, $res['agency']['address'], $res['agency']['email']]);
@@ -96,7 +154,7 @@ function agency_create(PDO $db, array $f, bool $dryRun = false): array {
 
 /**
  * Check (and, unless $dryRun, save) changes to agency $id. Only the keys present in $f change:
- * nome, short_name ("" → CamelCase of the name), type (re-applies the -PS / -LAM suffix), attiva (0|1),
+ * nome, short_name ("" → CamelCase of the name), type (re-applies the -PS / -LAM / -ELE suffix), attiva (0|1),
  * address, email ("" / null clears address and email).
  * Returns ok, error, error_code (not_found|name|type|email|short_name|duplicate|db), agency (after),
  * changes {field: {from, to}}, duplicates[] (on error_code duplicate).
@@ -173,6 +231,9 @@ function agency_update(PDO $db, int $id, array $f, bool $dryRun = false): array 
         }
     }
     if ($dryRun || !$res['changes']) return array_merge($res, ['ok' => true]);
+    if (isset($res['changes']['type']) && !agency_type_schema($db)) {
+        return array_merge($res, ['error' => 'Database error: the agency type "' . $new['type'] . '" is not available.', 'error_code' => 'db']);
+    }
     try {
         $db->prepare('UPDATE agencies SET nome=?, short_name=?, type=?, attiva=?, address=?, email=? WHERE id=?')
            ->execute([$new['nome'], $new['short_name'], $new['type'], $new['attiva'], $new['address'], $new['email'], $id]);

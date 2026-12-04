@@ -27,7 +27,7 @@ Reference list for all payments (SE and SH): https://hub.savannahexplorers.com/m
 - Promoservice (Paolo Maresi) is a representative, not invoiced: bill the actual agency.
 - Agencies: pass `agency_id`. Direct clients: bill the client.
 - Agency without an address in the Hub (`list_agencies` shows `address`): look for it in the agency's mails (signature, often an image) and save it with `update_agency` (dry run, then confirm) before creating the invoice, so the bill-to has the address (13 Oct 2026).
-- Agency not in the Hub: `list_agencies` (try the short name and part of the name) first; if it is really missing, propose `create_agency` (name, type `savannah` / `promoservice` for Promoservice agencies / `lamprati`, email if known) — dry run, show Roberto the short name used in the folder tag, `confirm` after his ok; a 409 means it exists: use that id.
+- Agency not in the Hub: `list_agencies` (try the short name and part of the name) first; if it is really missing, propose `create_agency` (name, type `savannah` / `promoservice` for Promoservice agencies / `lamprati` / `elena` for the agencies brought by Elena Perfetti, email if known) — dry run, show Roberto the short name used in the folder tag, `confirm` after his ok; a 409 means it exists: use that id.
 - Some `SE-…` numbers are really Savannah Holidays invoices (switched after creation; the number can't change): don't "fix" them.
 - Old Zoho invoices are `INV-…` (`import_zoho_invoice`).
 - If issuer or bill-to is unclear, ask before preparing.

@@ -271,6 +271,7 @@ include 'includes/header.php';
       <label style="font-size:.85rem; cursor:pointer; display:flex; align-items:center; gap:5px;"><input type="radio" name="type" value="savannah" checked> Savannah (none)</label>
       <label style="font-size:.85rem; cursor:pointer; display:flex; align-items:center; gap:5px;"><input type="radio" name="type" value="promoservice"> Promoservice (-PS)</label>
       <label style="font-size:.85rem; cursor:pointer; display:flex; align-items:center; gap:5px;"><input type="radio" name="type" value="lamprati"> Lamprati (-LAM)</label>
+      <label style="font-size:.85rem; cursor:pointer; display:flex; align-items:center; gap:5px;"><input type="radio" name="type" value="elena"> Elena (-ELE)</label>
     </div>
   </form>
 </div>
@@ -355,6 +356,7 @@ include 'includes/header.php';
             <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;cursor:pointer;white-space:nowrap;"><input type="radio" name="type" value="savannah" <?= $agType==='savannah'?'checked':'' ?>> Savannah</label>
             <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;cursor:pointer;white-space:nowrap;"><input type="radio" name="type" value="promoservice" <?= $agType==='promoservice'?'checked':'' ?>> Promo (-PS)</label>
             <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;cursor:pointer;white-space:nowrap;"><input type="radio" name="type" value="lamprati" <?= $agType==='lamprati'?'checked':'' ?>> Lamprati (-LAM)</label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;cursor:pointer;white-space:nowrap;"><input type="radio" name="type" value="elena" <?= $agType==='elena'?'checked':'' ?>> Elena (-ELE)</label>
             <label style="display:flex;align-items:center;gap:4px;font-size:.82rem;white-space:nowrap;" title="Markup of the quotes to this agency">
               Price level
               <select name="price_level" onchange="this.parentNode.querySelector('.mk').style.display = this.value === 'custom' ? '' : 'none'" style="font-size:.82rem;padding:3px 5px;">

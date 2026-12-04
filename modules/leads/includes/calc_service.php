@@ -728,8 +728,8 @@ function calc_fill(PDO $db, array $in, bool $commit): array {
         $guests = isset($in['guests']) && is_array($in['guests']) ? $in['guests'] : [];
         $gRow = calc_find_row($ws, ['NAME', 'FIRST'], $totals, $totals + 40);
         $gRow = $gRow ? $gRow + 1 : 43;
-        // Promoservice / Lamprati agencies (folder "(Agency-PS-Agent)") are Italian.
-        $agType = preg_match('/-(PS|LAM)-/i', (string)$r['practice_code']) ? 'it' : '';
+        // Promoservice / Lamprati / Elena agencies (folder "(Agency-PS-Agent)") are Italian.
+        $agType = preg_match('/-(PS|LAM|ELE)-/i', (string)$r['practice_code']) ? 'it' : '';
         $titles = [];
         foreach ($guests as $i => $g) {
             $row = $gRow + $i;

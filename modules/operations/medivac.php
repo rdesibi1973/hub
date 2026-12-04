@@ -553,7 +553,7 @@ function parseFilename(filename) {
     let tourAgent = "";
     if (parts.length > 1) {
         const last = parts[parts.length - 1];
-        const segs = last.split("-").filter(s => s && !["LAM","PS","SB","DRCT"].includes(s.toUpperCase()));
+        const segs = last.split("-").filter(s => s && !["LAM","PS","ELE","SB","DRCT"].includes(s.toUpperCase()));
         if (segs.length) tourAgent = segs[segs.length - 1];
     }
     return {groupName, tourAgent};

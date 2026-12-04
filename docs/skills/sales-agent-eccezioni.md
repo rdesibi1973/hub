@@ -12,7 +12,7 @@ Before writing a reply, read the agency's whole thread (Gmail `get_thread`) to f
 ## §B. Creating the request
 
 - Agent in `create_request`: pass `agent_id` (Roberto De Sibi = **14**). The Hub username (`agent: "rdesibi"`) is refused with "Agent not found", although `find_requests` accepts it (2 Nov 2026, Kendirita 4paxApr2027). When the agent is Roberto himself, `notify.sent` comes back false: expected.
-- Agency not in the Hub: `list_agencies` (try the short name and part of the name) first; if it is really missing, propose `create_agency` (name, type `savannah` / `promoservice` for Promoservice agencies / `lamprati`, email if known) — dry run, show Roberto the short name used in the folder tag, `confirm` after his ok; a 409 means it exists: use that id.
+- Agency not in the Hub: `list_agencies` (try the short name and part of the name) first; if it is really missing, propose `create_agency` (name, type `savannah` / `promoservice` for Promoservice agencies / `lamprati` / `elena` for the agencies brought by Elena Perfetti, email if known) — dry run, show Roberto the short name used in the folder tag, `confirm` after his ok; a 409 means it exists: use that id.
 - Naming: fam trips → agency + "FamTrip"; Kenya in the name if included; agency private groups get an agency+month code (e.g. TTOCT), never "GRP" unless it is a gruppo a raccolta.
 
 ## §C. Availability of our own lodges (ResRequest)

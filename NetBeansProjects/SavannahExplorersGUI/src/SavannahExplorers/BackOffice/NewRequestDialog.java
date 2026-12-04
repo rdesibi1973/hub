@@ -712,7 +712,7 @@ public class NewRequestDialog extends JDialog {
         String suffix;
         if (channelAgencyRadio.isSelected()) {
             String agShort = getSelectedAgencyShortName();
-            // getSelectedAgencyShortName() already appends -PS / -LAM from
+            // getSelectedAgencyShortName() already appends -PS / -LAM / -ELE from
             // the agency type, so use the result verbatim here.
             suffix = agShort.isEmpty() ? "(?-" + agentName + ")"
                                        : "(" + agShort + "-" + agentName + ")";
@@ -937,7 +937,7 @@ public class NewRequestDialog extends JDialog {
         json.append("\"channel\":\"").append(channel).append("\",");
         if ("agency".equals(channel)) {
             json.append("\"agency_id\":").append(agencyId).append(",");
-            // Pass the pre-computed short name (already includes -PS / -LAM suffix)
+            // Pass the pre-computed short name (already includes -PS / -LAM / -ELE suffix)
             // so PHP uses it verbatim when building the Dropbox folder name,
             // rather than looking up short_name in the DB (which has no suffix).
             json.append("\"agency_short_name\":\"").append(escJson(getSelectedAgencyShortName())).append("\",");
@@ -1117,8 +1117,9 @@ public class NewRequestDialog extends JDialog {
         JRadioButton rbSav  = new JRadioButton("Savannah Explorers", true);
         JRadioButton rbPro  = new JRadioButton("Promoservice");
         JRadioButton rbLamp = new JRadioButton("Lamprati");
-        bg.add(rbSav); bg.add(rbPro); bg.add(rbLamp);
-        radioPanel.add(rbSav); radioPanel.add(rbPro); radioPanel.add(rbLamp);
+        JRadioButton rbEle  = new JRadioButton("Elena (-ELE)");
+        bg.add(rbSav); bg.add(rbPro); bg.add(rbLamp); bg.add(rbEle);
+        radioPanel.add(rbSav); radioPanel.add(rbPro); radioPanel.add(rbLamp); radioPanel.add(rbEle);
         form.add(radioPanel, gc);
 
         // Row 3 – Address
@@ -1135,13 +1136,14 @@ public class NewRequestDialog extends JDialog {
         form.add(new JScrollPane(addressField), gc);
         gc.weighty = 0;
 
-        // Auto-update short name — includes -PS suffix for Promoservice/Lamprati
+        // Auto-update short name — includes the -PS / -LAM / -ELE suffix of the network
         // so the short_name in DB is self-contained (e.g. "Zucchitours-PS").
         // updateFolderPreview() uses short_name verbatim and no longer re-adds -PS.
         Runnable updateShort = () -> {
             String base   = toCamelCase(nameField.getText());
             String suffix = rbPro.isSelected()  ? "-PS"
                           : rbLamp.isSelected() ? "-LAM"
+                          : rbEle.isSelected()  ? "-ELE"
                           :                       "";
             shortField.setText(base + suffix);
         };
@@ -1153,6 +1155,7 @@ public class NewRequestDialog extends JDialog {
         rbSav.addActionListener(e  -> updateShort.run());
         rbPro.addActionListener(e  -> updateShort.run());
         rbLamp.addActionListener(e -> updateShort.run());
+        rbEle.addActionListener(e  -> updateShort.run());
 
         JButton okBtn     = new JButton("OK");
         JButton cancelBtn = new JButton("Cancel");
@@ -1176,6 +1179,7 @@ public class NewRequestDialog extends JDialog {
         String shortName = shortField.getText().trim();
         String type      = rbPro.isSelected()  ? "promoservice"
                          : rbLamp.isSelected() ? "lamprati"
+                         : rbEle.isSelected()  ? "elena"
                          :                       "savannah";
         if (nome.isEmpty()) return;
 
@@ -1256,9 +1260,10 @@ public class NewRequestDialog extends JDialog {
                 // a newly created agency whose finalShort was built with the suffix)
                 // so we never end up with doubled suffixes like "Zucchitours-PS-PS".
                 if (sn.endsWith("-PS"))  sn = sn.substring(0, sn.length() - 3);
-                if (sn.endsWith("-LAM")) sn = sn.substring(0, sn.length() - 4);
+                if (sn.endsWith("-LAM") || sn.endsWith("-ELE")) sn = sn.substring(0, sn.length() - 4);
                 if ("promoservice".equals(type)) sn += "-PS";
                 else if ("lamprati".equals(type)) sn += "-LAM";
+                else if ("elena".equals(type)) sn += "-ELE";
                 return sn;
             }
         }

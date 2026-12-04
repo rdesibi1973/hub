@@ -96,7 +96,7 @@ function folder_agency(array $row): string {
 /**
  * The booking's own agency tag: for a GRP member whose subfolder carries its own "(Agency-Agent)" tag
  * (e.g. "MarcoLao(IlTuareg-LAM-Roberto)_PAID" inside a "(GoWorld-Roberto)" group), that tag — a member's agency
- * and its -PS / -LAM come from its subfolder, not the group (Roberto, 27 Nov 2026). Otherwise folder_agency().
+ * and its -PS / -LAM / -ELE come from its subfolder, not the group (Roberto, 27 Nov 2026). Otherwise folder_agency().
  * Operations tags (TREK…) stay on folder_agency(): they live on the group parent.
  */
 function folder_own_agency(array $row): string {

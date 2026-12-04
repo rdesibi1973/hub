@@ -65,24 +65,16 @@ $agentName = str_replace(' ', '', $agentRow['name']); // e.g. "RobertoCapri", "A
 // Get agency short name if needed
 $agencyNome = '';
 if ($channel === 'agency' && $agencyId) {
-    // Prefer the pre-computed value sent by Java (already includes -PS / -LAM).
-    // Fall back to DB lookup with dynamic suffix composition from type.
-    if (!empty($body['agency_short_name'])) {
-        $agencyNome = preg_replace('/[^\w\-]/', '', $body['agency_short_name']);
-    } else {
-        $agencyStmt = $db->prepare('SELECT nome, short_name, type FROM agencies WHERE id = ?');
-        $agencyStmt->execute([$agencyId]);
-        $agency = $agencyStmt->fetch();
-        if (!$agency) {
-            http_response_code(400); echo json_encode(['success'=>false,'message'=>'Agency not found']); exit;
-        }
-        $sn = preg_replace('/[^\w\-]/', '', $agency['short_name'] ?: $agency['nome']);
-        // Strip any stale suffix then recompose from type (DB stores without suffix)
-        $sn = preg_replace('/-PS$|-LAM$/', '', $sn);
-        if ($agency['type'] === 'promoservice') $sn .= '-PS';
-        elseif ($agency['type'] === 'lamprati') $sn .= '-LAM';
-        $agencyNome = $sn;
+    // Short name sent by Java, else the stored one; the suffix (-PS / -LAM / -ELE) always from the type in the DB:
+    // an older GUI does not know the newer types.
+    $agencyStmt = $db->prepare('SELECT nome, short_name, type FROM agencies WHERE id = ?');
+    $agencyStmt->execute([$agencyId]);
+    $agency = $agencyStmt->fetch();
+    if (!$agency) {
+        http_response_code(400); echo json_encode(['success'=>false,'message'=>'Agency not found']); exit;
     }
+    $sn = preg_replace('/[^\w\-]/', '', !empty($body['agency_short_name']) ? $body['agency_short_name'] : ($agency['short_name'] ?: $agency['nome']));
+    $agencyNome = agency_with_suffix($sn, (string)$agency['type']);
 }
 
 // Build folder name

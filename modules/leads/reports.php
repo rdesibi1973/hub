@@ -269,7 +269,7 @@ function buildChannelBreakdown(PDO $db, string $from, string $to, array $agents,
     $where = "r.status = 'Booked' AND r.$date_col BETWEEN ? AND ?
               AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL) AND $who";
 
-    // Network = agencies.type (savannah | promoservice | lamprati, the -PS / -LAM of the folder tag);
+    // Network = agencies.type (savannah | promoservice | lamprati | elena, the -PS / -LAM / -ELE of the folder tag);
     // direct clients, SB and agencies without a type belong to Savannah.
     $st = $db->prepare("SELECT COALESCE(r.channel, '') AS ch, COALESCE(a.type, '') AS net,
                                COUNT(*) AS n, SUM(r.value_usd) AS sales, SUM(r.pax) AS pax
@@ -278,12 +278,12 @@ function buildChannelBreakdown(PDO $db, string $from, string $to, array $agents,
     $st->execute([$from, $to]);
     $blank = ['n' => 0, 'sales' => 0.0, 'pax' => 0];
     $ch  = ['agency' => $blank, 'direct' => $blank, 'sb' => $blank, '' => $blank];
-    $net = ['savannah' => $blank, 'sav_direct' => $blank, 'sav_agency' => $blank, 'promoservice' => $blank, 'lamprati' => $blank];
+    $net = ['savannah' => $blank, 'sav_direct' => $blank, 'sav_agency' => $blank, 'promoservice' => $blank, 'lamprati' => $blank, 'elena' => $blank];
     $add = function (array &$t, array $r) { $t['n'] += (int)$r['n']; $t['sales'] += (float)$r['sales']; $t['pax'] += (int)$r['pax']; };
     foreach ($st->fetchAll() as $r) {
         $k = isset($ch[$r['ch']]) ? $r['ch'] : '';
         $add($ch[$k], $r);
-        if ($r['ch'] === 'agency' && in_array($r['net'], ['promoservice', 'lamprati'], true)) {
+        if ($r['ch'] === 'agency' && in_array($r['net'], ['promoservice', 'lamprati', 'elena'], true)) {
             $add($net[$r['net']], $r);
         } else {
             $add($net['savannah'], $r);
@@ -1454,6 +1454,7 @@ include 'includes/header.php';
       ['label' => 'Savannah agencies',       'c' => $nw['sav_agency'],   'color' => 'var(--green)', 'sub' => true],
       ['label' => 'Promoservice',            'c' => $nw['promoservice'], 'color' => '#e05c1a',      'sub' => false],
       ['label' => 'Lamprati',                'c' => $nw['lamprati'],     'color' => '#1a6bb3',      'sub' => false],
+      ['label' => 'Elena',                   'c' => $nw['elena'],        'color' => '#7c3aed',      'sub' => false],
   ];
   $ag_rows = $channels['agencies'];
   $ag_top  = 15;
@@ -1461,8 +1462,8 @@ include 'includes/header.php';
 <!-- Sales by network / channel / agency -->
 <h3 style="font-family:'Merriweather',serif;font-size:1rem;margin:28px 0 4px">Sales by network</h3>
 <p style="font-size:.75rem;color:var(--grey-mid);margin:0 0 10px">
-  Same bookings as the Sales Amount above (Booked, <?= $report_type === 'travel' ? 'by start date' : 'by confirmation date' ?>). Promoservice / Lamprati = the agency's type
-  in Agencies (-PS / -LAM); everything else, direct clients included, is Savannah.
+  Same bookings as the Sales Amount above (Booked, <?= $report_type === 'travel' ? 'by start date' : 'by confirmation date' ?>). Promoservice / Lamprati / Elena = the agency's type
+  in Agencies (-PS / -LAM / -ELE); everything else, direct clients included, is Savannah.
 </p>
 <?php $ch_tables = [['rows' => $net_rows, 'first' => 'Network'], ['rows' => $ch_rows, 'first' => 'Channel']];
 foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>

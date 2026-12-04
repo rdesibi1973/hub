@@ -154,7 +154,7 @@ include 'includes/header.php';
           <td><input type="number" name="default_rate" form="<?= $fid ?>" value="<?= h((string)(float)$rf['default_rate']) ?>" step="0.5" min="0" max="30" style="width:60px;padding:3px 4px;"></td>
           <td style="text-align:center"><input type="checkbox" name="on_penalties" form="<?= $fid ?>" <?= $rf['on_penalties'] ? 'checked' : '' ?>></td>
           <td><select name="period" form="<?= $fid ?>"><option value="month" <?= $rf['period'] === 'month' ? 'selected' : '' ?>>month</option><option value="semester" <?= $rf['period'] === 'semester' ? 'selected' : '' ?>>semester</option></select></td>
-          <td><select name="agency_type" form="<?= $fid ?>"><option value="">—</option><?php foreach (['promoservice', 'lamprati'] as $t): ?><option value="<?= $t ?>" <?= $rf['agency_type'] === $t ? 'selected' : '' ?>><?= $t ?></option><?php endforeach; ?></select></td>
+          <td><select name="agency_type" form="<?= $fid ?>"><option value="">—</option><?php foreach (['promoservice', 'lamprati', 'elena'] as $t): ?><option value="<?= $t ?>" <?= $rf['agency_type'] === $t ? 'selected' : '' ?>><?= $t ?></option><?php endforeach; ?></select></td>
           <td style="text-align:center"><input type="checkbox" name="active" form="<?= $fid ?>" <?= $rf['active'] ? 'checked' : '' ?>></td>
           <td><button type="submit" form="<?= $fid ?>" class="btn btn-outline btn-sm"><?= $rf['id'] ? 'Save' : '+ Add' ?></button></td>
       <?php else: ?>

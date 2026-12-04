@@ -484,6 +484,7 @@ include 'includes/header.php';
         <label style="font-weight:400;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="savannah" checked> Savannah</label>
         <label style="font-weight:400;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="promoservice"> Promoservice&nbsp;(-PS)</label>
         <label style="font-weight:400;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="lamprati"> Lamprati&nbsp;(-LAM)</label>
+        <label style="font-weight:400;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="elena"> Elena&nbsp;(-ELE)</label>
       </div>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">

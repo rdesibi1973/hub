@@ -160,7 +160,7 @@ function ck_name_with_marker(string $name, bool $on): string {
 /** Sales person from the (…) block: last token that is not a channel / destination tag. */
 function ck_agent_from_name(string $name): string {
     if (!preg_match('/\(([^)]+)\)/', $name, $m)) return '';
-    static $skip = ['drct','sb','lam','ps','tz','kenya','trek','znz','uganda','namibia',
+    static $skip = ['drct','sb','lam','ps','ele','tz','kenya','trek','znz','uganda','namibia',
                     'southafrica','sudafrica','rwanda','madagascar','botswana','staff'];
     $toks = array_values(array_filter(array_map('trim', explode('-', $m[1])),
         fn($t) => $t !== '' && !in_array(strtolower($t), $skip, true)));
@@ -766,7 +766,7 @@ function ck_seller_user(PDO $db, string $name): ?array {
  */
 function ck_seller_names(string $name): array {
     if (!preg_match('/\(([^)]+)\)/', $name, $m)) return [];
-    static $skip = ['drct', 'sb', 'lam', 'ps', 'tz', 'ke', 'mv', 'kenya', 'trek', 'znz', 'uganda', 'namibia', 'southafrica', 'sudafrica',
+    static $skip = ['drct', 'sb', 'lam', 'ps', 'ele', 'tz', 'ke', 'mv', 'kenya', 'trek', 'znz', 'uganda', 'namibia', 'southafrica', 'sudafrica',
                     'rwanda', 'madagascar', 'botswana', 'staff'];
     $out = [];
     foreach (array_reverse(preg_split('/[-_]+/', $m[1])) as $t) {

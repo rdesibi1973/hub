@@ -26,7 +26,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | find_requests | GET | `q`, `status` (lista), `agent` (14 / `rdesibi` = Roberto De Sibi), `channel`, `year`, `limit` | controllo doppioni prima di create_request | L54 |
 | request_resume | GET | `request_id` o `q` | tutto per riprendere una pratica (request, timeline, summary, file) | L2665 |
 | list_agencies | GET | `q` | id, short_name, `price_level` (rack/sto/stospec/custom), `referrer_split`, `needs_contact`, contacts[] (con referente + prenotazioni) | L73 |
-| create_agency | POST D | `name*`, `short_name`, `type` (savannah/promoservice/lamprati), `email`, `address` | 409 se esiste | L78 |
+| create_agency | POST D | `name*`, `short_name`, `type` (savannah/promoservice/lamprati/elena), `email`, `address` | 409 se esiste | L78 |
 | update_agency | POST D | `agency_id*` + campi, `price_level`, `custom_markup` (min 12%), `referrer_split`, `iti_terms_id` (T&C propri, null = STANDARD AGENTS) | | L94 |
 | save_agency_contact / delete_agency_contact | POST D | `agency_id*`, `contact_id`, `name`, `email`, `phone`, `primary`, `referrer_split`, `referrer_from`, `referrer_note` | referente commerciale del consulente | L112 |
 | create_request | POST D | `customer_name*`, `initial_request*`, `channel`, `agent_id`, `agency_id`, `agency_contact_id`, `email`, `period`, `pax`, `date_received`, `notify_agent`, `direct_tag` (es. EleonoraOngaro) | `notify_agent` default true (false se agente 14); dry run mostra `will_notify` + `notify_to`, `commission_split`; warning "Which consultant?" | L130 |

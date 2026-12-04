@@ -84,8 +84,8 @@ some with their own referrer → requests need the consultant); each contact add
 ### `create_agency` (POST)
 Adds an agency, same as Agencies → Add in the Hub (`agency_create()` in `includes/agency_service.php`, also used by
 the ➕ Add Agency button and the Java BackOffice). **Dry-run unless `"confirm": true`.**
-`name`*, `short_name` (default: the name in CamelCase, "eko spostamenti" → `EkoSpostamenti`), `type`
-(`savannah` default | `promoservice` → short name ends `-PS` | `lamprati` → `-LAM`), `address`, `email`.
+`name`*, `short_name` (default: the name in CamelCase, "eko spostamenti" → `EkoSpostamenti`, "ILV Travel" → `ILVTravel`), `type`
+(`savannah` default | `promoservice` → short name ends `-PS` | `lamprati` → `-LAM` | `elena` → `-ELE`, since 4 Dec 2026), `address`, `email`.
 The short name is the agency part of folder tags `(Short-Agent)`: no spaces, brackets or `/ \ : * ? " < > |` (400).
 An agency whose name or short name already exists, ignoring case, spaces and punctuation
 (`EKO-spostamenti` = `Eko Spostamenti`), → **409** with `existing[]` — use that id. Run `list_agencies` first.
@@ -101,7 +101,8 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=create_agency" -d '{"name":"Viaggi del
 Edits an agency, same as Agencies → Edit in the Hub (`agency_update()` in `includes/agency_service.php`).
 **Dry-run unless `"confirm": true`.** `agency_id`* plus any of `name`, `short_name`, `type`, `active` (bool),
 `address`, `email` (top level or inside `fields`); only the fields given change, `""` / `null` clears address / email.
-`short_name` `""` → CamelCase of the name; a new `type` re-applies the `-PS` / `-LAM` suffix to the short name.
+`short_name` `""` → CamelCase of the name; a new `type` re-applies the `-PS` / `-LAM` / `-ELE` suffix to the short name
+(it does not touch a stored default split: `referrer_split: null` in the same call = back to the split of the type).
 Same checks as `create_agency` (email, short-name characters, **409** + `existing[]` when the new name / short name
 belongs to another agency); unknown id → 404.
 → `{dry_run: true, agency: {…after}, changes: {field: {from, to}}, warning}`; with `confirm` → `{updated: true, …}`;
@@ -225,17 +226,18 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=update_request" -d '{"request_id":2923
 Since 27 Nov 2026 (logic `includes/commission_service.php`, page Commissions `commissions.php`, migration 088 — the tables are also
 created on first use). The commission goes to whoever brought the agency in and follows it:
 **Promoservice** 5 % (no commission on cancellation penalties), **Lamprati** 3 % (counted per semester; already in the agency net
-price), **Elena Perfetti** 5 % on the agencies she brings. LabTravel / Euphemia (`EuphemiaLabTravel-PS`) is one agency of autonomous
+price), **Elena Perfetti** 5 % on the agencies she brings (`type` `elena`, suffix `-ELE`, since 4 Dec 2026, e.g.
+`Simona4pax(ILVTravel-ELE-Roberto)`). LabTravel / Euphemia (`EuphemiaLabTravel-PS`) is one agency of autonomous
 consultants: consultants who already worked with Savannah via Promoservice stay Promoservice 5 %, new ones (no booking before
 `COMM_NEW_CONSULTANT_CUTOFF`, default 2026-12-01 — to be confirmed by Roberto) are Promoservice 2.5 + Elena 2.5 (preset `ps_el`).
-Folder names keep `-PS`: the split lives in the Hub data only.
+LabTravel folder names keep `-PS`: the split lives in the Hub data only.
 
 A **split** is `[{referrer_id, rate}]` (rate in %). The split of a request: snapshot (`requests.commission_split_json`, frozen at
 `confirm_booking` / group import) → its consultant (`agency_contact_id`, from `referrer_from`) → the agency default → the folder tag
-(`-PS` / `-LAM`) when the request has no `agency_id` → none. `commission_split` in `find_requests`, `request_resume`, `create_request`,
+(`-PS` / `-LAM` / `-ELE`) when the request has no `agency_id` → none. `commission_split` in `find_requests`, `request_resume`, `create_request`,
 `confirm_booking` = `{agency_contact, split[{referrer_id, referrer, rate}], label, total, source (snapshot|contact|agency|type|folder_tag|none),
 provisional, warning, snapshot_at}`. A rollback of the confirmation drops the frozen split (a manual one stays).
-**GRP member (27 Nov 2026):** its agency and `-PS` / `-LAM` come from its own subfolder tag (`MarcoLao(IlTuareg-LAM-Roberto)` inside a
+**GRP member (27 Nov 2026):** its agency and `-PS` / `-LAM` / `-ELE` come from its own subfolder tag (`MarcoLao(IlTuareg-LAM-Roberto)` inside a
 `(GoWorld-Roberto)` group = Il Tuareg, Lamprati), not from the group parent (`folder_own_agency()` in `folder_parser.php`); the request's
 `agency` field, the folder-tag warning and `update_request`'s rename hint read the member's subfolder. A Lamprati client with no agency
 (`DanieleSandri_GRP0301(Daniela-LAM)`) = `channel` direct + split Lamprati.
@@ -655,7 +657,7 @@ changed meanwhile, e.g. saved from Excel), re-downloaded and re-verified.
 | `no_jeep` `true` | beach-only stay on a safari template: clears jeep (D) and drinks (E) on every day row; `days[].jeep` / `drinks` still win. Totals and the summary cells are recalculated |
 | `days[].activity.amount` | a number or a formula, as above (`"=50+(50+15)*$B$1"`) |
 | `total_price` (F10), `total_price_note` (G10) | when costs are added after the per-person total: `"=F9*$B$1+100"`, `"Inc Dar transfers"`. Not given = the template's F10 / G10 stay; `total_price_note: null` clears G10 |
-| `guests[]` `{name,title,country}` | rows 43+ A/B/F, upper case; country ITALY inferred for -PS/-LAM agencies |
+| `guests[]` `{name,title,country}` | rows 43+ A/B/F, upper case; country ITALY inferred for -PS/-LAM/-ELE agencies |
 | `room_type` | A37; default `1 DBL` for MR+MRS |
 | `adults_teen_chd` | A35; default "2 adults" |
 | `arrival`, `departure` | A51, A56 |

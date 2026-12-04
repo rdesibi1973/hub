@@ -7,7 +7,7 @@
  * (which needs the X-Api-Key server key), this trusts the logged-in Hub
  * session, so no secret is exposed to the browser.
  *
- * POST (form-urlencoded): nome, short_name (optional), type (savannah|promoservice|lamprati)
+ * POST (form-urlencoded): nome, short_name (optional), type (savannah|promoservice|lamprati|elena)
  * Returns JSON: { success, id, nome, short_name }  (on duplicate: success=false + the existing id)
  * Logic: agency_create() in includes/agency_service.php.
  */

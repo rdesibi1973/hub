@@ -100,29 +100,15 @@ if ($requestId) {
         $prefill['bill_to_type']    = '';
         $prefill['bill_to_address'] = '';
         if (preg_match('/\(([^)]+)\)/', $baseName, $pm)) {
-            $inner = $pm[1];
-            // First token before '-' is the agency short name
-            $parts = explode('-', $inner);
-            $agencyToken = trim($parts[0]);
-            if ($agencyToken && !in_array(strtoupper($agencyToken), ['DRCT','SB'])) {
-                // Look up agency by short_name (strip -PS/-LAM suffixes)
-                $cleanToken = preg_replace('/-PS$|-LAM$/i', '', $agencyToken);
-                $agRow = $db->prepare(
-                    "SELECT id, nome, COALESCE(address,'') AS address
-                     FROM agencies
-                     WHERE REPLACE(LOWER(short_name),'-','') = REPLACE(LOWER(?),'-','')
-                        OR REPLACE(LOWER(nome),'-','') = REPLACE(LOWER(?),'-','')
-                     LIMIT 1"
-                );
-                $agRow->execute([$cleanToken, $cleanToken]);
-                $agency = $agRow->fetch();
-                if ($agency) {
-                    $prefill['bill_to_name']    = $agency['nome'];
-                    $prefill['bill_to_id']      = $agency['id'];
-                    $prefill['bill_to_type']    = 'agency';
-                    $prefill['bill_to_address'] = $agency['address'];
-                    $prefill['tc']              = INV_AGENCY_TC;
-                }
+            // First token = agency short name, stored with or without its -PS / -LAM / -ELE
+            require_once __DIR__ . '/../leads/includes/agency_service.php';
+            $agency = agency_by_folder_tag($db, $pm[1]);
+            if ($agency) {
+                $prefill['bill_to_name']    = $agency['nome'];
+                $prefill['bill_to_id']      = $agency['id'];
+                $prefill['bill_to_type']    = 'agency';
+                $prefill['bill_to_address'] = $agency['address'];
+                $prefill['tc']              = INV_AGENCY_TC;
             }
         }
     }

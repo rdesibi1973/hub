@@ -24,6 +24,7 @@ require_once __DIR__ . '/safari_check.php';
 require_once __DIR__ . '/timeline_service.php';   // timeline_log(): system events of the request history
 require_once __DIR__ . '/assignment_service.php'; // assign_touch(): requests.assigned_at
 require_once __DIR__ . '/parked_service.php';     // status Parked: transitions, parked_* fields, wake-up
+require_once __DIR__ . '/agency_service.php';    // agency_with_suffix(): -PS / -LAM / -ELE
 require_once __DIR__ . '/grp_program_service.php'; // group programme (Duma / Simba / Nyumbu) in GRP folder names
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -173,10 +174,9 @@ function bs_request_folder_name(PDO $db, string $customerName, string $channel, 
         if ($agencyRow) {
             $raw        = $agencyRow['short_name'] ?: $agencyRow['nome'];
             $agencyNome = preg_replace('/[^\w\-]/', '', $raw);
-            // The type's suffix always (-PS Promoservice, -LAM Lamprati), also when the short name was stored without it
+            // The type's suffix always (-PS Promoservice, -LAM Lamprati, -ELE Elena), also when the short name was stored without it
             // (27 Nov 2026: 56 agencies, e.g. Gate65 → "(Gate65-Roberto)"); same rule as api_create_request.php.
-            $sfx = ['promoservice' => '-PS', 'lamprati' => '-LAM'][$agencyRow['type'] ?? ''] ?? '';
-            $agencyNome = preg_replace('/-PS$|-LAM$/', '', $agencyNome) . $sfx;
+            $agencyNome = agency_with_suffix($agencyNome, (string)($agencyRow['type'] ?? ''));
         }
     }
 

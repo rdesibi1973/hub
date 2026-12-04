@@ -159,11 +159,12 @@ outdated — this file wins where they disagree (PHP version, local lint).
 - **Commercial referrers / commissions** (27 Nov 2026; logic `modules/leads/includes/commission_service.php`, page `commissions.php`,
   endpoint `commission_split.php`, Agent API `list_commercial_referrers` / `commissions_report` / `set_commission_split` / `commission_backfill`,
   migration 088 — tables also created by `comm_schema()`): referrers Promoservice 5 % (no commission on penalties), Lamprati 3 % (semester),
-  Elena Perfetti 5 %. Split `[{referrer_id, rate}]` on the agency (default; NULL = from `agencies.type`) and on each agency contact
+  Elena Perfetti 5 % (network of her own since 4 Dec 2026: `agencies.type` `elena`, suffix `-ELE`, migration 093). Types and suffixes
+  only in `agency_types()` / `agency_with_suffix()` (agency_service.php). Split `[{referrer_id, rate}]` on the agency (default; NULL = from `agencies.type`) and on each agency contact
   (`referrer_from`, history `agency_contact_referrer_log`); `requests.agency_contact_id` = the consultant (matched by email on create).
   Resolution `comm_resolve()`: snapshot → contact → agency → folder tag. Frozen at confirmation (`comm_snapshot()` in `bs_confirm_commit()`
   and `gi_import()`, cleared by rollback); a new path that books a request calls `comm_snapshot()`. `agencies.type` / `-PS` stay as they are.
-  A GRP member's agency / `-PS` / `-LAM` = its own subfolder tag, not the group's (`folder_own_agency()`; `folder_agency()` stays the
+  A GRP member's agency / `-PS` / `-LAM` / `-ELE` = its own subfolder tag, not the group's (`folder_own_agency()`; `folder_agency()` stays the
   parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates).
 - **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
   from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):

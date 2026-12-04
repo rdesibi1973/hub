@@ -2,7 +2,7 @@
 // api_create_agency.php
 // Adds a new agency to the agencies table.
 // Method: POST  |  Header: X-Api-Key: <API_KEY>
-// Body JSON: { "nome": "...", "short_name": "...", "type": "savannah|promoservice|lamprati", "address", "email" }
+// Body JSON: { "nome": "...", "short_name": "...", "type": "savannah|promoservice|lamprati|elena", "address", "email" }
 
 require_once 'config.php';
 require_once __DIR__ . '/includes/agency_service.php';

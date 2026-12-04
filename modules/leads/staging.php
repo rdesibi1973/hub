@@ -562,6 +562,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
       <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="savannah" checked> Savannah</label>
       <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="promoservice"> Promoservice&nbsp;(-PS)</label>
       <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="lamprati"> Lamprati&nbsp;(-LAM)</label>
+      <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="aa_type" value="elena"> Elena&nbsp;(-ELE)</label>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
       <button type="button" class="btn-dismiss" onclick="closeAddAgency()">Cancel</button>

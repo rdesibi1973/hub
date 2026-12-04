@@ -118,12 +118,13 @@ function reports_pdf_html(array $D): string {
     $ppx = fn($c) => $c['pax'] > 0 ? rpdf_usd($c['sales'] / $c['pax']) : '—';
     $nw  = $C['network'];
     $tables = [
-        ['Sales by network', 'Network', 'Promoservice / Lamprati = the agency\'s type in Agencies (-PS / -LAM); everything else, direct clients included, is Savannah.', [
+        ['Sales by network', 'Network', 'Promoservice / Lamprati / Elena = the agency\'s type in Agencies (-PS / -LAM / -ELE); everything else, direct clients included, is Savannah.', [
             ['Savannah', $nw['savannah'], '#1A6B3A', false],
             ['direct clients (incl. SB)', $nw['sav_direct'], '#1A6B3A', true],
             ['Savannah agencies', $nw['sav_agency'], '#1A6B3A', true],
             ['Promoservice', $nw['promoservice'], '#e05c1a', false],
             ['Lamprati', $nw['lamprati'], '#1a6bb3', false],
+            ['Elena', $nw['elena'], '#7c3aed', false],
         ]],
         ['Sales by channel', 'Channel', 'SB bookings count as direct clients.', array_merge([
             ['Agencies', $C['agency'], '#1a6bb3', false],
