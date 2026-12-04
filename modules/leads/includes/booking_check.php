@@ -47,11 +47,27 @@ function bc_key(string $s): string {
 }
 
 /**
+ * Pax of a day when the Calc says in words that only some of the guests are there (FastFamily, 4 Dec 2026: 2 of 6 arrive
+ * the day before — "Kili-Arusha: John & Esther only (2 pax), …"). PARK/OVERNIGHT label: needs "only" / "solo" next to
+ * "N pax" ("only 2 pax", "John & Esther only (2 pax)", "only John & Esther (2 pax)", "2 pax only"); a plain "(4 pax)" there
+ * is who lands on that flight, the others may be at the lodge already. Service text ($own): "(2 pax)" is enough. null = everybody.
+ */
+function bc_part_pax(string $label, string $own = ''): ?int {
+    if (preg_match('/\(\s*(\d{1,2})\s*pax\s*\)/i', $own, $m)) return (int)$m[1];
+    foreach ([$own, $label] as $t) {
+        if (preg_match('/\b(?:only|solo)\b(?:\W{0,3}|[^0-9;.()]{0,40}\(\s*)(\d{1,2})\s*pax\b/iu', $t, $m)
+            || preg_match('/\b(\d{1,2})\s*pax\W{0,3}(?:only|solo)\b/iu', $t, $m)) return (int)$m[1];
+    }
+    return null;
+}
+
+/**
  * Calc data (calc_read_file()) → services, in date order. Each service:
  *   accommodation: name, check_in, check_out, nights, own (Orangi Collection → ResRequest),
  *                  calc_invoice (INVOICE cells of the block), calc_checked (CHECKED cells), rows
  *   flight:        date, route (PARK/OVERNIGHT label), cost (flight cost column)
  *   transfer / activity: date, text (one ACTIVITY DESC item), route
+ *   part_pax on a stay / activity: only these pax (bc_part_pax()); nights with other pax are another stay
  * An INVOICE cell sits on the first row of a block; one supplier invoice may cover
  * several services (e.g. "ARUSHA, MARERA & KIFARU - SV").
  */
@@ -71,13 +87,15 @@ function bc_services(array $calc): array {
         // Accommodation: consecutive nights with the same hotel text. The last day is departure.
         $hotel = trim($d['hotel_text']);
         $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !preg_match(BC_OWN_ARRANGEMENT, $hotel);
-        $key = $isStay ? bc_key($hotel) : '';
+        $part = $isStay ? bc_part_pax((string)$d['label'], $hotel) : null;
+        $key = $isStay ? bc_key($hotel) . '|' . $part : '';
         if ($stay !== null && $key !== $stay['key']) $close();
         if ($isStay) {
             if ($stay === null) {
                 $stay = ['type' => 'accommodation', 'name' => $hotel, 'check_in' => $d['date'], 'nights' => 0,
                          'own' => (bool)preg_match(BC_OWN_LODGES, $hotel), 'calc_invoice' => [], 'calc_checked' => [],
                          'rows' => [], 'cost' => null, 'key' => $key, 'last' => null];
+                if ($part !== null) $stay['part_pax'] = $part;
             }
             $stay['nights']++;
             $stay['last']   = $d['date'];
@@ -104,6 +122,8 @@ function bc_services(array $calc): array {
                 // Column H holds the row's activities cost: on the first supplier activity of the row only.
                 $svc['cost'] = (!$actCostUsed && !$svc['own'] && isset($d['act_cost'])) ? $d['act_cost'] : null;
                 if (!$svc['own']) $actCostUsed = true;
+                $part = bc_part_pax((string)$d['label'], $item);
+                if ($part !== null) $svc['part_pax'] = $part;
             }
             $out[] = $svc;
         }

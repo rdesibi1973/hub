@@ -176,6 +176,29 @@ $t('GRP split by party: 2 + 1 pax = Calc 3, Marioni-only stay = 1 pax → no pax
 $res = bg_evaluate($fmSnap, [$fmDocs[0]]);   // Marioni's SV missing: Florio's 2 pax alone vs 3 still blocks
 $t('GRP: one party\'s document alone still blocks on pax', in_array('stay_pax!', $issues($res), true), $issues($res));
 
+// Private, 2 of 6 arrive the day before (FastFamily, 4 Dec 2026): the Calc day says "only (2 pax)" → that night against 2 pax.
+$t('part pax wording', bc_part_pax('Kili-Arusha: John & Esther only (2 pax), KL 569 arr JRO 20:45') === 2 && bc_part_pax('Arusha, only 2 pax') === 2
+   && bc_part_pax('only John & Esther (2 pax)') === 2 && bc_part_pax('Arusha 2 pax only') === 2 && bc_part_pax('Arusha', 'Arusha Explorers HB (2 pax)') === 2
+   && bc_part_pax('Kili-Arusha: Paul, Rebecca (4 pax), ET 867') === null && bc_part_pax('Arusha', 'Orangi 3 DBL (2 pax per room)') === null
+   && bc_part_pax('Crater only') === null);
+$ffDays = fn($l1) => bc_services(['days' => [
+    $day(17, '2026-12-19', $l1, 'Arusha Explorers HB'),
+    $day(18, '2026-12-20', 'Kili-Arusha: Paul, Rebecca, Gideon, Madeline (4 pax), ET 867', 'Arusha Explorers HB'),
+    $day(19, '2026-12-21', 'Departure', '')], 'skipped_rows' => []]);
+$ffCalc = ['pax' => ['adults' => 4, 'teen' => 0, 'child' => 2], 'room_config' => '1 Double + 1 Family room', 'start_date' => '2026-12-19', 'end_date' => '2026-12-21'];
+$ffSv = fn($ad) => [$doc('invoices/SV.pdf', [$dsStay('Arusha Explorers Lodge', '2026-12-19', '2026-12-20', ['adults' => $ad, 'rooms' => [['type' => 'Karibu (1Dbl)', 'count' => 1]]]),
+    $dsStay('Arusha Explorers Lodge', '2026-12-20', '2026-12-21', ['adults' => 4, 'children' => 2,
+            'rooms' => [['type' => 'Bwana (1Dbl & 2Sngl)', 'count' => 1], ['type' => 'Karibu (1Dbl)', 'count' => 1]]])])];
+$ffS = $ffDays('Kili-Arusha: John & Esther only (2 pax), KL 569');
+$res = bg_evaluate($snap($ffS, $ffCalc), $ffSv(2));
+$t('2 of 6 the day before: two stays, passed', count($ffS) === 2 && $res['passed'] && array_column($res['services'], 'status') === ['OK', 'OK'], [$issues($res), $ffS]);
+$res = bg_evaluate($snap($ffS, $ffCalc), $ffSv(1));
+$t('2 of 6 the day before, 1 pax booked → still noted', (bool)array_intersect(['stay_pax!', 'stay_pax_note'], $issues($res)), $issues($res));
+$ffAll = $ffDays('Kili-Arusha: everybody');
+$ffAll[0] = ['check_out' => '2026-12-20', 'nights' => 1] + $ffAll[0];
+$res = bg_evaluate($snap([$ffAll[0]], $ffCalc), $ffSv(2));
+$t('2 of 6 booked, Calc does not say "only" → stay_pax blocking', in_array('stay_pax!', $issues($res), true), $issues($res));
+
 $base = [$stay('Tarangire Treetops', '2027-01-15', '2027-01-17', 2, 1000.0), $flightSvc,
          ['type' => 'transfer', 'date' => '2027-01-18', 'text' => 'Transfer ZNZ airport - Nungwi', 'route' => 'ZNZ', 'rows' => [20]]];
 $tt = fn($over = []) => $doc('invoices/Treetops.pdf', [$dsStay('Tarangire Treetops', '2027-01-15', '2027-01-17', $over + ['net_amount' => 1000])]);

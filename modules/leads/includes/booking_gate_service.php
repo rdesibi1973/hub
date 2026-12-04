@@ -1653,6 +1653,14 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         $svcs[$si]['_pp'] = ['paying' => $n, 'tl' => 0, 'guests' => $n, 'jeeps' => $pp['jeeps'], 'minors' => 99, 'hdr_kids' => 0];
         $svcs[$si]['notes'][] = 'Group: ' . $n . ' pax for this service (' . implode(', ', array_map('trim', $shs)) . ').';
     }
+    // Private safari, some guests only on a night (FastFamily, 4 Dec 2026: 2 of 6 arrive the day before, the Calc day says
+    // "John & Esther only (2 pax)"; bc_part_pax()): that service is checked against those pax, not the whole party.
+    if (empty($snap['group'])) foreach ($svcs as $si => $s) {
+        $n = (int)($s['part_pax'] ?? 0);
+        if ($n <= 0 || $n >= $totalPax) continue;
+        $svcs[$si]['_pp'] = ['paying' => $n, 'tl' => 0, 'guests' => $n, 'jeeps' => $pp['jeeps'], 'minors' => 99, 'hdr_kids' => 0];
+        $svcs[$si]['notes'][] = 'Only ' . $n . ' of ' . bg_pax_text($pp) . ' pax for this service (Calc).';
+    }
     $say = function (array $ds): string {
         $p = [];
         if (!empty($ds['property']) || !empty($ds['supplier'])) $p[] = $ds['property'] ?: $ds['supplier'];
@@ -1971,7 +1979,7 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
                 $useItem($k, $i);
                 $ds = $items[$k]['ds'] + ['_file' => $items[$k]['file']];
                 $p = $paxOf($ds);
-                $spp = $s['_pp'] ?? $pp;   // GRP activity of some participants: their pax
+                $spp = $s['_pp'] ?? $pp;   // activity of some guests only: their pax
                 if ($p !== null && !bg_pax_ok($p, $spp)) { $ok = false; $add('activity_pax', $s['text'] . ' booked for ' . $p . ' pax, the Calc has ' . bg_pax_text($spp) . '.', $s, ['source_file' => $items[$k]['file'], 'over' => $p > (int)$spp['guests']]); }
                 $status($ds, $s);
                 $n = bg_net($ds); if ($n === null || !bg_usd($ds)) $known = false; else $net += $n;
@@ -2092,7 +2100,7 @@ function bg_group_blocks(array &$res, ?string $arrival, ?string $today = null): 
 function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callable $useItem, callable $add, callable $status, callable $paxOf,
                       array $pp, int $calcKids, array $calcRooms, array &$stayGroups, array $all): void {
     $s = $svcs[$i];
-    if (!empty($s['_pp'])) {   // GRP service of some participants: their pax; the group's room list does not apply
+    if (!empty($s['_pp'])) {   // service of some guests only (GRP participants, part_pax): their pax; the party's room list does not apply
         $pp = $s['_pp']; $calcKids = 0; $calcRooms = bg_rooms_parse('');
     }
     $totalPax = $pp['paying'];
