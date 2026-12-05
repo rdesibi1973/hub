@@ -1204,7 +1204,7 @@ function cl_reallocate(PDO $db, int $benId, int $firstPid = 0, array $prefer = [
 /** Part (0–1) of a payment already allocated (positive allocations in its currency, or USD lines by amount_usd). */
 function cl_payment_used_frac(PDO $db, array $p): float {
     $st = $db->prepare("SELECT l.currency, SUM(a.amount) AS s FROM commission_payment_alloc a JOIN commission_lines l ON l.id = a.line_id
-                        WHERE a.payment_id = ? GROUP BY l.currency");
+                        WHERE a.payment_id = ? AND a.amount > 0 GROUP BY l.currency");
     $st->execute([(int)$p['id']]);
     $frac = 0.0;
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
