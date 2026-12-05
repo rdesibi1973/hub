@@ -1167,7 +1167,8 @@ function sr_reminder_email(array $seller, array $items, string $kind = 'reminder
         $html .= '<p>' . $h($p) . ' <a href="' . $h($url) . '">Open the page</a></p>';
         $txt .= "\n" . $p . "\n   " . $url . "\n";
     }
-    foreach ($outro as $i => $p) $html .= '<p' . ($i === 2 ? ' style="color:#777;font-size:12px;"' : '') . '>' . $h($p) . '</p>';
+    // Space between the table(s) and the closing text (Roberto, 5 Dec 2026).
+    foreach ($outro as $i => $p) $html .= '<p' . ($i === 0 ? ' style="margin-top:24px;"' : ($i === 2 ? ' style="color:#777;font-size:12px;"' : '')) . '>' . $h($p) . '</p>';
     $html .= '</div>';
     $txt .= "\n" . implode("\n\n", $outro) . "\n";
     return [$subject, $html, $txt];
