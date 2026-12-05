@@ -286,6 +286,9 @@ include __DIR__ . '/../../includes/layout_header.php';
     </tfoot>
   </table>
   </div>
+  <?php if ($usage['system']['ai_calls']): ?>
+    <div class="aij-hint" style="margin:8px 0 0;">Automatic AI calls, not by a seller (<?= h(implode(', ', $usage['system']['who'])) ?>): <?= (int)$usage['system']['ai_calls'] ?> calls, $<?= h(number_format($usage['system']['ai_cost'], 2)) ?> — not in the total.</div>
+  <?php endif; ?>
 </div>
 <?php endif; ?>
 <?php // ── Jobs (card shared with the ?ajax=jobs poll) ─────────── ?>

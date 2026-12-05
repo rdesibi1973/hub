@@ -442,9 +442,17 @@ function aij_usage_by_seller(PDO $db, string $period = 'week'): array {
               'cancelled' => 0, 'last_job' => null, 'ai_calls' => 0, 'ai_cost' => 0.0, 'chats' => 0];
     $rows = [];
     $names = [];
+    // Sellers = active users whose agent owns requests created in the last 90 days (listed also with nothing);
+    // operations staff have an agent too but own no requests.
+    $sellers = [];
+    try {
+        $st = $db->prepare('SELECT DISTINCT agent_id FROM requests WHERE agent_id IS NOT NULL AND created_at >= ?');
+        $st->execute([date('Y-m-d', strtotime('-90 days'))]);
+        $sellers = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+    } catch (Throwable $e) { /* no zero rows */ }
     foreach ($db->query('SELECT username, full_name, agent_id FROM users WHERE is_active = 1')->fetchAll(PDO::FETCH_ASSOC) as $u) {
         $names[$u['username']] = $u['full_name'] ?: $u['username'];
-        if ($u['agent_id'] !== null) $rows[$u['username']] = $blank;
+        if ($u['agent_id'] !== null && isset($sellers[(int)$u['agent_id']])) $rows[$u['username']] = $blank;
     }
 
     [$w, $p] = $where('created_at');
@@ -488,18 +496,29 @@ function aij_usage_by_seller(PDO $db, string $period = 'week'): array {
         }
     } catch (Throwable $e) { /* no table yet */ }
 
+    // Automatic calls (booking gate worker, the Agent API user, no user) are not a person: kept apart, out of the total.
     $out = [];
+    $system = ['ai_calls' => 0, 'ai_cost' => 0.0, 'who' => []];
     foreach ($rows as $u => $r) {
-        if ($u === '') $u = '?';
-        $out[] = ['username' => $u, 'name' => $names[$u] ?? $u] + $r;
+        $u = (string)$u;
+        if (!isset($names[$u]) || (defined('AGENT_API_USER') && $u === AGENT_API_USER)) {
+            $system['ai_calls'] += $r['ai_calls'];
+            $system['ai_cost'] += $r['ai_cost'];
+            $system['who'][] = $u === '' ? '?' : (isset($names[$u]) ? $names[$u] : $u);
+            if (!$r['jobs'] && !$r['chats']) continue;
+            $r['ai_calls'] = 0; $r['ai_cost'] = 0.0;   // already in $system
+        }
+        $out[] = ['username' => $u, 'name' => $names[$u] ?? ($u === '' ? '?' : $u)] + $r;
     }
+    $system['ai_cost'] = round($system['ai_cost'], 2);
     usort($out, fn($a, $b) => [$b['jobs'], $b['ai_calls'], $a['name']] <=> [$a['jobs'], $a['ai_calls'], $b['name']]);
     $tot = $blank;
     foreach ($out as $r) foreach ($blank as $k => $_) {
         if ($k === 'last_job') { if ($r[$k] > ($tot[$k] ?? '')) $tot[$k] = $r[$k]; } else $tot[$k] += $r[$k];
     }
     $tot['ai_cost'] = round($tot['ai_cost'], 2);
-    return ['period' => $period, 'label' => AIJ_USAGE_PERIODS[$period], 'from' => $from ?: null, 'to' => $to ?: null, 'rows' => $out, 'total' => $tot];
+    return ['period' => $period, 'label' => AIJ_USAGE_PERIODS[$period], 'from' => $from ?: null, 'to' => $to ?: null,
+            'rows' => $out, 'total' => $tot, 'system' => $system];
 }
 
 function aij_create(PDO $db, int $rid, string $user, array $spec): int {

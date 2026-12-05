@@ -595,9 +595,10 @@ user, text}, result, error, attempts, claimed_by, created_at, updated_at, valida
 
 #### `ai_program_usage` (GET)
 `period?` = `week` (default, from Monday) | `lastweek` | `30d` | `all`. The "Use per seller" table of `program_ai.php?queue=1`
-(5 Dec 2026, `aij_usage_by_seller()`): every active seller (users with an agent) + anyone who used it.
+(5 Dec 2026, `aij_usage_by_seller()`): every active seller (user whose agent owns requests of the last 90 days) + any user who used it.
 → `{ok, period, label, from, to, rows [{username, name, jobs, requests (distinct), validated, done, needs_info, open (queued + working),
-failed, cancelled, last_job, ai_calls, ai_cost (ITI AI buttons, `iti_ai_usage` status ok), chats (`iti_ai_chats`)}], total}`.
+failed, cancelled, last_job, ai_calls, ai_cost (ITI AI buttons, `iti_ai_usage` status ok), chats (`iti_ai_chats`)}], total,
+system {ai_calls, ai_cost, who[]}}` — `system` = automatic calls (booking gate worker, the Agent API user, no user), not in rows / total.
 
 #### `ai_program_claim` (POST)
 `worker?` (name in the log), `job_id?` (default: the oldest queued). → `job` (null = queue empty) + `context` {`request` {id,
