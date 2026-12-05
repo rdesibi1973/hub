@@ -200,6 +200,13 @@ $extra_css = iti_extra_css() . '
 .aij-now{font-size:.82rem;background:#eef4ff;border-radius:6px;padding:6px 10px;margin-top:8px}
 .aij-now .who{font-size:.68rem;color:var(--grey-mid);display:block}
 .aij-quiet{font-size:.78rem;color:#8a4b00;background:#fff4e5;border-radius:6px;padding:6px 10px;margin-top:8px}
+.aij-usage th.grp{text-align:center;border-bottom:1px solid #e5e7eb;color:#374151}
+.aij-usage td.n,.aij-usage thead tr:nth-child(2) th{text-align:right;white-space:nowrap}
+.aij-usage td.big{font-weight:700}
+.aij-usage td.ok{color:#2e7d32}.aij-usage td.ko{color:#c62828}
+.aij-usage tr.none td{color:#9ca3af}
+.aij-usage .last{font-size:.68rem;color:var(--grey-mid)}
+.aij-usage tfoot td{font-weight:600;border-top:1.5px solid #e5e7eb;padding:5px 6px}
 .aij-log{margin-top:8px;font-size:.76rem}.aij-log summary{cursor:pointer;color:var(--grey-mid)}
 @media (max-width:640px){.aij-steps .lbl{font-size:.62rem}}
 @media (prefers-reduced-motion:reduce){.aij-spin,.aij-dots i,.aij-badge.live,.aij-steps li.on .dot{animation:none}}
@@ -235,6 +242,50 @@ include __DIR__ . '/../../includes/layout_header.php';
       — last check <?= h(substr($w['last_seen'], 0, 16)) ?><?= $w['last_claim'] ? ', last job taken ' . h(substr($w['last_claim'], 0, 16)) : '' ?>
       <?= $w['info'] ? '<span style="color:var(--grey-mid);">· ' . h($w['info']) . '</span>' : '' ?></div>
   <?php endforeach; ?>
+</div>
+<?php $usage = aij_usage_by_seller($db, (string)($_GET['period'] ?? 'week')); $ut = $usage['total']; ?>
+<div class="aij-card" id="usage">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+    <h3 style="margin:0;">Use per seller</h3>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+      <?php foreach (AIJ_USAGE_PERIODS as $pk => $pl): ?>
+        <a class="btn btn-sm <?= $pk === $usage['period'] ? 'btn-primary' : 'btn-outline' ?>" href="program_ai.php?queue=1&amp;period=<?= h($pk) ?>#usage"><?= h($pl) ?></a>
+      <?php endforeach; ?>
+    </div>
+  </div>
+  <div class="aij-hint"><?= $usage['from'] ? 'From ' . h(substr($usage['from'], 0, 10)) . ($usage['to'] ? ' to ' . h(date('Y-m-d', strtotime($usage['to'] . ' -1 day'))) : ' to today') . '. ' : '' ?>
+    Program with AI: requests sent, by where they are now (validated = the seller checked the Calc). ITI AI buttons: calls that worked and their cost, assistant chats opened.</div>
+  <div style="overflow-x:auto;">
+  <table class="aij-days aij-usage">
+    <thead>
+      <tr><th rowspan="2">Seller</th><th colspan="8" class="grp">Program with AI</th><th colspan="3" class="grp">ITI AI buttons</th></tr>
+      <tr><th>Requests</th><th>Clients</th><th>Validated</th><th>Ready</th><th>Waiting answer</th><th>In queue</th><th>Failed</th><th>Cancelled</th><th>Calls</th><th>Cost $</th><th>Chats</th></tr>
+    </thead>
+    <tbody>
+    <?php foreach ($usage['rows'] as $r): $none = !$r['jobs'] && !$r['ai_calls'] && !$r['chats']; ?>
+      <tr<?= $none ? ' class="none"' : '' ?>>
+        <td><strong><?= h($r['name']) ?></strong><?= $r['last_job'] ? '<br><span class="last">last ' . h(substr($r['last_job'], 0, 16)) . '</span>' : '' ?></td>
+        <td class="n big"><?= $r['jobs'] ?: '–' ?></td>
+        <td class="n"><?= $r['requests'] ?: '–' ?></td>
+        <td class="n ok"><?= $r['validated'] ?: '–' ?></td>
+        <td class="n"><?= $r['done'] ?: '–' ?></td>
+        <td class="n"><?= $r['needs_info'] ?: '–' ?></td>
+        <td class="n"><?= $r['open'] ?: '–' ?></td>
+        <td class="n ko"><?= $r['failed'] ?: '–' ?></td>
+        <td class="n"><?= $r['cancelled'] ?: '–' ?></td>
+        <td class="n"><?= $r['ai_calls'] ?: '–' ?></td>
+        <td class="n"><?= $r['ai_cost'] > 0 ? h(number_format($r['ai_cost'], 2)) : '–' ?></td>
+        <td class="n"><?= $r['chats'] ?: '–' ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+    <tfoot>
+      <tr><td>Total</td><td class="n big"><?= $ut['jobs'] ?></td><td class="n"><?= $ut['requests'] ?></td><td class="n ok"><?= $ut['validated'] ?></td><td class="n"><?= $ut['done'] ?></td>
+        <td class="n"><?= $ut['needs_info'] ?></td><td class="n"><?= $ut['open'] ?></td><td class="n ko"><?= $ut['failed'] ?></td><td class="n"><?= $ut['cancelled'] ?></td>
+        <td class="n"><?= $ut['ai_calls'] ?></td><td class="n"><?= h(number_format($ut['ai_cost'], 2)) ?></td><td class="n"><?= $ut['chats'] ?></td></tr>
+    </tfoot>
+  </table>
+  </div>
 </div>
 <?php endif; ?>
 <?php // ── Jobs (card shared with the ?ajax=jobs poll) ─────────── ?>

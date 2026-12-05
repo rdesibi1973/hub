@@ -4853,6 +4853,12 @@ try {
         agent_out(['ok' => true, 'jobs' => array_map('aij_out', aij_list($db, (string)($in['status'] ?? ''), max(1, min(200, (int)($in['limit'] ?? 100)))))]);
     }
 
+    // AI use per seller in a period (same table as program_ai.php?queue=1).
+    case 'ai_program_usage': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        agent_out(['ok' => true] + aij_usage_by_seller($db, (string)($in['period'] ?? 'week')));
+    }
+
     // Takes the oldest queued job (or job_id) → status working. null job = nothing to do.
     case 'ai_program_claim': {
         agent_require_method('POST');
@@ -4943,7 +4949,7 @@ try {
             'folder_resolve', 'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_names_report', 'grp_member_tags',
             'payments_due', 'ck_status', 'ck_request_check', 'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'ck_findings_drafts', 'ops_movements', 'ops_lunch_boxes', 'ops_medivac', 'flight_tickets',
             'jeep_demand', 'jeep_demand_day', 'jeep_demand_scan',
-            'ai_program_queued', 'ai_program_jobs', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
+            'ai_program_queued', 'ai_program_jobs', 'ai_program_usage', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'sales_response_seller_alerts', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',

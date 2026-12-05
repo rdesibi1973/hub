@@ -409,6 +409,99 @@ function aij_list(PDO $db, string $status = '', int $limit = 100): array {
     return array_map('aij_decode', $st->fetchAll(PDO::FETCH_ASSOC));
 }
 
+/** Periods of the "Use per seller" table: key => label. */
+const AIJ_USAGE_PERIODS = ['week' => 'This week', 'lastweek' => 'Last week', '30d' => 'Last 30 days', 'all' => 'Since the start'];
+
+/** [from, to) of a period ('' = no bound). Weeks start on Monday (EAT). */
+function aij_usage_range(string $period): array {
+    $mon = date('Y-m-d', strtotime('monday this week'));
+    switch ($period) {
+        case 'lastweek': return [date('Y-m-d', strtotime($mon . ' -7 days')) . ' 00:00:00', $mon . ' 00:00:00'];
+        case '30d':      return [date('Y-m-d', strtotime('-30 days')) . ' 00:00:00', ''];
+        case 'all':      return ['', ''];
+        default:         return [$mon . ' 00:00:00', ''];
+    }
+}
+
+/**
+ * AI use per seller in a period (queue page, Agent API ai_program_usage):
+ * Program with AI jobs by status + distinct requests, and the ITI AI buttons (iti_ai_usage calls / cost, iti_ai_chats).
+ * Every active seller (users.agent_id) is listed, also with nothing. Rows sorted by jobs, then button calls.
+ */
+function aij_usage_by_seller(PDO $db, string $period = 'week'): array {
+    aij_schema($db);
+    if (!isset(AIJ_USAGE_PERIODS[$period])) $period = 'week';
+    [$from, $to] = aij_usage_range($period);
+    $where = function (string $col) use ($from, $to): array {
+        $w = []; $p = [];
+        if ($from !== '') { $w[] = "$col >= ?"; $p[] = $from; }
+        if ($to !== '')   { $w[] = "$col < ?";  $p[] = $to; }
+        return [$w ? ' WHERE ' . implode(' AND ', $w) : '', $p];
+    };
+    $blank = ['jobs' => 0, 'requests' => 0, 'validated' => 0, 'done' => 0, 'open' => 0, 'needs_info' => 0, 'failed' => 0,
+              'cancelled' => 0, 'last_job' => null, 'ai_calls' => 0, 'ai_cost' => 0.0, 'chats' => 0];
+    $rows = [];
+    $names = [];
+    foreach ($db->query('SELECT username, full_name, agent_id FROM users WHERE is_active = 1')->fetchAll(PDO::FETCH_ASSOC) as $u) {
+        $names[$u['username']] = $u['full_name'] ?: $u['username'];
+        if ($u['agent_id'] !== null) $rows[$u['username']] = $blank;
+    }
+
+    [$w, $p] = $where('created_at');
+    $st = $db->prepare("SELECT requested_by AS u, status, COUNT(*) AS n, MAX(created_at) AS last
+                        FROM iti_ai_program_jobs$w GROUP BY requested_by, status");
+    $st->execute($p);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+        $u = (string)$x['u'];
+        $rows[$u] = $rows[$u] ?? $blank;
+        $n = (int)$x['n'];
+        $rows[$u]['jobs'] += $n;
+        $k = in_array($x['status'], ['queued', 'working'], true) ? 'open' : $x['status'];
+        if (isset($rows[$u][$k])) $rows[$u][$k] += $n;
+        if ($x['last'] > ($rows[$u]['last_job'] ?? '')) $rows[$u]['last_job'] = $x['last'];
+    }
+    $st = $db->prepare("SELECT requested_by AS u, COUNT(DISTINCT request_id) AS r FROM iti_ai_program_jobs$w GROUP BY requested_by");
+    $st->execute($p);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+        $u = (string)$x['u'];
+        $rows[$u] = $rows[$u] ?? $blank;
+        $rows[$u]['requests'] = (int)$x['r'];
+    }
+
+    try {   // ITI AI buttons (table made by iti_ai_service.php on first use)
+        $st = $db->prepare("SELECT username AS u, COUNT(*) AS n, SUM(cost_usd) AS c FROM iti_ai_usage$w" . ($w ? ' AND' : ' WHERE') . " status = 'ok' GROUP BY username");
+        $st->execute($p);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+            $u = (string)$x['u'];
+            $rows[$u] = $rows[$u] ?? $blank;
+            $rows[$u]['ai_calls'] = (int)$x['n'];
+            $rows[$u]['ai_cost'] = round((float)$x['c'], 2);
+        }
+    } catch (Throwable $e) { /* no table yet */ }
+    try {
+        $st = $db->prepare("SELECT username AS u, COUNT(*) AS n FROM iti_ai_chats$w GROUP BY username");
+        $st->execute($p);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+            $u = (string)$x['u'];
+            $rows[$u] = $rows[$u] ?? $blank;
+            $rows[$u]['chats'] = (int)$x['n'];
+        }
+    } catch (Throwable $e) { /* no table yet */ }
+
+    $out = [];
+    foreach ($rows as $u => $r) {
+        if ($u === '') $u = '?';
+        $out[] = ['username' => $u, 'name' => $names[$u] ?? $u] + $r;
+    }
+    usort($out, fn($a, $b) => [$b['jobs'], $b['ai_calls'], $a['name']] <=> [$a['jobs'], $a['ai_calls'], $b['name']]);
+    $tot = $blank;
+    foreach ($out as $r) foreach ($blank as $k => $_) {
+        if ($k === 'last_job') { if ($r[$k] > ($tot[$k] ?? '')) $tot[$k] = $r[$k]; } else $tot[$k] += $r[$k];
+    }
+    $tot['ai_cost'] = round($tot['ai_cost'], 2);
+    return ['period' => $period, 'label' => AIJ_USAGE_PERIODS[$period], 'from' => $from ?: null, 'to' => $to ?: null, 'rows' => $out, 'total' => $tot];
+}
+
 function aij_create(PDO $db, int $rid, string $user, array $spec): int {
     aij_schema($db);
     $now = aij_now();

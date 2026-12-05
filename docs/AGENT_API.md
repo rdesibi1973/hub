@@ -593,6 +593,12 @@ the queue). With `worker` the PC is recorded as alive (`iti_ai_workers`, shown o
 Job: `id, request_id, customer_name, folder, status, program, requested_by, spec, spec_lines[], messages[] {at, from seller|worker,
 user, text}, result, error, attempts, claimed_by, created_at, updated_at, validated_by, validated_at`.
 
+#### `ai_program_usage` (GET)
+`period?` = `week` (default, from Monday) | `lastweek` | `30d` | `all`. The "Use per seller" table of `program_ai.php?queue=1`
+(5 Dec 2026, `aij_usage_by_seller()`): every active seller (users with an agent) + anyone who used it.
+→ `{ok, period, label, from, to, rows [{username, name, jobs, requests (distinct), validated, done, needs_info, open (queued + working),
+failed, cancelled, last_job, ai_calls, ai_cost (ITI AI buttons, `iti_ai_usage` status ok), chats (`iti_ai_chats`)}], total}`.
+
 #### `ai_program_claim` (POST)
 `worker?` (name in the log), `job_id?` (default: the oldest queued). → `job` (null = queue empty) + `context` {`request` {id,
 customer_name, status, folder, seller, dropbox_path, channel, group_folder}, `price_level` (as `price_level_for_request()`),
