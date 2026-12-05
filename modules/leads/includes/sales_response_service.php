@@ -61,7 +61,7 @@ const SR_SELLERS = [
     ['name' => 'Anderson', 'mailbox' => 'anderson.jr@savannahexplorers.com', 'agent' => 'Anderson', 'leave' => 'Anderson'],
     ['name' => 'Nuru',     'mailbox' => 'nuru@savannahexplorers.com',        'agent' => 'Nuru',     'leave' => 'Nuru'],
     ['name' => 'Agustin',  'mailbox' => 'agustin@savannahexplorers.com',     'agent' => 'Agustin',  'leave' => 'Agustin'],
-    ['name' => 'Daniela',  'mailbox' => 'safari@savannahexplorers.com',      'agent' => 'Daniela',  'leave' => 'Daniela', 'remind' => 'dany.savexp@gmail.com'],
+    ['name' => 'Daniela',  'mailbox' => 'safari@savannahexplorers.com',      'agent' => 'Daniela',  'leave' => 'Daniela'],   // reminders to safari@ (Roberto, 5 Dec 2026; was her Gmail)
     ['name' => 'Roberto',  'mailbox' => 'info@savannahexplorers.com',        'agent' => 'Roberto',  'leave' => 'Roberto', 'remind' => 'savannah.explorers@gmail.com'],
 ];
 
@@ -1180,7 +1180,7 @@ function sr_reminder_email(array $seller, array $items, string $kind = 'reminder
  * (Roberto); send_hub_email() adds the signature of the logged-in sender. Logged in sales_response_reminder.
  * $confirm false = preview only. Returns ['ok', 'to', 'n', 'subject', 'text', 'sent'] or ['ok' => false, 'error'].
  */
-/** Where a seller's reminders go: 'remind' (Daniela, Roberto: their office Gmail), else the company mailbox. */
+/** Where a seller's reminders go: 'remind' (Roberto: his office Gmail), else the company mailbox (Daniela: safari@). */
 function sr_remind_to(array $seller): string {
     return (string)($seller['remind'] ?? $seller['mailbox']);
 }

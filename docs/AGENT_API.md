@@ -3098,7 +3098,7 @@ fields only, incremental on UID, at most `SR_GMAIL_MAX` a run). Their app passwo
 `GMAIL_APP_PASSWORD` (savannah.explorers@gmail.com, also used by the `mail_*` actions) and `DANY_GMAIL_APP_PASSWORD`
 (dany.savexp@gmail.com); while one is missing that account is skipped (`gmail_skipped` in the run counts); a login /
 IMAP error makes the run fail (SCAN FAILED mail) after the rest is indexed. Sellers: Asia, Alessia, Anderson, Nuru,
-Agustin, Daniela (safari@) and Roberto (info@) since 23 Oct 2026; Daniela's / Roberto's reminders go to their Gmail.
+Agustin, Daniela (safari@) and Roberto (info@) since 23 Oct 2026; Roberto's reminders go to his Gmail, Daniela's to safari@ (since 5 Dec 2026; before, her Gmail).
 A linked client mail on a shared mailbox is a client message for the seller of the request (`written_to` shows where
 the client wrote); unlinked mail there is ignored. One Message-ID = one message (To seller + Cc info@ counts once). Logic `modules/leads/includes/sales_response_service.php`,
 tables `migrations/072_sales_response.sql`, page `modules/leads/sales_response.php` (admin / manager: every seller and
