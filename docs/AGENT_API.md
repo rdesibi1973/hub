@@ -3147,7 +3147,7 @@ last_client_at, client_msgs, hours_waiting (since waiting_since), written_to ("i
 `limits[]`, `footer`.
 Reminders: the Hub page (unanswered list, filter by seller, tick the mails) mails the seller the list from the Hub,
 reply-to `SALES_RESPONSE_TO`, logged in `sales_response_reminder` (shown as "reminded <date>"); logic `sr_send_reminder()`
-(`$confirm` false = preview), no Agent API action yet.
+(`$confirm` false = preview), no Agent API action (the automatic daily version: `sales_response_seller_alerts`).
 
 ### `sales_response_dismiss` (POST, dry-run unless `confirm`)
 Mark an unanswered client mail "no reply needed" (24 Oct 2026): the client's last mail only closes the thread
@@ -3155,13 +3155,29 @@ Mark an unanswered client mail "no reply needed" (24 Oct 2026): the client's las
 Body: `key` (= `unanswered[].key`, `request_id|Y-m-d H:i`), `note` (optional, why), `undo` (true = take the mark away;
 then `key` from `dismissed[]`), `confirm`. The marked wait leaves the unanswered list, the daily alert, the reminders and
 the KPIs; a newer client mail on the same wait brings it back. Table `sales_response_dismissed` (created on first use);
-the Hub page has the same button (admin / manager) and an Undo list. Logic `sr_dismiss()`.
+the Hub page has the same button (admin / manager; since 5 Dec 2026 also the seller on their own waits, reason required)
+and an Undo list. Logic `sr_dismiss()`.
 → `{ok, key, item, done}`.
+
+### `sales_response_seller_alerts` (GET preview; POST send with `confirm`)
+Daily mail to each seller (trial, 5 Dec 2026): sellers `SR_SELLER_ALERTS` (Asia, Agustin, Nuru, Anderson, Daniela;
+override `SALES_RESPONSE_SELLER_ALERTS`), each with their own waits > 24h (same as `unanswered[]`), in two groups —
+client mails without a reply / new requests with no mail from us (web form, phone). Every row links the request and
+`sales_response.php?mark=<key>`, where the seller marks it "no reply needed" with a reason. No mail when nothing waits or
+when the seller is on leave today. From noreply@, reply-to `SALES_RESPONSE_TO`; logged in `sales_response_reminder`
+(`sent_by` = `auto`). The 07:xx run sends them only with `SALES_RESPONSE_SELLER_LIVE` true (after the staff notice);
+CLI `sales_response_scan.php --sellers` / `--sellers-test` (with `--print` to see them). Logic `sr_seller_alerts()`,
+mail `sr_reminder_email(…, 'daily')` (the page reminder uses the same layout).
+Params: `names` (array, only these sellers), `test` (every mail to `SALES_RESPONSE_TO`, subject "TEST for <name>", not
+logged, leave ignored), `confirm`.
+→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, skipped (nothing waiting | on leave today | …), subject, text, sent}}`.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=sales_response_status"
 curl -sA "$UA" -H "$H" "$U?action=sales_response_status&week=2026-10-12&agent_id=7"
 curl -sA "$UA" -H "$H" -X POST "$U?action=sales_response_dismiss" -d '{"key":"1234|2026-10-22 15:45","note":"client said thanks, will update us","confirm":true}'
+curl -sA "$UA" -H "$H" "$U?action=sales_response_seller_alerts"
+curl -sA "$UA" -H "$H" -X POST "$U?action=sales_response_seller_alerts" -d '{"test":true,"confirm":true}'
 ```
 
 ## Dropbox conflicted copies

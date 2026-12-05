@@ -13,6 +13,8 @@
  *
  * Server-only overrides (includes/config.php), all optional:
  *   SALES_RESPONSE_LIVE      true = daily alerts on, reports no longer flagged TEST (Roberto's OK after the first run)
+ *   SALES_RESPONSE_SELLER_LIVE    true = the daily 07:00 mail to each seller of SR_SELLER_ALERTS goes out (after the staff notice)
+ *   SALES_RESPONSE_SELLER_ALERTS  ['Asia', …] replaces SR_SELLER_ALERTS
  *   SALES_RESPONSE_TO        recipient (default savannah.explorers@gmail.com)
  *   SALES_RESPONSE_SELLERS   ['Asia' => ['agent_id' => 7, 'leave' => 'Asia Caruso', 'mailbox' => '…'], …] merged over SR_SELLERS
  *   SALES_RESPONSE_HOLIDAYS  ['2027-03-10', …] replaces SR_HOLIDAYS
@@ -39,6 +41,9 @@ const SR_GMAIL_MAX     = 3000;   // headers read per Gmail account and run (the 
 // sales@ removed (Roberto, 21 Oct 2026): the mailbox is being deleted and forwarded to info@.
 const SR_SHARED_BOXES  = ['info@savannahexplorers.com', 'safari@savannahexplorers.com'];
 const SR_CLOSED        = ['Lost', 'Cancelled'];
+// Daily mail at 07:00 EAT to each of these sellers with their own waits (trial, Roberto 5 Dec 2026; on with
+// SALES_RESPONSE_SELLER_LIVE, list overridable with SALES_RESPONSE_SELLER_ALERTS). sr_seller_alerts().
+const SR_SELLER_ALERTS = ['Asia', 'Agustin', 'Nuru', 'Anderson', 'Daniela'];
 // Channels counted: direct clients (Roberto, 18 Oct 2026) and agencies (23 Oct 2026). sr_request_kind(): channel, or —
 // older requests without one — agency_id / an SB folder. SB and Other requests are still linked (better matching) but never counted.
 const SR_CHANNELS      = ['direct', 'agency'];
@@ -1048,9 +1053,10 @@ function sr_dismissed_map(PDO $db): array {
  * Mark an unanswered wait "no reply needed" (the client's last mail closes the thread: "thanks, I'll let you know"),
  * or with $undo take the mark away. $key = sr_unanswered_key(). The mark covers the client mails up to now: a newer
  * client mail on the same wait shows it again. $confirm false = preview only.
+ * $onlyAgent: a seller marking from the Hub page (not admin / manager) — only waits of that agent, with a reason.
  * Returns ['ok', 'key', 'item', 'done'] or ['ok' => false, 'error'].
  */
-function sr_dismiss(PDO $db, string $key, string $by, string $note = '', bool $undo = false, bool $confirm = true): array {
+function sr_dismiss(PDO $db, string $key, string $by, string $note = '', bool $undo = false, bool $confirm = true, ?int $onlyAgent = null): array {
     sr_schema($db);
     if (!preg_match('/^\d+\|\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $key)) return ['ok' => false, 'error' => 'key must be "request_id|Y-m-d H:i" (unanswered[].key)'];
     $rep = sr_report($db, null, null, 0);
@@ -1062,13 +1068,19 @@ function sr_dismiss(PDO $db, string $key, string $by, string $note = '', bool $u
         $st = $db->prepare("SELECT COUNT(*) FROM sales_response_dismissed WHERE wait_key = ?");
         $st->execute([$key]);
         if (!(int)$st->fetchColumn()) return ['ok' => false, 'error' => 'This wait is not marked "no reply needed": ' . $key];
-        $res = ['ok' => true, 'key' => $key, 'item' => $find($rep['dismissed']), 'done' => false];
+        $item = $find($rep['dismissed']);
+        if ($onlyAgent !== null && (!$item || $item['agent_id'] !== $onlyAgent)) return ['ok' => false, 'error' => 'Not one of your requests: ' . $key];
+        $res = ['ok' => true, 'key' => $key, 'item' => $item, 'done' => false];
         if (!$confirm) return $res;
         $db->prepare("DELETE FROM sales_response_dismissed WHERE wait_key = ?")->execute([$key]);
         return ['done' => true] + $res;
     }
     $u = $find($rep['unanswered']);
     if (!$u) return ['ok' => false, 'error' => 'No unanswered client mail with this key (already answered or marked?): ' . $key];
+    if ($onlyAgent !== null) {
+        if ($u['agent_id'] !== $onlyAgent) return ['ok' => false, 'error' => 'Not one of your requests: ' . $key];
+        if (trim($note) === '') return ['ok' => false, 'error' => 'Write why no reply is needed (e.g. "client said thanks, will update us").'];
+    }
     $res = ['ok' => true, 'key' => $key, 'item' => $u, 'done' => false];
     if (!$confirm) return $res;
     $db->prepare("REPLACE INTO sales_response_dismissed (wait_key, request_id, last_client_at, dismissed_at, dismissed_by, note) VALUES (?,?,?,?,?,?)")
@@ -1089,31 +1101,65 @@ function sr_reminded(PDO $db): array {
     return $out;
 }
 
-/** Reminder mail to one seller (English: the sales team is mixed). Headers-derived data only. [subject, html, text] */
-function sr_reminder_email(array $seller, array $items): array {
+/** Hub page link that opens one wait in the seller's list, to mark it "no reply needed" (the seller logs in). */
+function sr_mark_url(string $key): string {
+    return sr_cfg()['base_url'] . '/modules/leads/sales_response.php?mark=' . rawurlencode($key) . '#unanswered';
+}
+
+/**
+ * Mail to one seller about their waits (English: the sales team is mixed). Headers-derived data only. $kind: reminder
+ * (sent from the page by Roberto) | daily (automatic, sr_seller_alerts()). Two groups: client mails without a reply,
+ * new requests with no mail at all (web form / phone). Each row links the request and the "No reply needed" page.
+ * [subject, html, text]
+ */
+function sr_reminder_email(array $seller, array $items, string $kind = 'reminder'): array {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
     $n = count($items);
-    $subject = '[Sales Response] Reminder: ' . $n . ' client mail' . ($n === 1 ? '' : 's') . ' waiting more than ' . SR_THRESHOLD_H . 'h';
-    $intro = 'Hi ' . $seller['name'] . ', ' . ($n === 1 ? 'this client mail has' : 'these client mails have')
-           . ' been waiting for a reply for more than ' . SR_THRESHOLD_H . ' hours:';
-    $outro = 'Please reply today. If one of them is already handled (by phone, WhatsApp, or from another address), just reply to this mail and say so.';
-    $td = 'style="padding:6px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;"';
-    $html = '<p>' . $h($intro) . '</p><table style="border-collapse:collapse;font-size:13px;"><tr>';
-    foreach (['Request', 'Client', 'Subject', 'Last client mail', 'Written to', 'Waiting'] as $c) $html .= '<th ' . $td . '>' . $h($c) . '</th>';
-    $html .= '</tr>';
-    $txt = $intro . "\n\n";
-    foreach ($items as $u) {
-        $req = $u['folder'] ?: '#' . $u['request_id'];
-        $client = trim($u['customer'] . ' <' . $u['client'] . '>');
-        $wait = sr_fmt_h($u['hours_waiting'], true);
-        $to = $u['written_to'] ?? '';
-        $html .= '<tr><td ' . $td . '><a href="' . $h($u['url']) . '">' . $h($req) . '</a></td><td ' . $td . '>' . $h($client) . '</td><td ' . $td . '>'
-               . $h($u['subject'] ?? '') . '</td><td ' . $td . '>' . $h($u['last_client_at'] ?? 'none (web form / phone)') . '</td><td ' . $td . '>' . $h($to) . '</td><td ' . $td . '>' . $h($wait) . '</td></tr>';
-        $txt .= '- ' . $req . ' | ' . $client . ' | ' . ($u['subject'] ?? '') . ' | last mail ' . ($u['last_client_at'] ?? 'none (web form / phone)') . ($to !== '' ? ' to ' . $to : '')
-              . ' | waiting ' . $wait . "\n   " . $u['url'] . "\n";
-    }
-    $html .= '</table><p>' . $h($outro) . '</p>';
-    $txt .= "\n" . $outro . "\n";
+    $subject = '[Sales Response] ' . ($kind === 'daily' ? '' : 'Reminder: ') . $n . ' client' . ($n === 1 ? '' : 's')
+             . ' waiting more than ' . SR_THRESHOLD_H . 'h for your email';
+    $mails = array_values(array_filter($items, function ($u) { return empty($u['no_client_mail']); }));
+    $leads = array_values(array_filter($items, function ($u) { return !empty($u['no_client_mail']); }));
+    $intro = 'Hi ' . $seller['name'] . ', ' . ($n === 1 ? 'this client has' : 'these clients have')
+           . ' been waiting for an email from you for more than ' . SR_THRESHOLD_H . ' hours.';
+    $outro = [
+        'Please write to them by email today: our rule is a written email reply within ' . SR_THRESHOLD_H . ' hours, and what you agreed by phone or WhatsApp is confirmed by email.',
+        'If the client\'s last mail needs no answer (e.g. "thanks, we\'ll let you know"), click "No reply needed" and write why: it leaves the list until the client writes again.',
+        'Sales Response reads only the mail headers (sender, date, subject), never the content. A reply from a personal address is not seen. Something wrong? Reply to this mail.',
+    ];
+    $td = 'padding:6px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;';
+    $html = '<div style="font-family:Arial,sans-serif;font-size:14px;"><p>' . $h($intro) . '</p>';
+    $txt = $intro . "\n";
+    $group = function (string $title, array $list, bool $noMail) use (&$html, &$txt, $h, $td) {
+        if (!$list) return;
+        $html .= '<h3 style="font-size:15px;margin:16px 0 6px 0;">' . $h($title) . ' (' . count($list) . ')</h3>'
+               . '<table style="border-collapse:collapse;font-size:13px;"><tr>';
+        $cols = $noMail ? ['Request', 'Client', 'Assigned to you', 'Waiting', ''] : ['Request', 'Client', 'Subject', 'Last client mail', 'Written to', 'Waiting', ''];
+        foreach ($cols as $c) $html .= '<th style="' . $td . 'background:#f5f5f5;">' . $h($c) . '</th>';
+        $html .= '</tr>';
+        $txt .= "\n== " . $title . " ==\n";
+        foreach ($list as $u) {
+            $req = $u['folder'] ?: '#' . $u['request_id'];
+            $client = trim($u['customer'] . ' <' . $u['client'] . '>');
+            $wait = sr_fmt_h($u['hours_waiting'], true);
+            $mark = sr_mark_url(sr_unanswered_key($u));
+            $cells = $noMail ? [$client, $u['waiting_since'], $wait]
+                             : [$client, $u['subject'] ?? '', ($u['last_client_at'] ?? '') . ($u['client_msgs'] > 1 ? ' (' . $u['client_msgs'] . ' mails)' : ''),
+                                $u['written_to'] ?? '', $wait];
+            $html .= '<tr><td style="' . $td . '"><a href="' . $h($u['url']) . '">' . $h($req) . '</a></td>';
+            foreach ($cells as $c) $html .= '<td style="' . $td . '">' . $h($c) . '</td>';
+            $html .= '<td style="' . $td . 'white-space:nowrap;"><a href="' . $h($mark) . '">No reply needed?</a></td></tr>';
+            $txt .= '- ' . $req . ' | ' . $client . ($noMail ? ' | assigned ' . $u['waiting_since']
+                                                          : ' | ' . ($u['subject'] ?? '') . ' | last mail ' . ($u['last_client_at'] ?? '')
+                                                            . (($u['written_to'] ?? '') !== '' ? ' to ' . $u['written_to'] : ''))
+                  . ' | waiting ' . $wait . "\n   Request: " . $u['url'] . "\n   No reply needed? " . $mark . "\n";
+        }
+        $html .= '</table>';
+    };
+    $group('Client mails without a reply', $mails, false);
+    $group('New requests with no email from us yet (web form / phone): send the client a first email', $leads, true);
+    foreach ($outro as $i => $p) $html .= '<p' . ($i === 2 ? ' style="color:#777;font-size:12px;"' : '') . '>' . $h($p) . '</p>';
+    $html .= '</div>';
+    $txt .= "\n" . implode("\n\n", $outro) . "\n";
     return [$subject, $html, $txt];
 }
 
@@ -1164,11 +1210,76 @@ function sr_send_reminder(PDO $db, int $agentId, array $keys, string $by, bool $
     return ['sent' => true] + $res;
 }
 
+// ── Daily mail to each seller (trial, Roberto 5 Dec 2026) ────────────────────
+
+/** Sellers who get the automatic daily mail: SR_SELLER_ALERTS, or SALES_RESPONSE_SELLER_ALERTS (names) in includes/config.php. */
+function sr_seller_alert_names(): array {
+    return defined('SALES_RESPONSE_SELLER_ALERTS') && is_array(SALES_RESPONSE_SELLER_ALERTS) ? array_values(SALES_RESPONSE_SELLER_ALERTS) : SR_SELLER_ALERTS;
+}
+
+/** The daily seller mails go out from the 07:xx run only with SALES_RESPONSE_SELLER_LIVE (after the staff notice). */
+function sr_seller_alerts_live(): bool {
+    return defined('SALES_RESPONSE_SELLER_LIVE') && SALES_RESPONSE_SELLER_LIVE;
+}
+
+/**
+ * Daily mail to each seller of sr_seller_alert_names() with their own waits > SR_THRESHOLD_H (same list as the page),
+ * sr_reminder_email() kind daily: nothing to report → no mail; on leave today (leave_entries) → no mail.
+ * Options: confirm (send; false = preview), test (every mail to SALES_RESPONSE_TO instead, subject "TEST for <name>",
+ * not logged, leave ignored), names (only these sellers). Sent mails are logged in sales_response_reminder
+ * (sent_by 'auto': the page shows "reminded <date>").
+ * Returns ['ok', 'live', 'sent' => n, 'failed' => n, 'sellers' => [{name, to, n, skipped, subject, text, sent}]].
+ */
+function sr_seller_alerts(PDO $db, array $o = []): array {
+    sr_schema($db);
+    $confirm = !empty($o['confirm']);
+    $test = !empty($o['test']);
+    $want = !empty($o['names']) ? array_map('strtolower', (array)$o['names']) : null;
+    $names = array_map('strtolower', sr_seller_alert_names());
+    $sellers = sr_sellers($db);
+    $rep = sr_report($db, null, null, 0);
+    $leave = sr_leave_days($db, $sellers);
+    $today = date('Y-m-d');
+    $out = [];
+    $sent = $failed = 0;
+    foreach ($sellers as $s) {
+        $lc = strtolower($s['name']);
+        if (!in_array($lc, $names, true) || ($want !== null && !in_array($lc, $want, true))) continue;
+        $row = ['name' => $s['name'], 'to' => $test ? sr_cfg()['to'] : sr_remind_to($s), 'n' => 0, 'skipped' => null,
+                'subject' => null, 'text' => null, 'sent' => false];
+        if (!$s['agent_id']) { $out[] = ['skipped' => 'no Hub agent: ' . $s['error']] + $row; continue; }
+        $items = array_values(array_filter($rep['unanswered'], function ($u) use ($s) { return $u['agent_id'] === $s['agent_id']; }));
+        $row['n'] = count($items);
+        if (!$items) { $out[] = ['skipped' => 'nothing waiting'] + $row; continue; }
+        if (!$test && isset($leave[$s['agent_id']][$today])) { $out[] = ['skipped' => 'on leave today'] + $row; continue; }
+        [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily');
+        if ($test) $subject = '[TEST for ' . $s['name'] . '] ' . $subject;
+        $row['subject'] = $subject;
+        $row['text'] = $text;
+        if ($confirm) {
+            require_once __DIR__ . '/../../../includes/mail_helper.php';
+            if (send_hub_email($row['to'], $subject, $html, 'Savannah Explorers Hub', 'noreply@savannahexplorers.com', sr_cfg()['to'], $text)) {
+                $row['sent'] = true;
+                $sent++;
+                if (!$test) {
+                    $db->prepare("INSERT INTO sales_response_reminder (sent_at, agent_id, mailbox, n, items_json, sent_by) VALUES (?,?,?,?,?,?)")
+                       ->execute([date('Y-m-d H:i:s'), $s['agent_id'], $row['to'], count($items), json_encode(array_map('sr_unanswered_key', $items)), 'auto']);
+                }
+            } else {
+                $row['skipped'] = 'mail could not be sent';
+                $failed++;
+            }
+        }
+        $out[] = $row;
+    }
+    return ['ok' => true, 'live' => sr_seller_alerts_live(), 'test' => $test, 'sent' => $sent, 'failed' => $failed, 'sellers' => $out];
+}
+
 // ── Runs ─────────────────────────────────────────────────────────────────────
 
 function sr_log_run(PDO $db, bool $ok, ?string $error, ?array $counts, string $mailed): void {
     $db->prepare("INSERT INTO sales_response_run (ran_at, ok, error, counts_json, mailed) VALUES (?,?,?,?,?)")
-       ->execute([date('Y-m-d H:i:s'), $ok ? 1 : 0, $error, $counts === null ? null : json_encode($counts, JSON_UNESCAPED_SLASHES), $mailed]);
+       ->execute([date('Y-m-d H:i:s'), $ok ? 1 : 0, $error, $counts === null ? null : json_encode($counts, JSON_UNESCAPED_SLASHES), substr($mailed, 0, 20)]);
 }
 
 /** Last run + last good run (for the page / API "is it working?"). */
@@ -1207,6 +1318,8 @@ function sr_send(array $mail, bool $print, string &$out): bool {
  * and sales_response_cron.php (cron-job.org), so both behave the same. Options (all optional, false by default):
  *   cron    hourly mode: 07:xx EAT daily alert (only LIVE and something to report), Monday 07:xx weekly report
  *   daily / weekly / report   send that mail now; week = 'YYYY-MM-DD' for weekly
+ *   sellers  send the daily seller mails now (sr_seller_alerts()); sellers_test  all of them to SALES_RESPONSE_TO
+ *   (cron sends them at 07:xx only with SALES_RESPONSE_SELLER_LIVE)
  *   print   collect the mails in 'output' instead of sending; no_scan  skip the scan
  * A run already in progress (MySQL lock) → ['skipped' => true]. Errors are thrown: the caller passes them to
  * sr_run_failed(). Returns ['counts', 'mailed', 'failed', 'output', 'line'].
@@ -1255,6 +1368,16 @@ function sr_run(PDO $db, array $o = []): array {
             if ($type === 'daily' && !$rep['unanswered'] && empty($o['daily'])) continue;   // nothing to report
             if (sr_send(sr_email($type, $rep, ['date' => $today, 'scan' => $scan]), $print, $out)) $mailed[] = $type;
             else $failed = true;
+        }
+        // Daily mail to each seller: 07:xx with SALES_RESPONSE_SELLER_LIVE, or now with the sellers option (CLI --sellers).
+        if (!empty($o['sellers']) || ($cron && $atSeven && sr_seller_alerts_live() && !sr_mailed_today($db, 'sellers'))) {
+            $sa = sr_seller_alerts($db, ['confirm' => !$print, 'test' => !empty($o['sellers_test'])]);
+            foreach ($sa['sellers'] as $r) {
+                if ($print && $r['text'] !== null) $out .= "--- would send to " . $r['to'] . " ---\nSubject: " . $r['subject'] . "\n\n" . $r['text'] . "\n";
+                elseif ($print) $out .= "--- " . $r['name'] . ": no mail (" . $r['skipped'] . ") ---\n";
+            }
+            if ($sa['failed']) $failed = true;
+            if ($sa['sent'] || $print) $mailed[] = 'sellers';
         }
         $mailedStr = $failed ? 'mail_failed' : ($mailed ? implode('+', $mailed) : 'none');
         if (!$print) sr_log_run($db, true, null, $counts ?: null, $mailedStr);

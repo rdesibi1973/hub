@@ -120,7 +120,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'iti_create_flight_route', 'iti_create_activity', 'iti_create_transfer_route', 'iti_update_transfer_route', 'iti_save_as_sample',
                               'create_request', 'add_flight_rates', 'timeline_update', 'summary_set', 'rename_folder', 'reopen_cancelled',
                               'set_request_status', 'update_request', 'import_group_folder', 'move_group_folder', 'ck_request_check', 'memo_delete', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact',
-                              'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss',
+                              'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss', 'sales_response_seller_alerts',
                               'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run', 'predeparture_dismiss',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
                               'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
@@ -4438,6 +4438,17 @@ try {
         agent_out($res + (empty($in['confirm']) ? ['message' => 'Dry run — resend with "confirm": true to save.'] : []));
     }
 
+    // Daily mail to each seller (trial since 5 Dec 2026): preview, or send now (confirm; test = all to SALES_RESPONSE_TO).
+    case 'sales_response_seller_alerts': {
+        require_once __DIR__ . '/includes/sales_response_service.php';
+        $confirm = !empty($in['confirm']);
+        if ($confirm) agent_require_method('POST');
+        $names = array_values(array_filter(array_map('trim', (array)($in['names'] ?? []))));
+        $res = sr_seller_alerts($db, ['confirm' => $confirm, 'test' => !empty($in['test']), 'names' => $names ?: null]);
+        agent_out($res + ['names' => sr_seller_alert_names()]
+                  + ($confirm ? [] : ['message' => 'Preview — POST with "confirm": true to send (add "test": true to send them all to Roberto).']));
+    }
+
     // ── Dropbox conflicted copies in /001_Safari (nightly conflicts_cron.php; page dropbox_conflicts.php).
     case 'dropbox_conflicts': {
         require_once __DIR__ . '/includes/dbx_conflict_service.php';
@@ -4934,7 +4945,7 @@ try {
             'jeep_demand', 'jeep_demand_day', 'jeep_demand_scan',
             'ai_program_queued', 'ai_program_jobs', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
-            'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
+            'sales_response_status', 'sales_response_dismiss', 'sales_response_seller_alerts', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
             'commissions_ledger', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',

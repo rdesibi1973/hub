@@ -19,6 +19,8 @@
  *   --daily         send the daily alert now (TEST in the subject until LIVE)
  *   --weekly        send the weekly report now   (--week=YYYY-MM-DD: that week instead of last week)
  *   --report        send the first-run TEST report (mapping + 90 days) now
+ *   --sellers       send the daily mail to each seller now (sr_seller_alerts(); --cron does it at 07:xx with SALES_RESPONSE_SELLER_LIVE)
+ *   --sellers-test  the same, every mail to SALES_RESPONSE_TO ("TEST for <name>")
  *   --print         print the emails instead of sending them
  *   --no-scan       skip the scan (report on what is already indexed)
  */
@@ -32,7 +34,7 @@ require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/mail_helper.php';
 require_once __DIR__ . '/includes/sales_response_service.php';
 
-$opt   = getopt('', ['cron', 'check', 'daily', 'weekly', 'week:', 'report', 'print', 'no-scan']);
+$opt   = getopt('', ['cron', 'check', 'daily', 'weekly', 'week:', 'report', 'print', 'no-scan', 'sellers', 'sellers-test']);
 $cron  = isset($opt['cron']);
 $print = isset($opt['print']);
 $cfg   = sr_cfg();
@@ -63,11 +65,13 @@ try {
                . '; leave: ' . ($s['leave_names'] ? implode(', ', $s['leave_names']) : 'none') . "\n";
         }
         echo 'Live: ' . ($cfg['live'] ? 'yes' : 'no (TEST)') . '; mails to ' . $cfg['to'] . "\n";
+        echo 'Seller mails: ' . implode(', ', sr_seller_alert_names()) . ' — ' . (sr_seller_alerts_live() ? 'live' : 'off (SALES_RESPONSE_SELLER_LIVE)') . "\n";
         exit(0);
     }
 
     $res = sr_run($db, ['cron' => $cron, 'daily' => isset($opt['daily']), 'weekly' => isset($opt['weekly']), 'week' => $opt['week'] ?? null,
-                        'report' => isset($opt['report']), 'print' => $print, 'no_scan' => isset($opt['no-scan'])]);
+                        'report' => isset($opt['report']), 'print' => $print, 'no_scan' => isset($opt['no-scan']),
+                        'sellers' => isset($opt['sellers']) || isset($opt['sellers-test']), 'sellers_test' => isset($opt['sellers-test'])]);
     echo ($res['output'] ?? '') . $res['line'] . "\n";
     exit(!empty($res['failed']) ? 1 : 0);
 } catch (Throwable $e) {

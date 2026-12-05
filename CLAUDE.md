@@ -110,7 +110,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `includes/mail_security_service.php`, shared with the Agent API `mail_security_status`).
 - **Sales Response** (`modules/leads/sales_response.php`, CLI `sales_response_scan.php` on cPanel cron or `sales_response_cron.php` from cron-job.org; logic
   `includes/sales_response_service.php`, shared with the Agent API `sales_response_status`): seller reply times from
-  Maildir **headers only** — never store or show mail bodies.
+  Maildir **headers only** — never store or show mail bodies. **Daily seller mail** (5 Dec 2026, trial; `sr_seller_alerts()`, Agent API
+  `sales_response_seller_alerts`): 07:00 EAT to Asia / Agustin / Nuru / Anderson / Daniela (`SR_SELLER_ALERTS`) with their own waits,
+  links to `sales_response.php?mark=<key>` where the seller marks "no reply needed" (own waits, reason required). Off until
+  `SALES_RESPONSE_SELLER_LIVE`, which goes on only after the staff notice.
 - **Dropbox conflicted copies** (`modules/leads/dropbox_conflicts.php`, nightly from `ck_cron.php` after its reply; logic
   `includes/dbx_conflict_service.php`, shared with the Agent API `dropbox_conflicts*`): copies in `/001_Safari` resolved when
   safe (trash / cell merge), else memo + mail to the CK owner. Analysis only until `DBX_CONFLICTS_LIVE`.

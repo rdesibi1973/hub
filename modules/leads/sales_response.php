@@ -5,7 +5,8 @@
  * Same numbers as the weekly email and the Agent API sales_response_status: sr_report() in
  * includes/sales_response_service.php. Headers only: no mail body is ever shown. Page in English, emails in Italian.
  * Unanswered list: filter by seller (ua), tick the mails and send the seller a reminder (sr_send_reminder()).
- * Admin / manager can mark a wait "no reply needed" (the client's last mail only closes the thread) and undo it (sr_dismiss()).
+ * Admin / manager can mark a wait "no reply needed" (the client's last mail only closes the thread) and undo it (sr_dismiss());
+ * a seller can do it on their own waits, with a reason (5 Dec 2026: the daily seller mail links here with ?mark=<key>).
  */
 ob_start();
 require_once 'config.php';
@@ -61,14 +62,14 @@ $selfUrl = function (array $set) use ($periodQ, $agentId, $noLeave, $uaId, $nlId
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['dismiss']) || isset($_POST['undismiss']))) {
     $undo = isset($_POST['undismiss']);
-    if (!$isMgr) {
-        flash('Only admin and managers can mark a mail "no reply needed".', 'error');
+    if (!$isMgr && !$mySeller) {
+        flash('Only admin, managers and the request\'s seller can mark a mail "no reply needed".', 'error');
     } elseif (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
         flash('Session expired — reload the page and try again.', 'error');
     } else {
         try {
             $res = sr_dismiss($db, (string)($undo ? $_POST['undismiss'] : $_POST['dismiss']), (string)($currentUser['username'] ?: $currentUser['full_name']),
-                              (string)($_POST['dismiss_note'] ?? ''), $undo);
+                              (string)($_POST['dismiss_note'] ?? ''), $undo, true, $isMgr ? null : $myAgentId);
             if (!$res['ok']) flash($res['error'], 'error');
             else flash(($undo ? 'Back in the unanswered list: ' : 'Marked "no reply needed": ')
                        . ($res['item'] ? ($res['item']['folder'] ?: '#' . $res['item']['request_id']) : $res['key']) . '.');
@@ -134,6 +135,10 @@ $uaSeller = null;
 foreach ($all as $s) if ($uaId && $s['agent_id'] === $uaId) $uaSeller = $s;
 $reminded = sr_reminded($db);
 $canRemind = $isMgr && $uaSeller;
+$canMark   = $isMgr || $mySeller;   // a seller: only their own list is shown, sr_dismiss() checks the agent again
+// ?mark=<key> (link of the daily seller mail): that wait is highlighted; a note if it has left the list meanwhile.
+$markKey   = isset($_GET['mark']) && preg_match('/^\d+\|\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', (string)$_GET['mark']) ? (string)$_GET['mark'] : '';
+$markFound = $markKey !== '' && in_array($markKey, array_map('sr_unanswered_key', $unanswered), true);
 
 include 'includes/header.php';
 ?>
@@ -158,6 +163,8 @@ a.sr-tag:hover{outline:1px solid currentColor}
 .sr-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:.85rem}
 .sr-hint{color:#777;font-size:.82rem}
 .sr-dismiss{font-size:.75rem;padding:2px 8px;white-space:nowrap}
+.sr-table tr.sr-mark td{background:#fff3cd}
+.sr-marknote{background:#fff3cd;border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:.85rem}
 .sr-done{margin-top:12px;font-size:.85rem}
 .sr-done summary{cursor:pointer;color:var(--grey-dk,#555)}
 .sr-done table{margin-top:8px}
@@ -330,6 +337,11 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
     <h3>Client mails unanswered for more than <?= SR_THRESHOLD_H ?>h (<?= count($unanswered) ?>)</h3>
     <?php $sellerFilter('ua', $uaId, 'unanswered'); ?>
   </div>
+  <?php if ($markKey !== ''): ?>
+  <div class="sr-marknote"><?= $markFound
+      ? 'The highlighted client is still waiting. Reply by email; if the client\'s last mail needs no answer, click <b>No reply needed</b> and write why.'
+      : 'This client is no longer in the list: already answered, or already marked "no reply needed".' ?></div>
+  <?php endif; ?>
   <?php if (!$unanswered): ?><div style="color:#777;font-size:.85rem">none</div><?php else: ?>
   <form method="post" action="sales_response.php" id="sr-remind">
   <input type="hidden" name="action" value="remind">
@@ -341,11 +353,11 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
     <thead><tr>
       <?php if ($canRemind): ?><th style="min-width:0"><input type="checkbox" checked title="All / none" onclick="document.querySelectorAll('#sr-remind .sr-key').forEach(function (c) { c.checked = this.checked; }, this)"></th><?php endif; ?>
       <th>Seller</th><th>Request</th><th>Client</th><th>Subject</th><th>Last client mail</th><th>Written to</th><th>Waiting</th><th>Notes</th>
-      <?php if ($isMgr): ?><th></th><?php endif; ?>
+      <?php if ($canMark): ?><th></th><?php endif; ?>
     </tr></thead>
     <tbody>
     <?php foreach ($unanswered as $u): $k = sr_unanswered_key($u); ?>
-      <tr>
+      <tr<?= $k === $markKey ? ' class="sr-mark" id="sr-marked"' : '' ?>>
         <?php if ($canRemind): ?><td><input type="checkbox" class="sr-key" name="keys[]" value="<?= h($k) ?>" checked></td><?php endif; ?>
         <td><?= h($u['seller']) ?></td>
         <td><a href="request_view.php?id=<?= (int)$u['request_id'] ?>"><?= h($u['folder'] ?: '#' . $u['request_id']) ?></a></td>
@@ -356,7 +368,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
         <td title="Since <?= h($u['waiting_since']) ?>"><?= h($fh($u['hours_waiting'])) ?><span class="sr-prev">since <?= h($u['waiting_since']) ?></span></td>
         <td><?= h(implode(', ', array_filter([$u['in_ferie'] ? 'on leave' : '', $u['ambiguous'] ? 'uncertain match' : '',
                                               isset($reminded[$k]) ? 'reminded ' . $reminded[$k] : '']))) ?></td>
-        <?php if ($isMgr): ?><td><button type="submit" name="dismiss" value="<?= h($k) ?>" class="btn btn-sm sr-dismiss" onclick="return srDismiss()"
+        <?php if ($canMark): ?><td><button type="submit" name="dismiss" value="<?= h($k) ?>" class="btn btn-sm sr-dismiss" onclick="return srDismiss()"
           title="The client's last mail needs no answer (thanks, closing): take it out of the list, the alerts and the KPIs. It comes back if the client writes again.">No reply needed</button></td><?php endif; ?>
       </tr>
     <?php endforeach; ?>
@@ -385,7 +397,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
     <div class="sr-wrap">
     <table class="sr-table">
-      <thead><tr><th>Seller</th><th>Request</th><th>Client</th><th>Subject</th><th>Last client mail</th><th>Marked</th><th>Note</th><?php if ($isMgr): ?><th></th><?php endif; ?></tr></thead>
+      <thead><tr><th>Seller</th><th>Request</th><th>Client</th><th>Subject</th><th>Last client mail</th><th>Marked</th><th>Note</th><?php if ($canMark): ?><th></th><?php endif; ?></tr></thead>
       <tbody>
       <?php foreach ($dismissed as $u): ?>
         <tr>
@@ -396,7 +408,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
           <td><?= h($u['last_client_at'] ?? 'none (web form / phone)') ?></td>
           <td><?= h($u['dismissed_at'] . ' ' . $u['dismissed_by']) ?></td>
           <td class="sr-subj"><?= h((string)$u['note']) ?></td>
-          <?php if ($isMgr): ?><td><button type="submit" name="undismiss" value="<?= h($u['key']) ?>" class="btn btn-sm sr-dismiss">Undo</button></td><?php endif; ?>
+          <?php if ($canMark): ?><td><button type="submit" name="undismiss" value="<?= h($u['key']) ?>" class="btn btn-sm sr-dismiss">Undo</button></td><?php endif; ?>
         </tr>
       <?php endforeach; ?>
       </tbody>
@@ -408,12 +420,18 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
   </div>
 </div>
 <script>
+var srNoteRequired = <?= $isMgr ? 'false' : 'true' ?>;
 function srDismiss() {
-    var n = prompt('No reply needed — why? (optional, e.g. "client said thanks, will update us")', '');
-    if (n === null) return false;
+    var n = '';
+    do {
+        n = prompt('No reply needed — why?' + (srNoteRequired ? '' : ' (optional)') + ' e.g. "client said thanks, will update us"', n);
+        if (n === null) return false;
+        n = n.trim();
+    } while (srNoteRequired && n === '');
     document.getElementById('sr-dnote').value = n;
     return true;
 }
+(function () { var r = document.getElementById('sr-marked'); if (r) r.scrollIntoView({block: 'center'}); })();
 </script>
 
 <?php
