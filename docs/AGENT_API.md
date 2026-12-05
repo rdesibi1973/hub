@@ -600,6 +600,30 @@ user, text}, result, error, attempts, claimed_by, created_at, updated_at, valida
 failed, cancelled, last_job, ai_calls, ai_cost (ITI AI buttons, `iti_ai_usage` status ok), chats (`iti_ai_chats`)}], total,
 system {ai_calls, ai_cost, who[]}}` — `system` = automatic calls (booking gate worker, the Agent API user, no user), not in rows / total.
 
+#### Cloud fallback (5 Dec 2026)
+When no PC worker is online, GitHub Actions (`.github/workflows/ai_program_cloud.yml` → `tools/ai_program_cloud.py`, every 15 min)
+runs the same skill with Claude Code on the Anthropic API credits. Logic `aij_cloud_*()` (iti_ai_job_service.php) and
+`modules/iti/includes/iti_ai_files_service.php`. Cap per month: `AIJ_CLOUD_CAP_USD` (50) or `AI_PROGRAM_CLOUD_CAP` in includes/config.php (0 = off).
+
+##### `ai_program_cloud_gate` (GET)
+→ `{ok, go, reason, job_id, waited_min, pcs_online[], month {runs, cost_usd, cap_usd}}`. `go` only when the oldest queued job waited
+20 min (since it entered the queue), no worker whose name does not start with `cloud` was seen in 15 min, no cloud run is
+working, and the month's cloud cost is under the cap.
+
+##### `ai_program_cloud_cost` (POST D)
+`job_id`, `cost_usd*` (Claude Code `total_cost_usd`), `turns`, `model`, `outcome` (the job status after the run), `run_url`,
+`started_at`, `note`. → `{ok, id, month}` (table `iti_ai_cloud_runs`, shown on `program_ai.php?queue=1`).
+
+##### `ai_files` (GET / POST D for put)
+Dropbox through the Hub's token, for the cloud worker only — two places:
+- `area: "contracts"` (read only, under `/000_Contracts`): `op: "list"`, `path` (relative, `""` = root) → `path, folders[], files[]
+  {name, size, modified, rev}`; `op: "get"`, `path` of a pdf / xlsx / xls / docx / doc / txt / csv → `file {path, name, size, rev,
+  modified, content_b64}`. No `..`.
+- `area: "calc"`, `job_id*` of a job in status `working`: `op: "list"` → the `*Calc*.xlsx` of its request folder; `op: "get"`, `name`
+  → `file` as above; `op: "put"`, `name`, `rev*` (of the get), `content_b64*` → overwrites that existing Calc only if still at `rev`
+  (409 otherwise: get again). Dry run → `would_put`; `"confirm": true` → `saved {path, size, rev}`.
+Files up to 20 MB. The audit log keeps names and sizes, never the content.
+
 #### `ai_program_claim` (POST)
 `worker?` (name in the log), `job_id?` (default: the oldest queued). → `job` (null = queue empty) + `context` {`request` {id,
 customer_name, status, folder, seller, dropbox_path, channel, group_folder}, `price_level` (as `price_level_for_request()`),

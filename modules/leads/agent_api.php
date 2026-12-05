@@ -125,7 +125,8 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
                               'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
                               'commission_set', 'commission_approve', 'commission_fixed_postpone', 'commission_payment_add', 'commission_payment_cancel',
-                              'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill', 'commission_seller_backfill'], true) && empty($payload['confirm']);
+                              'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill', 'commission_seller_backfill',
+                              'ai_files', 'ai_program_cloud_cost'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
     if (in_array($action, ['mail_get', 'mail_attachment', 'staff_mail_get', 'staff_mail_attachment', 'iti_document', 'iti_vouchers', 'commissions_report'], true) && $code === 200) {
         $res = json_decode($resultJson, true);
@@ -134,6 +135,14 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                                    'mailbox' => $m['mailbox'] ?? null, 'key' => $m['key'] ?? null,
                                    'subject' => $m['subject'] ?? null, 'name' => $m['name'] ?? null,
                                    'saved_to' => $res['saved_to'] ?? null], JSON_UNESCAPED_UNICODE);
+    }
+    if ($action === 'ai_files') {   // contracts / Calc bytes: name and size only, never the content
+        if (isset($payload['content_b64'])) $payload['content_b64'] = '[' . strlen((string)$payload['content_b64']) . ' chars]';
+        $res = json_decode($resultJson, true);
+        if (is_array($res) && isset($res['file']['content_b64'])) {
+            $res['file']['content_b64'] = '[' . strlen((string)$res['file']['content_b64']) . ' chars]';
+            $resultJson = json_encode($res, JSON_UNESCAPED_UNICODE);
+        }
     }
     if ($action === 'staff_mail_reply' && $code === 200) {   // staff mailboxes: who / what, never the body
         $res = json_decode($resultJson, true);
@@ -4853,6 +4862,34 @@ try {
         agent_out(['ok' => true, 'jobs' => array_map('aij_out', aij_list($db, (string)($in['status'] ?? ''), max(1, min(200, (int)($in['limit'] ?? 100)))))]);
     }
 
+    // Cloud fallback of the worker (GitHub Actions): should it work a job now? (no PC online, job waited, monthly cap).
+    case 'ai_program_cloud_gate': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        agent_out(['ok' => true] + aij_cloud_gate($db));
+    }
+
+    // A cloud run ended: its real cost (counted against the monthly cap). Dry-run unless "confirm": true.
+    case 'ai_program_cloud_cost': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+        if (empty($in['confirm'])) agent_out(['ok' => true, 'dry_run' => true, 'month' => aij_cloud_month($db), 'message' => 'Dry run — resend with "confirm": true.']);
+        try { agent_out(['ok' => true] + aij_cloud_record($db, $in)); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+    }
+
+    // Dropbox files for the cloud worker: /000_Contracts read only; the Calc of a working job (list / get / put).
+    case 'ai_files': {
+        require_once __DIR__ . '/../iti/includes/iti_ai_files_service.php';
+        $op = (string)($in['op'] ?? '');
+        if ($op === 'put') agent_require_method('POST');
+        try { $res = aif_action($db, $in, !empty($in['confirm'])); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400); }
+        catch (RuntimeException $e) { agent_fail($e->getMessage(), stripos($e->getMessage(), 'changed in Dropbox') !== false || stripos($e->getMessage(), 'not working') !== false ? 409 : 502); }
+        if (!empty($res['request_id'])) $agentReqId = $res['request_id'];
+        if ($op === 'put' && empty($in['confirm'])) $res += ['dry_run' => true, 'message' => 'Dry run — nothing written. Resend with "confirm": true.'];
+        agent_out(['ok' => true] + $res);
+    }
+
     // AI use per seller in a period (same table as program_ai.php?queue=1).
     case 'ai_program_usage': {
         require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
@@ -4949,7 +4986,7 @@ try {
             'folder_resolve', 'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_names_report', 'grp_member_tags',
             'payments_due', 'ck_status', 'ck_request_check', 'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'ck_findings_drafts', 'ops_movements', 'ops_lunch_boxes', 'ops_medivac', 'flight_tickets',
             'jeep_demand', 'jeep_demand_day', 'jeep_demand_scan',
-            'ai_program_queued', 'ai_program_jobs', 'ai_program_usage', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
+            'ai_program_queued', 'ai_program_jobs', 'ai_program_usage', 'ai_program_cloud_gate', 'ai_program_cloud_cost', 'ai_files', 'ai_program_claim', 'ai_program_update', 'lodge_costs', 'lodge_cost_propose', 'iti_alias_propose',
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'sales_response_seller_alerts', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',

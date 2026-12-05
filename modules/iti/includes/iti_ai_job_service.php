@@ -673,6 +673,95 @@ function aij_queued_count(PDO $db): int {
     return (int)$db->query("SELECT COUNT(*) FROM iti_ai_program_jobs WHERE status = 'queued'")->fetchColumn();
 }
 
+// ── Cloud fallback (5 Dec 2026) ──────────────────────────────────────────────
+// When neither of Roberto's PCs is online, GitHub Actions (.github/workflows/ai_program_cloud.yml → tools/ai_program_cloud.sh)
+// runs the same skill with Claude Code on the Anthropic API credits (100 USD / month, shared with the ITI AI buttons).
+// It asks aij_cloud_gate() every 15 min and works one job only when: a job has waited AIJ_CLOUD_WAIT_MIN in the queue,
+// no PC worker was seen for AIJ_CLOUD_PC_IDLE_MIN, and this month's cloud cost is under the cap. Each run's real cost
+// (Claude Code total_cost_usd) is recorded in iti_ai_cloud_runs and counted against the cap.
+const AIJ_CLOUD_WORKER      = 'cloud';   // worker names starting with this are the cloud, not a PC
+const AIJ_CLOUD_WAIT_MIN    = 20;
+const AIJ_CLOUD_PC_IDLE_MIN = 15;
+const AIJ_CLOUD_CAP_USD     = 50;        // per calendar month; AI_PROGRAM_CLOUD_CAP in includes/config.php overrides, 0 = off
+
+function aij_cloud_schema(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $db->exec("CREATE TABLE IF NOT EXISTS iti_ai_cloud_runs (
+        id INT AUTO_INCREMENT PRIMARY KEY, job_id INT DEFAULT NULL, started_at DATETIME NOT NULL, finished_at DATETIME DEFAULT NULL,
+        cost_usd DECIMAL(10,4) NOT NULL DEFAULT 0, turns INT NOT NULL DEFAULT 0, model VARCHAR(60) DEFAULT NULL,
+        outcome VARCHAR(40) DEFAULT NULL, run_url VARCHAR(300) DEFAULT NULL, note VARCHAR(500) DEFAULT NULL,
+        KEY idx_started (started_at), KEY idx_job (job_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+function aij_cloud_cap(): float {
+    return defined('AI_PROGRAM_CLOUD_CAP') ? (float)AI_PROGRAM_CLOUD_CAP : (float)AIJ_CLOUD_CAP_USD;
+}
+
+/** Cloud cost of the current month (EAT) and the runs count. */
+function aij_cloud_month(PDO $db): array {
+    aij_cloud_schema($db);
+    $st = $db->prepare('SELECT COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS c FROM iti_ai_cloud_runs WHERE started_at >= ?');
+    $st->execute([date('Y-m-01 00:00:00')]);
+    $r = $st->fetch(PDO::FETCH_ASSOC) ?: ['n' => 0, 'c' => 0];
+    return ['runs' => (int)$r['n'], 'cost_usd' => round((float)$r['c'], 2), 'cap_usd' => aij_cloud_cap()];
+}
+
+/**
+ * Should the cloud work a job now? → {go, reason, job_id, waited_min, pcs_online[], month {runs, cost_usd, cap_usd}}.
+ * Read only (besides putting stale jobs back in the queue, as every queue check does).
+ */
+function aij_cloud_gate(PDO $db): array {
+    aij_schema($db);
+    aij_requeue_stale($db);
+    $month = aij_cloud_month($db);
+    $out = ['go' => false, 'reason' => '', 'job_id' => null, 'waited_min' => null, 'pcs_online' => [], 'month' => $month];
+    $lim = date('Y-m-d H:i:s', strtotime('-' . AIJ_CLOUD_PC_IDLE_MIN . ' minutes'));
+    foreach (aij_workers($db) as $w) {
+        if (stripos($w['name'], AIJ_CLOUD_WORKER) !== 0 && $w['last_seen'] >= $lim) $out['pcs_online'][] = $w['name'];
+    }
+    $busy = (int)$db->query("SELECT COUNT(*) FROM iti_ai_program_jobs WHERE status = 'working' AND claimed_by LIKE '" . AIJ_CLOUD_WORKER . "%'")->fetchColumn();
+    // Oldest queued job; "waited" counts from when it (re-)entered the queue: updated_at (an answer or a requeue bumps it).
+    $j = $db->query("SELECT id, updated_at FROM iti_ai_program_jobs WHERE status = 'queued' ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    if ($j) {
+        $out['job_id'] = (int)$j['id'];
+        $out['waited_min'] = (int)floor((time() - strtotime($j['updated_at'])) / 60);
+    }
+    if ($month['cap_usd'] <= 0)                          $out['reason'] = 'Cloud fallback off (cap 0).';
+    elseif (!$j)                                         $out['reason'] = 'Queue empty.';
+    elseif ($busy)                                       $out['reason'] = 'A cloud run is already working.';
+    elseif ($out['pcs_online'])                          $out['reason'] = 'A PC is online: ' . implode(', ', $out['pcs_online']) . '.';
+    elseif ($out['waited_min'] < AIJ_CLOUD_WAIT_MIN)     $out['reason'] = 'Job #' . $j['id'] . ' waited ' . $out['waited_min'] . ' min (cloud after ' . AIJ_CLOUD_WAIT_MIN . ').';
+    elseif ($month['cost_usd'] >= $month['cap_usd'])     $out['reason'] = 'Monthly cloud cap reached ($' . $month['cost_usd'] . ' of $' . $month['cap_usd'] . ').';
+    else { $out['go'] = true; $out['reason'] = 'Job #' . $j['id'] . ' waited ' . $out['waited_min'] . ' min, no PC online.'; }
+    return $out;
+}
+
+/** A cloud run ended: its real cost (Claude Code total_cost_usd), turns, outcome, the GitHub run link. */
+function aij_cloud_record(PDO $db, array $in): array {
+    aij_cloud_schema($db);
+    $cost = (float)($in['cost_usd'] ?? 0);
+    if ($cost < 0 || $cost > 100) throw new InvalidArgumentException('cost_usd: 0–100');
+    $jobId = (int)($in['job_id'] ?? 0) ?: null;
+    $now = aij_now();
+    $started = (string)($in['started_at'] ?? '');
+    if ($started === '' || strtotime($started) === false) $started = $now;
+    $db->prepare('INSERT INTO iti_ai_cloud_runs (job_id, started_at, finished_at, cost_usd, turns, model, outcome, run_url, note)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+       ->execute([$jobId, date('Y-m-d H:i:s', strtotime($started)), $now, round($cost, 4), (int)($in['turns'] ?? 0),
+                  mb_substr((string)($in['model'] ?? ''), 0, 60) ?: null, mb_substr((string)($in['outcome'] ?? ''), 0, 40) ?: null,
+                  mb_substr((string)($in['run_url'] ?? ''), 0, 300) ?: null, mb_substr((string)($in['note'] ?? ''), 0, 500) ?: null]);
+    return ['id' => (int)$db->lastInsertId(), 'month' => aij_cloud_month($db)];
+}
+
+/** The last cloud runs (queue page). */
+function aij_cloud_runs(PDO $db, int $limit = 10): array {
+    aij_cloud_schema($db);
+    return $db->query('SELECT * FROM iti_ai_cloud_runs ORDER BY id DESC LIMIT ' . (int)$limit)->fetchAll(PDO::FETCH_ASSOC);
+}
+
 /** The worker takes the oldest queued job (or $jobId). null = nothing to do. */
 function aij_claim(PDO $db, string $worker, int $jobId = 0): ?array {
     aij_requeue_stale($db);

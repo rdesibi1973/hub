@@ -39,6 +39,11 @@ outdated — this file wins where they disagree (PHP version, local lint).
   (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
   validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
+  **Cloud fallback** (5 Dec 2026): no PC online + a job waiting 20 min → GitHub Actions `ai_program_cloud.yml` / `tools/ai_program_cloud.py`
+  runs the same skill ("Cloud mode") on the Anthropic API credits (100 USD / month, shared with the ITI buttons), cap per month
+  `AI_PROGRAM_CLOUD_CAP` (default 50; `aij_cloud_gate()`, costs in `iti_ai_cloud_runs`); Dropbox only through Agent API `ai_files`
+  (`/000_Contracts` read only, the working job's Calc get / put by rev). Secrets on GitHub: `HUB_AGENT_KEY`, `ANTHROPIC_API_KEY`.
+  "Use per seller" table on the queue page / Agent API `ai_program_usage` (`aij_usage_by_seller()`).
   Sellers' guide IT / EN: `modules/iti/program_ai_help.php` ("?" next to the button, link on program_ai.php; 1 Dec 2026) —
   static text, change it when the form, the statuses or the seller mails change.
 - **Lodge photos by kind** (3 Dec 2026; `modules/iti/includes/iti_photos.php`): `iti_lodges.photo_kinds` = `{photo URL: room|bathroom|exterior|common|other}`,

@@ -1,0 +1,47 @@
+# Cloud fallback of the "Create Program with AI" worker (5 Dec 2026).
+# Every 15 min: asks the Hub (ai_program_cloud_gate) whether a job waited 20 min with no PC online and the monthly
+# cloud cap not reached; only then installs Claude Code + LibreOffice and works ONE job on the Anthropic API credits.
+# Secrets (Settings → Secrets and variables → Actions): HUB_AGENT_KEY (api.txt), ANTHROPIC_API_KEY.
+# Optional variable: AI_PROGRAM_MODEL (default opus). Cap: AI_PROGRAM_CLOUD_CAP in the Hub's includes/config.php (default 50 USD).
+name: AI program cloud worker
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ai-program-cloud
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      HUB_AGENT_KEY: ${{ secrets.HUB_AGENT_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ask the Hub
+        id: gate
+        run: |
+          python3 tools/ai_program_cloud.py --check | tee gate.txt
+          if grep -q 'go=True' gate.txt; then echo "go=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install Claude Code and LibreOffice
+        if: steps.gate.outputs.go == '1'
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc-nogui > /dev/null
+          pip install --quiet openpyxl
+
+      - name: Work one job
+        if: steps.gate.outputs.go == '1'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_PROGRAM_MODEL: ${{ vars.AI_PROGRAM_MODEL || 'opus' }}
+        run: python3 tools/ai_program_cloud.py

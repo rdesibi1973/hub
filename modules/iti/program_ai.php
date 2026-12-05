@@ -242,6 +242,15 @@ include __DIR__ . '/../../includes/layout_header.php';
       — last check <?= h(substr($w['last_seen'], 0, 16)) ?><?= $w['last_claim'] ? ', last job taken ' . h(substr($w['last_claim'], 0, 16)) : '' ?>
       <?= $w['info'] ? '<span style="color:var(--grey-mid);">· ' . h($w['info']) . '</span>' : '' ?></div>
   <?php endforeach; ?>
+  <?php $cm = aij_cloud_month($db); $cruns = aij_cloud_runs($db, 5); ?>
+  <div style="font-size:.82rem;margin:10px 0 0;padding-top:8px;border-top:1px solid #f0f0f0;">☁️ <strong>Cloud fallback</strong>
+    — works a job only when no PC is online and the job waited <?= AIJ_CLOUD_WAIT_MIN ?> min.
+    This month: <?= $cm['runs'] ?> run(s), $<?= h(number_format($cm['cost_usd'], 2)) ?> of $<?= h(number_format($cm['cap_usd'], 0)) ?><?= $cm['cap_usd'] <= 0 ? ' (off)' : '' ?>.</div>
+  <?php foreach ($cruns as $cr): ?>
+    <div style="font-size:.75rem;color:var(--grey-mid);margin:2px 0 0 22px;"><?= h(substr($cr['started_at'], 0, 16)) ?>
+      · <?= $cr['job_id'] ? 'job #' . (int)$cr['job_id'] : 'no job' ?> · <?= h($cr['outcome'] ?? '?') ?> · $<?= h(number_format((float)$cr['cost_usd'], 2)) ?>
+      <?= $cr['run_url'] ? '· <a href="' . h($cr['run_url']) . '" target="_blank" rel="noopener">log</a>' : '' ?></div>
+  <?php endforeach; ?>
 </div>
 <?php $usage = aij_usage_by_seller($db, (string)($_GET['period'] ?? 'week')); $ut = $usage['total']; ?>
 <div class="aij-card" id="usage">

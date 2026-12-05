@@ -5,7 +5,8 @@ description: Worker of "Create Program with AI": claim one seller request from t
 
 # AI program worker (one job per run)
 
-Started by `tools/ai_program_worker.php` (Windows task on Roberto's PC) when the Hub queue has a job, or by Roberto
+Started by `tools/ai_program_worker.php` (Windows task on Roberto's PCs) when the Hub queue has a job, by the cloud fallback
+(`tools/ai_program_cloud.py`, see "Cloud mode") when no PC is online, or by Roberto
 ("lavora la coda AI"). No human is watching: never wait for an ok, never ask in chat. Every question goes to the seller
 through the job (`needs_info`). The seller checks the Calc and validates the price afterwards; you still owe them a Calc that
 is right, with every cost's source stated.
@@ -14,6 +15,23 @@ Hub: `https://hub.savannahexplorers.com/api/agent/index.php?action=<name>`, head
 Body JSON; Italian text with accents → `{"b64": "<base64 of the JSON>"}` (firewall 406). Full API: `docs/AGENT_API.md`.
 Rules that never change: no mail to agencies or clients, never passport numbers, nothing on other requests, no shared ITI data
 (no `iti_save_alias`, no `iti_create_lodge`, no `iti_update_lodge`, no rate changes): only `iti_alias_propose` for this booking.
+
+### Cloud mode (the prompt says CLOUD)
+The cloud fallback (GitHub Actions, `tools/ai_program_cloud.py`, 5 Dec 2026) runs when no PC is online. Same steps, except:
+- Key: `$HUB_AGENT_KEY` (environment), not api.txt. Claim the `job_id` the prompt names; 409 → stop, a PC took it.
+- No `C:\Dropbox`. Every file goes through `ai_files` (body JSON; content in base64):
+  - contracts, read only: `{"area": "contracts", "op": "list", "path": "<area>/<supplier>"}` (relative to `/000_Contracts`; `""` = the
+    areas) → `folders[]`, `files[]` {name, size, modified, rev}; `{"area": "contracts", "op": "get", "path": "<area>/<supplier>/<file>"}`
+    → `file.content_b64`: decode it to a local file and read it (PDF → read it with the Read tool). `source_path` of
+    `lodge_cost_propose` stays the Dropbox path (`/000_Contracts/…`).
+  - the Calc of THIS job: `{"area": "calc", "op": "list", "job_id"}` → the Calcs of the request folder; `{"area": "calc", "op": "get",
+    "job_id", "name"}` → `file.content_b64` + `file.rev`; after a sheet-XML edit (§3 step 6, exceptions §D / §E) on the local copy and
+    the recalculation check (`soffice --headless --convert-to xlsx --outdir <dir> <copy>`), put it back:
+    `POST {"area": "calc", "op": "put", "job_id", "name", "rev": "<rev of the get>", "content_b64", "confirm": true}`.
+    409 = the Calc changed in Dropbox since your get (e.g. `fill_calc` ran after it): get again, redo the edit, put again.
+    `put` only overwrites an existing Calc; new Calcs come from `copy_program` as usual. No Dropbox sync to wait for:
+    `fill_calc` / `read_calc` read Dropbox directly, so do the sheet-XML edits AFTER the last `fill_calc` confirm.
+- The run costs real money (API credits): no exploration beyond the job, no re-reading of whole docs you already read in this run.
 
 ## 1. Claim
 
@@ -69,7 +87,7 @@ Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/sk
 3. **Lodge costs.** For each lodge changed or added and the beach hotel:
    - a cost in `context.lodge_costs` valid on the date, status `approved` or `confirmed` → use it, source = its `source_path`;
    - our own lodges (Marera, Kifaru, Orangi Luxury, Arusha Explorers, Ndutu Naabi) → the template's J formula (or §F);
-   - else the contract in `C:\Dropbox\000_Contracts\<area>\<supplier>\` covering the travel date: the newest season file
+   - else the contract in `C:\Dropbox\000_Contracts\<area>\<supplier>\` (cloud: `ai_files` area contracts) covering the travel date: the newest season file
      (2026-27 / 2027-28), never `OLD RATES\` nor years before 2025. STO / net rates, not rack, unless §F says otherwise (Mafia:
      rack − 20 %). Concession fees inside the park (71 pp per night Serengeti / NCA) and levies go in J as in §D / §F. Read the
      child policy and the single supplement of the same contract.
