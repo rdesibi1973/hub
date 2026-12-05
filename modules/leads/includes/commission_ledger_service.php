@@ -377,10 +377,11 @@ function cl_request_money(PDO $db, int $rid): array {
     return $out;
 }
 
-/** Folder (or its group) carries a payment tag: DEPOSIT / BALANCE / BALANCE-CASH / PAID. */
+/** Folder (or its group) shows the deposit as received: BALANCE / BALANCE-CASH / PAID.
+ *  _DEPOSIT = deposit asked, not received (Roberto, 5 Dec 2026: Gambetti _DEPOSIT, invoice unpaid, was payable). */
 function cl_folder_has_deposit(array $r): bool {
     $s = (string)($r['practice_code'] ?? '') . ' ' . (string)($r['group_folder'] ?? '');
-    return (bool)preg_match('/_(DEPOSIT|BALANCE|BALANCE-CASH|PAID)(?=_|\b|$)/i', $s);
+    return (bool)preg_match('/_(BALANCE|BALANCE[-_]CASH|PAID)(?=_|\b|$)/i', $s);
 }
 
 // ── Calc reading + seller rate proposal ─────────────────────────────────────
@@ -966,6 +967,8 @@ function cl_line_set(PDO $db, int $lineId, array $f, bool $dryRun = false): arra
             $p['review_cleared'] = $p['review'] ?? [];
             unset($p['review']);
             $upd['proposal_json'] = $p;
+        } elseif ($l['status'] === 'approved') {
+            $upd['approved_by'] = null; $upd['approved_at'] = null;   // back to proposed / on hold: no longer "approved by …"
         }
         if ($f['status'] === 'rejected' && !array_key_exists('amount', $f)) { $upd['amount'] = 0; $upd['manual_amount'] = 1; }
     }
@@ -1004,7 +1007,8 @@ function cl_approve(PDO $db, array $ids, string $note = '', bool $dryRun = false
     return $out;
 }
 
-/** Opening balance / adjustment line (approved, payable from its period start). */
+/** Opening balance / adjustment / commission line, payable from its period start (commission with a rate: from the deposit).
+ *  Status 'proposed' (Roberto approves it) unless $f['approve'] is true (5 Dec 2026: lines added by the agent were approved at once). */
 function cl_line_add(PDO $db, array $f, bool $dryRun = false): array {
     $ben = cl_beneficiary($db, $f['beneficiary'] ?? ($f['beneficiary_id'] ?? ''));
     if (!$ben) return ['ok' => false, 'error' => 'beneficiary not found — see commission_beneficiaries.'];
@@ -1022,8 +1026,9 @@ function cl_line_add(PDO $db, array $f, bool $dryRun = false): array {
     $line = ['beneficiary_id' => $ben['id'], 'request_id' => $rid, 'kind' => $kind, 'currency' => $cur,
              'base' => isset($f['base']) && is_numeric($f['base']) ? round((float)$f['base'], 2) : null,
              'rate' => isset($f['rate']) && is_numeric($f['rate']) ? (float)$f['rate'] : null,
-             'amount' => round((float)$f['amount'], 2), 'manual_amount' => $follow ? 0 : 1, 'status' => 'approved', 'approved_by' => cl_actor(),
-             'approved_at' => date('Y-m-d H:i:s'), 'note' => mb_substr(trim((string)($f['note'] ?? '')), 0, 1000) ?: null,
+             'amount' => round((float)$f['amount'], 2), 'manual_amount' => $follow ? 0 : 1,
+             'status' => !empty($f['approve']) ? 'approved' : 'proposed', 'approved_by' => !empty($f['approve']) ? cl_actor() : null,
+             'approved_at' => !empty($f['approve']) ? date('Y-m-d H:i:s') : null, 'note' => mb_substr(trim((string)($f['note'] ?? '')), 0, 1000) ?: null,
              'payable_from' => $follow ? null : (!empty($f['payable_from']) ? (string)$f['payable_from'] : cl_period_range($period)[0]),
              'period' => $follow ? null : $period, 'period_fixed' => $follow ? 0 : 1,
              'no_comm_on_penalty' => isset($f['no_comm_on_penalty']) ? ($f['no_comm_on_penalty'] ? 1 : 0) : 1,
@@ -1438,7 +1443,7 @@ function cl_xlsx_from_rows(array $rows): string {
 
 /**
  * Network lines for bookings already confirmed (frozen split) with start date in [from, to] — only on request,
- * dry run first (opening balances: Promoservice / Lamprati 2026). Seller lines are never backfilled.
+ * dry run first (opening balances: Promoservice / Lamprati 2026). Seller lines: cl_seller_backfill().
  */
 function cl_network_backfill(PDO $db, string $from, string $to, bool $dryRun = true): array {
     cl_schema($db);
@@ -1460,6 +1465,53 @@ function cl_network_backfill(PDO $db, string $from, string $to, bool $dryRun = t
                               'base' => comm_is_cancelled($r) ? $money['kept'] : $money['base'], 'cancelled' => comm_is_cancelled($r), 'start_date' => $r['start_date']];
         }
         if (!$dryRun) { cl_network_lines($db, $r, $money); cl_sync_request($db, (int)$r['id'], 'network_backfill'); }
+    }
+    return $out;
+}
+
+/**
+ * Seller lines for bookings confirmed before the ledger existed (5 Dec 2026: Daniela's Perelli, confirmed 1 Dec, had none).
+ * Booked requests confirmed in [from, to] — or exactly $rids — whose seller has a beneficiary and no line of any kind on
+ * that request (an 'opening' line from the old worksheet counts). Each gets cl_on_confirm(): rate proposed from the Calc,
+ * status proposed / to_review (never approved), deposit from the invoices. Dry run lists them.
+ */
+function cl_seller_backfill(PDO $db, ?string $token, string $from, string $to, array $rids = [], bool $dryRun = true): array {
+    cl_schema($db);
+    if ($rids) {
+        $rids = array_values(array_unique(array_map('intval', $rids)));
+        $st = $db->prepare("SELECT r.*, a.nome AS agency_name FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id
+                            WHERE r.id IN (" . implode(',', array_fill(0, count($rids), '?')) . ") ORDER BY r.confirmation_date, r.id");
+        $st->execute($rids);
+    } else {
+        $st = $db->prepare("SELECT r.*, a.nome AS agency_name FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id
+                            WHERE r.status = 'Booked' AND r.confirmation_date BETWEEN ? AND ? ORDER BY r.confirmation_date, r.id");
+        $st->execute([$from, $to . ' 23:59:59']);
+    }
+    $out = ['count' => 0, 'rows' => [], 'skipped' => []];
+    $chk = $db->prepare("SELECT id FROM commission_lines WHERE beneficiary_id = ? AND request_id = ? LIMIT 1");
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $rid = (int)$r['id'];
+        $ben = !empty($r['agent_id']) ? cl_beneficiary_for_agent($db, (int)$r['agent_id']) : null;
+        if (!$ben) { if ($rids) $out['skipped'][] = ['request_id' => $rid, 'why' => 'seller has no beneficiary']; continue; }
+        $chk->execute([$ben['id'], $rid]);
+        if ($ex = (int)$chk->fetchColumn()) { if ($rids) $out['skipped'][] = ['request_id' => $rid, 'why' => 'line ' . $ex . ' exists']; continue; }
+        $money = cl_request_money($db, $rid);
+        $row = ['request_id' => $rid, 'folder' => $r['practice_code'], 'seller' => $ben['name'], 'confirmation_date' => $r['confirmation_date'],
+                'invoice_total' => $money['base'], 'deposit' => $money['first_paid'] ?: (cl_folder_has_deposit($r) ? 'folder tag' : null)];
+        if (!$dryRun) {
+            $path = null;
+            if ($token) {
+                try {
+                    require_once __DIR__ . '/folder_link_service.php';
+                    require_once __DIR__ . '/booking_service.php';
+                    $path = req_folder_path(folder_heal($db, $token, $r)) ?: null;
+                } catch (Throwable $e) { error_log('cl_seller_backfill path ' . $rid . ': ' . $e->getMessage()); }
+            }
+            $row['result'] = cl_on_confirm($db, $rid, $token, $path);
+            cl_audit($db, 'seller_backfill', ['request_id' => $rid, 'beneficiary_id' => $ben['id']], ['lines' => $row['result']['lines'] ?? []]);
+        }
+        $out['count']++;
+        $out['rows'][] = $row;
     }
     return $out;
 }

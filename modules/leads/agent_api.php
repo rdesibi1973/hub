@@ -125,7 +125,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
                               'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
                               'commission_set', 'commission_approve', 'commission_fixed_postpone', 'commission_payment_add', 'commission_payment_cancel',
-                              'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill'], true) && empty($payload['confirm']);
+                              'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill', 'commission_seller_backfill'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
     if (in_array($action, ['mail_get', 'mail_attachment', 'staff_mail_get', 'staff_mail_attachment', 'iti_document', 'iti_vouchers', 'commissions_report'], true) && $code === 200) {
         $res = json_decode($resultJson, true);
@@ -4773,6 +4773,23 @@ try {
                   + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
     }
 
+    // Seller lines for bookings confirmed before the ledger: from / to (confirmation dates) or request_ids[]. Proposed, never approved.
+    case 'commission_seller_backfill': {
+        if (!empty($in['confirm'])) agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        @set_time_limit(240);
+        $from = agent_iso_date($in['from'] ?? '2026-11-01', 'from');
+        $to   = agent_iso_date($in['to'] ?? date('Y-m-d'), 'to');
+        $rids = [];
+        $ridsIn = $in['request_ids'] ?? [];
+        if (is_string($ridsIn)) $ridsIn = array_filter(array_map('trim', explode(',', $ridsIn)), 'strlen');
+        foreach ((array)$ridsIn as $x) $rids[] = (int)agent_request($db, $x)['id'];
+        $token = !empty($in['confirm']) ? dropbox_get_access_token() : null;
+        $res = cl_seller_backfill($db, $token, $from, $to, $rids, empty($in['confirm']));
+        agent_out(['ok' => true, 'dry_run' => empty($in['confirm'])] + $res
+                  + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
+    }
+
     // ── Incoming: direct-client leads from info@ mails + hourly automatic assignment (includes/lead_autoassign_service.php) ──
     // Cowork reads a client's mail on info@ and adds it to Incoming (source Email); the hourly job assigns it.
     case 'incoming_add': {
@@ -4922,6 +4939,7 @@ try {
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
             'commissions_ledger', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
             'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
+            'commission_seller_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
         ]]);
     }

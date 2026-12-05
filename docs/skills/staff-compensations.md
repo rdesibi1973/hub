@@ -62,6 +62,8 @@ Memo: at the start create one `doing` memo (stable `ext_key` e.g. `work-commissi
 
 ### Asia, Alessia, Daniela
 
+Daniela also gets a fixed fee of 500 USD per month on top of her commissions (her invoice to Savannah Holidays shows it as a line "Salary"). November 2026: no sales, the 500 USD was postponed to December (Roberto, 4 Dec 2026), so December pays 1,000 USD fixed + commissions. When a month has no sales, ask Roberto whether to postpone the fixed fee again.
+
 New requests (from 13 Oct 2026) — commission scale by markup:
 
 | Markup | Commission |

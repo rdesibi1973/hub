@@ -338,7 +338,8 @@ GET → `rules` (min markup, Orangi lodges and minimums, scale, trekking, Agusti
 
 #### `commission_line_add` (POST D)
 `beneficiary*`, `kind` `opening` (default) | `adjustment` | `commission` (needs `request_id`, refused if the line exists), `amount*`,
-`currency`, `period`, `payable_from`, `base`, `rate`, `note`, `reason`, `key` (opening: unique, so a rerun adds nothing). Approved at once.
+`currency`, `period`, `payable_from`, `base`, `rate`, `note`, `reason`, `key` (opening: unique, so a rerun adds nothing), `approve`
+(true = approved at once; default **proposed**: Roberto approves it on the page — 5 Dec 2026).
 `kind` `commission` with a `rate` and no `amount` = a normal line: amount = rate × base, payable from the deposit (sellers) / travel date
 (networks), as if made at confirmation — used for bookings confirmed before the ledger that still wait for their deposit.
 
@@ -351,7 +352,14 @@ GET → `rules` (min markup, Orangi lodges and minimums, scale, trekking, Agusti
 
 #### `commission_network_backfill` (GET dry run / POST D)
 `from`, `to` (start dates; default this year): network lines for bookings already confirmed with a frozen split (opening of the ledger).
-Seller lines are never backfilled.
+Seller lines: `commission_seller_backfill`.
+
+#### `commission_seller_backfill` (GET dry run / POST D)
+Seller lines for bookings confirmed before the ledger existed (5 Dec 2026). `from`, `to` = confirmation dates (default 2026-11-01 → today,
+Booked only) or `request_ids` (array or comma list). Skips a request whose seller already has a line of any kind there (an `opening` line
+from the old worksheet counts). Each gets the same proposal as Confirm Safari (rate from the Calc, status proposed / to_review, never
+approved; deposit from the invoices). Dry run → `rows[] {request_id, folder, seller, confirmation_date, invoice_total, deposit}`.
+Seller lines matured on a deposit: invoice payment, or a `_BALANCE` / `_BALANCE-CASH` / `_PAID` tag — `_DEPOSIT` = asked, not received.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=commissions_ledger&period=2026-Q4&beneficiary=Lamprati"

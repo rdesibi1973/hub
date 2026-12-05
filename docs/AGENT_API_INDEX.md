@@ -41,9 +41,10 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | commission_set | POST D | `line_id*`, `rate`, `amount`, `status`, `note`, `no_comm_on_penalty`, `period` | cambia una riga (anche "nessuna commissione" = rejected) | |
 | commission_approve | POST D | `line_ids*`, `note` | "Approvato da Roberto" | |
 | commission_fixed_postpone | POST D | `line_id*`, `note` | fisso al periodo successivo | |
-| commission_line_add | POST D | `beneficiary*`, `kind` (opening/adjustment/commission), `amount*`, `currency`, `period`, `key` | saldi d'apertura, rettifiche | |
+| commission_line_add | POST D | `beneficiary*`, `kind` (opening/adjustment/commission), `amount*`, `currency`, `period`, `key`, `approve` | saldi d'apertura, rettifiche (proposte; approvate solo con `approve`) | |
 | commission_payment_add / commission_payment_cancel | POST D | `beneficiary*`, `amount*`, `currency*`, `fx_rate`, `reference`, `paid_by`, `allocate` / `payment_id*`, `reason*` | pagamenti (anche acconti), FIFO | |
 | commission_network_backfill | GET prova / POST D | `from`, `to` | righe reti per prenotazioni già confermate (apertura) | |
+| commission_seller_backfill | GET prova / POST D | `from`, `to` (date conferma) o `request_ids` | righe venditori per conferme prima del registro (proposte) | |
 | set_request_status | POST D | `request_id`, `status` | stato Parked: L223 | L186 |
 | parked_wakeups | GET | — | per il giro | L266 |
 | reassign_request | POST D | `request_id`, nuovo agente, `notify_agent` (default true, false se 14) | rinomina cartella | L280 |
