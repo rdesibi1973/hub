@@ -722,7 +722,8 @@ include 'includes/header.php';
        class="btn btn-sm <?= $report_type==='team' ? 'btn-red' : 'btn-outline' ?>">
       👥 Sales Team
     </a>
-    <?php if (!$isRestricted && function_exists('isLeadsAdmin') && isLeadsAdmin()): // commissions ledger: Roberto only ?>
+    <?php require_once __DIR__ . '/includes/commission_service.php';
+          if (!$isRestricted && comm_is_admin()): // commissions ledger: Roberto only ?>
     <a href="commission_ledger.php" class="btn btn-sm btn-outline">💰 Commissioni</a>
     <?php endif; ?>
   </div>

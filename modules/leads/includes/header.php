@@ -147,8 +147,10 @@ header {
   <a href="reports.php"   class="<?= $cur==='reports.php' ? 'active':'' ?>">Reports</a>
   <a href="agents.php"    class="<?= $cur==='agents.php' ? 'active':'' ?>">Agents</a>
   <a href="agencies.php"  class="<?= $cur==='agencies.php' ? 'active':'' ?>">Agencies</a>
-  <?php if (function_exists('isLeadsAdmin') && isLeadsAdmin()): // commissions: Roberto only (5 Dec 2026) ?>
+  <?php require_once __DIR__ . '/commission_service.php';
+        if (comm_is_admin()): // commissions: Roberto only (5 Dec 2026) ?>
   <a href="commissions.php" class="<?= $cur==='commissions.php' ? 'active':'' ?>">Commissions</a>
+  <a href="commission_ledger.php" class="<?= $cur==='commission_ledger.php' ? 'active':'' ?>">💰 Ledger</a>
   <?php endif; ?>
   <?php if ($isMgr):
     $stagingCount = (int)db()->query("SELECT COUNT(*) FROM lead_staging")->fetchColumn();

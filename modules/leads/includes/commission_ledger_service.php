@@ -91,8 +91,7 @@ function cl_schema_sql(): array {
 /** Commissions are Roberto's only (admin): pages, exports, AJAX. The Agent API key acts as his agent. */
 function cl_can_see(): bool {
     if (!empty($GLOBALS['TL_ACTOR']['source']) && $GLOBALS['TL_ACTOR']['source'] === 'api') return true;
-    if (function_exists('isLeadsAdmin')) return (bool)isLeadsAdmin();
-    return function_exists('current_user') && (current_user()['role_name'] ?? '') === 'admin';
+    return comm_is_admin();
 }
 
 /** Default rules (skill staff-compensations §2–3). Stored as JSON in commission_settings 'rules'; admin edits it. */

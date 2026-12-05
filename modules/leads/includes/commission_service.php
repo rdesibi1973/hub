@@ -104,8 +104,14 @@ function comm_schema(PDO $db): void {
 
 /** Who may change referrers and splits: admin (Roberto). */
 function comm_can_edit(): bool {
-    if (function_exists('isLeadsAdmin')) return (bool)isLeadsAdmin();
-    return function_exists('current_user') && (current_user()['role_name'] ?? '') === 'admin';
+    return comm_is_admin();
+}
+
+/** Admin for commissions: role "admin" of the logged-in user, or isLeadsAdmin() (off-repo config) when it says yes.
+ *  Never isLeadsAdmin() alone: on the server it did not recognise Roberto, so the menu / Reports links were hidden (5 Dec 2026). */
+function comm_is_admin(): bool {
+    if (function_exists('current_user') && (current_user()['role_name'] ?? '') === 'admin') return true;
+    return function_exists('isLeadsAdmin') && isLeadsAdmin();
 }
 
 /**
