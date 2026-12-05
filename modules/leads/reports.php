@@ -53,7 +53,7 @@ $is_history  = ($data_source === 'history');
 // ── Sort validation — history table has no financial columns ──────
 $allowed_sort = $is_history
     ? ['total','confirmed','rate','cancelled','in_progress','balance_due']
-    : ['total','confirmed','rate','sales_amount','booked_pax','commission_total'];
+    : ['total','confirmed','rate','sales_amount','booked_pax'];
 if (!in_array($sort, $allowed_sort)) $sort = 'total';
 $dir = ($dir === 'asc') ? 'asc' : 'desc';
 
@@ -74,7 +74,7 @@ $dest_list = $dest_rows ?: [];
 function buildSummary(PDO $db, string $from, string $to, array $agents, array $dest_list): array {
     $rows = [];
     $totals = ['agent' => 'TOTAL', 'total' => 0, 'confirmed' => 0, 'rate' => 0, 'by_dest' => [],
-               'sales_amount' => 0, 'booked_pax' => 0, 'commission_total' => 0];
+               'sales_amount' => 0, 'booked_pax' => 0];
 
     foreach ($agents as $ag) {
         // Query 1: total received + destination breakdown (date_received)
@@ -97,12 +97,11 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
             }
         }
 
-        // Query 2: confirmed/sales/pax/commission (confirmation_date)
+        // Query 2: confirmed/sales/pax (confirmation_date)
         $stmt2 = $db->prepare("
             SELECT COUNT(*) AS confirmed,
                    SUM(value_usd)      AS sales_amount,
-                   SUM(pax)            AS booked_pax,
-                   SUM(commission_usd) AS commission_total
+                   SUM(pax)            AS booked_pax
             FROM requests
             WHERE agent_id = ? AND status = 'Booked'
               AND confirmation_date BETWEEN ? AND ?
@@ -114,20 +113,18 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
         $confirmed        = (int)($conf_data['confirmed']        ?? 0);
         $sales_amount     = (float)($conf_data['sales_amount']   ?? 0);
         $booked_pax       = (int)($conf_data['booked_pax']       ?? 0);
-        $commission_total = (float)($conf_data['commission_total'] ?? 0);
 
         $rate = $total > 0 ? round($confirmed / $total * 100, 1) : 0;
         $rows[] = [
             'agent_id' => $ag['id'], 'agent' => $ag['name'],
             'total' => $total, 'confirmed' => $confirmed, 'rate' => $rate,
             'by_dest' => $by_dest, 'sales_amount' => $sales_amount,
-            'booked_pax' => $booked_pax, 'commission_total' => $commission_total,
+            'booked_pax' => $booked_pax,
         ];
         $totals['total']            += $total;
         $totals['confirmed']        += $confirmed;
         $totals['sales_amount']     += $sales_amount;
         $totals['booked_pax']       += $booked_pax;
-        $totals['commission_total'] += $commission_total;
         foreach ($by_dest as $k => $v)
             $totals['by_dest'][$k] = ($totals['by_dest'][$k] ?? 0) + $v;
     }
@@ -151,8 +148,7 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
     $stmt2 = $db->prepare("
         SELECT COUNT(*) AS confirmed,
                SUM(value_usd)      AS sales_amount,
-               SUM(pax)            AS booked_pax,
-               SUM(commission_usd) AS commission_total
+               SUM(pax)            AS booked_pax
         FROM requests
         WHERE agent_id IS NULL AND status = 'Booked'
           AND confirmation_date BETWEEN ? AND ?
@@ -163,7 +159,6 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
     $u_conf  = (int)($uconf['confirmed']        ?? 0);
     $u_sales = (float)($uconf['sales_amount']   ?? 0);
     $u_pax   = (int)($uconf['booked_pax']       ?? 0);
-    $u_comm  = (float)($uconf['commission_total'] ?? 0);
 
     if ($u_total > 0 || $u_conf > 0) {
         $rows[] = [
@@ -171,11 +166,10 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
             'total' => $u_total, 'confirmed' => $u_conf,
             'rate' => $u_total > 0 ? round($u_conf / $u_total * 100, 1) : 0,
             'by_dest' => $u_dest, 'sales_amount' => $u_sales,
-            'booked_pax' => $u_pax, 'commission_total' => $u_comm,
+            'booked_pax' => $u_pax,
         ];
         $totals['total'] += $u_total; $totals['confirmed'] += $u_conf;
         $totals['sales_amount'] += $u_sales; $totals['booked_pax'] += $u_pax;
-        $totals['commission_total'] += $u_comm;
         foreach ($u_dest as $k => $v)
             $totals['by_dest'][$k] = ($totals['by_dest'][$k] ?? 0) + $v;
     }
@@ -728,6 +722,9 @@ include 'includes/header.php';
        class="btn btn-sm <?= $report_type==='team' ? 'btn-red' : 'btn-outline' ?>">
       👥 Sales Team
     </a>
+    <?php if (!$isRestricted && function_exists('isLeadsAdmin') && isLeadsAdmin()): // commissions ledger: Roberto only ?>
+    <a href="commission_ledger.php" class="btn btn-sm btn-outline">💰 Commissioni</a>
+    <?php endif; ?>
   </div>
   <?php endif; ?>
 
@@ -1185,12 +1182,6 @@ include 'includes/header.php';
     <div class="stat-label">PAX (Booked)</div>
     <div class="stat-value"><?= $totals['booked_pax'] ?></div>
   </div>
-  <?php if (defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS): ?>
-  <div class="stat-card amber">
-    <div class="stat-label">Total Comm</div>
-    <div class="stat-value" style="font-size:1.3rem">$<?= number_format($totals['commission_total'],0) ?></div>
-  </div>
-  <?php endif; ?>
   <?php foreach ($all_dests as $d): ?>
   <div class="stat-card">
     <div class="stat-label"><?= h($d) ?></div>
@@ -1227,7 +1218,6 @@ include 'includes/header.php';
               'rate'             => 'Sales Rate',
               'sales_amount'     => 'Sales Amount',
               'booked_pax'       => 'PAX',
-              'commission_total' => 'Total Comm',
           ];
         else:
           $th_cols = [
@@ -1239,7 +1229,6 @@ include 'includes/header.php';
               'cancelled'   => 'Cancelled',
           ];
         endif;
-        if (!(defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS)) unset($th_cols['commission_total']);
         foreach ($th_cols as $col => $label): ?>
         <th style="background:var(--green);color:white;font-size:.72rem;text-align:right;white-space:nowrap;cursor:pointer"
             onclick="location.href='<?= sortUrl($col, $sort, $dir, $base_params) ?>'">
@@ -1299,9 +1288,6 @@ include 'includes/header.php';
         <?php if (!$is_history): ?>
         <td class="text-right text-green"><?= $r['sales_amount'] > 0 ? '$'.number_format($r['sales_amount'],0) : '—' ?></td>
         <td class="text-right text-muted"><?= $r['booked_pax'] > 0 ? $r['booked_pax'] : '—' ?></td>
-        <?php if (defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS): ?>
-        <td class="text-right text-green"><?= $r['commission_total'] > 0 ? '$'.number_format($r['commission_total'],0) : '—' ?></td>
-        <?php endif; ?>
         <?php foreach ($all_dests as $d): ?>
           <td class="text-right text-muted"><?= $r['by_dest'][$d] ?? 0 ?: '—' ?></td>
         <?php endforeach; ?>
@@ -1345,9 +1331,6 @@ include 'includes/header.php';
         <?php if (!$is_history): ?>
         <td class="text-right text-green" style="font-weight:700">$<?= number_format($totals['sales_amount'],0) ?></td>
         <td class="text-right" style="font-weight:700"><?= $totals['booked_pax'] ?></td>
-        <?php if (defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS): ?>
-        <td class="text-right text-green" style="font-weight:700">$<?= number_format($totals['commission_total'],0) ?></td>
-        <?php endif; ?>
         <?php foreach ($all_dests as $d): ?>
           <td class="text-right"><?= $totals['by_dest'][$d] ?? 0 ?></td>
         <?php endforeach; ?>

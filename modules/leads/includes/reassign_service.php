@@ -184,6 +184,9 @@ function bs_reassign_request(PDO $db, int $reqId, int $newAgentId, array $opt = 
     assign_touch($db, $reqId);
     timeline_log($reqId, 'status_change', $title, ['body' => $note !== '' ? $note : null,
                                                    'refs' => ['agent_from' => $fromId ?: null, 'agent_to' => $newAgentId]]);
+    // Commissions ledger: the commission does not move with the seller — the line goes to Roberto's review.
+    require_once __DIR__ . '/commission_ledger_service.php';
+    cl_on_reassign($db, $reqId, $fromId, $newAgentId);
     $done = array_slice($effects, 0, 3);
 
     if (!empty($opt['notify'])) {

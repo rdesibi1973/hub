@@ -123,7 +123,9 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss',
                               'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run', 'predeparture_dismiss',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
-                              'set_commission_split', 'commission_backfill', 'iti_confirmed_program'], true) && empty($payload['confirm']);
+                              'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
+                              'commission_set', 'commission_approve', 'commission_fixed_postpone', 'commission_payment_add', 'commission_payment_cancel',
+                              'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
     if (in_array($action, ['mail_get', 'mail_attachment', 'staff_mail_get', 'staff_mail_attachment', 'iti_document', 'iti_vouchers', 'commissions_report'], true) && $code === 200) {
         $res = json_decode($resultJson, true);
@@ -4587,6 +4589,24 @@ try {
                        'file' => ['name' => 'commissions_' . $from . '_' . $to . '.' . $fmt, 'size' => strlen($bin), 'content_base64' => base64_encode($bin)]]);
         }
         if ($fmt !== 'json') agent_fail('format must be json, csv or xlsx');
+        // Ledger state of each row (commission line of that referrer and request): line id, status, pay state, amount, open.
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        try {
+            cl_schema($db);
+            $ls = $db->prepare("SELECT l.* FROM commission_lines l JOIN commission_beneficiaries b ON b.id = l.beneficiary_id
+                                WHERE l.request_id = ? AND l.kind = 'commission' AND b.referrer_id = ?");
+            foreach ($rep['rows'] as &$row) {
+                $row['ledger'] = null;
+                if (empty($row['request_id']) || empty($row['referrer_id'])) continue;
+                $ls->execute([(int)$row['request_id'], (int)$row['referrer_id']]);
+                if ($l = $ls->fetch(PDO::FETCH_ASSOC)) {
+                    $alloc = cl_line_allocated($db, (int)$l['id']);
+                    $row['ledger'] = ['line_id' => (int)$l['id'], 'status' => $l['status'], 'pay_state' => $l['pay_state'], 'currency' => $l['currency'],
+                                      'amount' => (float)$l['amount'], 'paid' => $alloc, 'open' => round((float)$l['amount'] - $alloc, 2), 'period' => $l['period']];
+                }
+            }
+            unset($row);
+        } catch (Throwable $e) { /* report stays as it was */ }
         agent_out(['ok' => true, 'count' => count($rep['rows'])] + $rep);
     }
 
@@ -4613,6 +4633,142 @@ try {
         if (!empty($in['confirm'])) agent_require_method('POST');
         @set_time_limit(180);
         $res = comm_backfill($db, empty($in['confirm']), (int)($in['limit'] ?? 2000));
+        agent_out(['ok' => true, 'dry_run' => empty($in['confirm'])] + $res
+                  + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
+    }
+
+    // ── Commissions ledger (sellers + networks; logic includes/commission_ledger_service.php; admin = the agent key only) ──
+    // period 2026-11 | 2026-Q4 | 2026-H2 | 2026 (default: this month), beneficiary (id or name), state
+    // proposed|to_review|payable|waiting|paid|all, format json | xlsx | xlsx_clean (base64 in file{}).
+    case 'commissions_ledger': {
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        $period = trim((string)($in['period'] ?? '')) ?: date('Y-m');
+        try { $led = cl_ledger($db, $period, $in['beneficiary'] ?? null, (string)($in['state'] ?? '')); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage()); }
+        $fmt = strtolower((string)($in['format'] ?? 'json'));
+        if ($fmt === 'xlsx' || $fmt === 'xlsx_clean') {
+            $bin = cl_xlsx_from_rows(cl_export_table($led, $fmt === 'xlsx_clean'));
+            agent_out(['ok' => true, 'period' => $period,
+                       'file' => ['name' => 'commissioni_' . $period . ($fmt === 'xlsx_clean' ? '_clean' : '') . '.xlsx', 'size' => strlen($bin), 'content_base64' => base64_encode($bin)]]);
+        }
+        if ($fmt !== 'json') agent_fail('format must be json, xlsx or xlsx_clean');
+        agent_out(['ok' => true] + $led);
+    }
+
+    // Beneficiaries (sellers / networks) with rule, cadence, basis, currency, fixed fee.
+    case 'commission_beneficiaries': {
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        $out = [];
+        foreach (cl_beneficiaries($db) as $b) $out[] = $b + ['balance' => cl_balance($db, (int)$b['id'])];
+        agent_out(['ok' => true, 'beneficiaries' => $out]);
+    }
+
+    // Change a beneficiary (id): rule, cadence, basis, pay_currency, fixed_amount / fixed_currency / fixed_every / fixed_label / fixed_from,
+    // agent_id, referrer_id, note, active; id 0 + name + kind = new. Dry-run unless "confirm": true.
+    case 'commission_beneficiary_save': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        $res = cl_beneficiary_save($db, (int)($in['id'] ?? 0), $in, empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error']);
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // Seller-rate rules (min markup, Orangi lodges, scale, trekking, Agustin, foreign agencies…): GET = read; POST rules{} = save (confirm).
+    case 'commission_settings': {
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        if (!isset($in['rules'])) agent_out(['ok' => true, 'rules' => cl_settings($db), 'defaults' => cl_default_settings()]);
+        agent_require_method('POST');
+        if (empty($in['confirm'])) agent_out(['ok' => true, 'dry_run' => true, 'rules' => $in['rules'], 'message' => 'Dry run — nothing saved. Resend with "confirm": true.']);
+        [$ok, $err] = cl_settings_save($db, $in['rules']);
+        if (!$ok) agent_fail($err);
+        agent_out(['ok' => true, 'dry_run' => false, 'rules' => cl_settings($db)]);
+    }
+
+    // Change one line: line_id + rate (%), amount (null = back to rate × base), status proposed|to_review|approved|on_hold|rejected,
+    // note, no_comm_on_penalty, period. Dry-run unless "confirm": true.
+    case 'commission_set': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        $f = array_intersect_key($in, array_flip(['rate', 'amount', 'status', 'note', 'no_comm_on_penalty', 'period', 'reason']));
+        if (!$f) agent_fail('Nothing to change: rate, amount, status, note, no_comm_on_penalty or period.');
+        $res = cl_line_set($db, (int)($in['line_id'] ?? 0), $f, empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error'], 404);
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // "Approved by Roberto": line_ids[] (rate / amount as they are), note. Dry-run unless "confirm": true.
+    case 'commission_approve': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        $ids = is_array($in['line_ids'] ?? null) ? $in['line_ids'] : (isset($in['line_id']) ? [$in['line_id']] : []);
+        if (!$ids) agent_fail('line_ids is required');
+        $res = cl_approve($db, $ids, trim((string)($in['note'] ?? '')), empty($in['confirm']));
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // "Rinvia al periodo successivo": a fixed-fee line not yet paid moves to the next period. line_id, note.
+    case 'commission_fixed_postpone': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        if (empty($in['line_id'])) {   // the line may not exist yet: make this period's fixed lines first
+            if (!empty($in['confirm'])) cl_fixed_run($db);
+            agent_fail('line_id is required — see commissions_ledger (kind fixed)');
+        }
+        $res = cl_fixed_postpone($db, (int)$in['line_id'], trim((string)($in['note'] ?? '')), empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error']);
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // Opening balance / adjustment / missing commission line: beneficiary, kind opening|adjustment|commission, amount, currency,
+    // period, request_id (commission), base, rate, note, reason, key (opening: idempotent). Dry-run unless "confirm": true.
+    case 'commission_line_add': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        if (isset($in['request_id']) && $in['request_id'] !== '' && $in['request_id'] !== null) $in['request_id'] = (int)agent_request($db, $in['request_id'])['id'];
+        $res = cl_line_add($db, $in, empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error']);
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // Payment to a beneficiary (lump sum on account allowed): beneficiary, amount, currency, fx_rate (USD per EUR / TSH per USD),
+    // amount_usd, paid_at, reference, paid_by, note, allocate "auto" | [line ids]. Dry run = the allocation plan.
+    case 'commission_payment_add': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        $res = cl_payment_add($db, $in, empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error']);
+        agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
+    }
+
+    // Cancel a recorded payment (payment_id, reason): its allocations go back to open.
+    case 'commission_payment_cancel': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        cl_schema($db);
+        if (trim((string)($in['reason'] ?? '')) === '') agent_fail('reason is required');
+        if (empty($in['confirm'])) agent_out(['ok' => true, 'dry_run' => true, 'payment_id' => (int)($in['payment_id'] ?? 0), 'message' => 'Dry run — nothing changed. Resend with "confirm": true.']);
+        $res = cl_payment_cancel($db, (int)($in['payment_id'] ?? 0), (string)$in['reason']);
+        if (!$res['ok']) agent_fail($res['error'], 404);
+        agent_out(['dry_run' => false] + $res);
+    }
+
+    // Network lines for bookings already confirmed (frozen split) with start date in [from, to] — opening of the ledger.
+    // Seller lines are never backfilled. Dry-run unless "confirm": true.
+    case 'commission_network_backfill': {
+        if (!empty($in['confirm'])) agent_require_method('POST');
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        @set_time_limit(180);
+        $from = agent_iso_date($in['from'] ?? (date('Y') . '-01-01'), 'from');
+        $to   = agent_iso_date($in['to'] ?? (date('Y') . '-12-31'), 'to');
+        $res = cl_network_backfill($db, $from, $to, empty($in['confirm']));
         agent_out(['ok' => true, 'dry_run' => empty($in['confirm'])] + $res
                   + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
     }
@@ -4764,6 +4920,8 @@ try {
             'sales_response_status', 'sales_response_dismiss', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',
             'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
+            'commissions_ledger', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
+            'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
         ]]);
     }

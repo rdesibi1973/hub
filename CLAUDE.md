@@ -167,6 +167,14 @@ outdated — this file wins where they disagree (PHP version, local lint).
   and `gi_import()`, cleared by rollback); a new path that books a request calls `comm_snapshot()`. `agencies.type` / `-PS` stay as they are.
   A GRP member's agency / `-PS` / `-LAM` / `-ELE` = its own subfolder tag, not the group's (`folder_own_agency()`; `folder_agency()` stays the
   parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates).
+- **Commissions ledger** (5 Dec 2026; logic `modules/leads/includes/commission_ledger_service.php`, page `commission_ledger.php` = Reports →
+  💰 Commissioni, Agent API `commissions_ledger` / `commission_set` / `_approve` / `_fixed_postpone` / `_line_add` / `_payment_add` / …, migration 094 —
+  tables also by `cl_schema()`): sellers + networks, **admin only** — every page / export / AJAX checks `cl_can_see()` server-side, and nothing about
+  commissions goes to the request timeline (staff read it): changes go to `commission_audit`. Lines made by `cl_on_confirm()` (bs_confirm_commit,
+  gi_import; a new path that books a request calls it), kept current by `cl_sync_request()` (end of `sync_request_value()`, status changes),
+  `cl_on_reassign()`, `cl_on_rollback()`, nightly `cl_cron_daily()` in ck_cron.php (fixed fees). Seller rates proposed from the Calc
+  (`cl_seller_proposal()`, rules editable in `commission_settings`), approved by Roberto; networks auto-approved. The old `commission_pct` /
+  `commission_usd` / `SHOW_COMMISSIONS` displays are gone.
 - **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
   from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):
   direct-client leads in `lead_staging` (HubSpot Form / iBot, info@ mails added by Cowork as source `Email`) evaluated once each

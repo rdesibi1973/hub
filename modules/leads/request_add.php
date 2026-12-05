@@ -379,26 +379,8 @@ include 'includes/header.php';
                step="0.01" min="0" placeholder="0.00" oninput="calcComm()">
       </div>
 
-      <?php if (defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS): ?>
-      <div class="form-group">
-        <label for="commission_pct">Commission %</label>
-        <input type="number" id="commission_pct" name="commission_pct"
-               value="<?= h($v['commission_pct']) ?>"
-               step="0.01" min="0" max="100" placeholder="2.00" oninput="calcComm()">
-      </div>
-
-      <div class="form-group">
-        <label>Commission (USD) — auto-calculated</label>
-        <div class="calc-display" id="comm_display">
-          <?= $v['commission_usd'] !== '' ? '$ '.number_format((float)$v['commission_usd'], 2) : '$ —' ?>
-        </div>
-        <input type="hidden" id="commission_usd" name="commission_usd"
-               value="<?= h($v['commission_usd']) ?>">
-      </div>
-      <?php else: ?>
       <input type="hidden" name="commission_pct" value="<?= h($v['commission_pct']) ?>">
       <input type="hidden" name="commission_usd" value="<?= h($v['commission_usd']) ?>">
-      <?php endif; ?>
 
       <div class="form-group">
         <label for="date_paid">Date Paid</label>

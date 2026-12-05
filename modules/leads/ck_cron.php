@@ -102,4 +102,17 @@ try {
 } catch (Throwable $e) {
     error_log('ck_cron gate re-read: ' . $e->getMessage());
 }
+
+// Commissions ledger (includes/commission_ledger_service.php): once a day after 04:00 EAT — fixed-fee lines of the new
+// period, and the lines not paid yet brought up to date (deposit by folder tag, travel date reached, Agustin's count).
+try {
+    if ((int)date('G') >= 4) {
+        @set_time_limit(60);
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        $clr = cl_cron_daily(db());
+        if ($clr !== null) error_log('ck_cron commissions ' . json_encode($clr));
+    }
+} catch (Throwable $e) {
+    error_log('ck_cron commissions: ' . $e->getMessage());
+}
 ob_end_clean();

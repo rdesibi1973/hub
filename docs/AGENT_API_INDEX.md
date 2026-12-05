@@ -35,6 +35,15 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | commissions_report | GET | `referrer_id`, `from`, `to`, `basis` (booked/travel/paid), `format` (json/csv/xlsx) | provvigioni per prenotazione: fatture − credit note, penali escluse per Promoservice; Lamprati per semestre | L224 |
 | set_commission_split | POST D | `request_id*`, `split*` (lista / preset / null), `reason*` | solo su decisione di Roberto; timeline | L236 |
 | commission_backfill | GET prova / POST D | `limit` | split di default alle agenzie + split congelato alle prenotazioni confermate | L241 |
+| commissions_ledger | GET | `period` (2026-11 / 2026-Q4 / 2026-H2 / 2026), `beneficiary`, `state`, `format` (json/xlsx/xlsx_clean) | registro provvigioni venditori + reti (solo Roberto): da approvare / da pagare / in attesa / pagato, saldo | cerca `commissions_ledger` |
+| commission_beneficiaries / commission_beneficiary_save | GET / POST D | `id`, `rule`, `cadence`, `basis`, `pay_currency`, fisso (`fixed_amount`, `fixed_every`…) | beneficiari e fissi | |
+| commission_settings | GET / POST D | `rules{}` | regole aliquote venditori (markup min, Orangi, scala, trekking, Agustin) | |
+| commission_set | POST D | `line_id*`, `rate`, `amount`, `status`, `note`, `no_comm_on_penalty`, `period` | cambia una riga (anche "nessuna commissione" = rejected) | |
+| commission_approve | POST D | `line_ids*`, `note` | "Approvato da Roberto" | |
+| commission_fixed_postpone | POST D | `line_id*`, `note` | fisso al periodo successivo | |
+| commission_line_add | POST D | `beneficiary*`, `kind` (opening/adjustment/commission), `amount*`, `currency`, `period`, `key` | saldi d'apertura, rettifiche | |
+| commission_payment_add / commission_payment_cancel | POST D | `beneficiary*`, `amount*`, `currency*`, `fx_rate`, `reference`, `paid_by`, `allocate` / `payment_id*`, `reason*` | pagamenti (anche acconti), FIFO | |
+| commission_network_backfill | GET prova / POST D | `from`, `to` | righe reti per prenotazioni già confermate (apertura) | |
 | set_request_status | POST D | `request_id`, `status` | stato Parked: L223 | L186 |
 | parked_wakeups | GET | — | per il giro | L266 |
 | reassign_request | POST D | `request_id`, nuovo agente, `notify_agent` (default true, false se 14) | rinomina cartella | L280 |

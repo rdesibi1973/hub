@@ -742,17 +742,18 @@ include 'includes/header.php';
     <?php endif; ?>
 
     <?php // Consultant + commission split (commission_service.php): provisional before confirmation, the snapshot after.
+    // Consultant: everyone who sees the request. Commission: admin only (Roberto, 5 Dec 2026).
     require_once __DIR__ . '/includes/commission_service.php';
-    if (comm_can_view()):
-      try { $cm = comm_resolve($db, comm_request_row($db, (int)$r['id']) ?: $r); } catch (Throwable $e) { $cm = null; }
-      if ($cm): ?>
-    <?php if (($r['channel'] ?? '') === 'agency' || $cm['contact']): ?>
+    try { $cm = comm_resolve($db, comm_request_row($db, (int)$r['id']) ?: $r); } catch (Throwable $e) { $cm = null; }
+    if ($cm && (($r['channel'] ?? '') === 'agency' || $cm['contact'])): ?>
     <div class="detail-label">Consultant</div>
     <div class="detail-value">
       <?= $cm['contact'] ? h($cm['contact']['name']) : '<span class="text-muted">—</span>' ?>
       <?php if ($canEdit): ?><a href="request_edit.php?id=<?= (int)$r['id'] ?>" style="font-size:.75rem;margin-left:6px;">change</a><?php endif; ?>
     </div>
-    <?php endif; ?>
+    <?php endif;
+    if (comm_can_view()):
+      if ($cm): ?>
     <div class="detail-label">Commission</div>
     <div class="detail-value" id="comm-box">
       <span class="badge" style="<?= $cm['split'] ? 'background:#E3EEFB;color:#1F5FA8' : 'background:#e2e8f0;color:#475569' ?>"><?= h($cm['label']) ?></span>
@@ -1148,15 +1149,6 @@ include 'includes/header.php';
       <?= $r['value_usd'] ? '<strong>$'.number_format((float)$r['value_usd'],2).'</strong>' : '<span class="text-muted">—</span>' ?>
     </div>
 
-    <?php if (defined('SHOW_COMMISSIONS') && SHOW_COMMISSIONS): ?>
-    <div class="detail-label">Commission %</div>
-    <div class="detail-value"><?= $r['commission_pct'] ? h($r['commission_pct']).'%' : '<span class="text-muted">—</span>' ?></div>
-
-    <div class="detail-label">Commission (USD)</div>
-    <div class="detail-value text-green">
-      <?= $r['commission_usd'] ? '<strong>$'.number_format((float)$r['commission_usd'],2).'</strong>' : '<span class="text-muted">—</span>' ?>
-    </div>
-    <?php endif; ?>
 
     <div class="detail-label">Date Paid</div>
     <div class="detail-value">

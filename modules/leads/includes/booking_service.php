@@ -1197,6 +1197,9 @@ function bs_confirm_commit(PDO $db, array $plan, bool $proceed): array {
         require_once __DIR__ . '/commission_service.php';
         $snap = comm_snapshot($db, (int)$plan['r']['id'], 'confirm');
         $res['commission_split'] = $snap ? ['split' => $snap['split'], 'label' => $snap['label'], 'source' => $snap['source']] : null;
+        // Commissions ledger (admin only): seller line proposed from the Calc + one line per referrer of the split.
+        require_once __DIR__ . '/commission_ledger_service.php';
+        $res['commission_ledger'] = cl_on_confirm($db, (int)$plan['r']['id'], $plan['token'] ?? null, $res['dropbox_path'] ?? null);
         timeline_log((int)$plan['r']['id'], 'confirmation', 'Booking confirmed — ' . $res['folder'],
                      ['body' => ($res['group_folder'] ? 'Group: ' . $res['group_folder'] . "\n" : '') . 'Previous folder: ' . $plan['old_folder'],
                       'refs' => ['dropbox_path' => $res['dropbox_path']]]);
@@ -1354,6 +1357,8 @@ function bo_rollback_db(PDO $db, int $id, string $name, string $path, array $pre
     )->execute([$name, ($group !== '' ? $group : null), bo_url_from_path($path), $status, ($pay !== '' ? $pay : null), $id]);
     require_once __DIR__ . '/commission_service.php';
     comm_snapshot_clear($db, $id);   // the split taken at confirmation goes; a manual one (Roberto) stays
+    require_once __DIR__ . '/commission_ledger_service.php';
+    cl_on_rollback($db, $id);        // unpaid commission lines of the confirmation go
     // Confirmed from Parked and rolled back: Parked again, parked from now (the old date was cleared at confirm).
     if ($status === PK_STATUS) {
         pk_schema($db);
@@ -1863,6 +1868,11 @@ function bs_set_request_status(PDO $db, int $id, string $status, string $reason,
             $twin = (int)$tw->fetchColumn();
         }
         if (!$twin) folder_followup_cancelled($db, $id, $folder !== '' ? $folder : null, 'request ' . $id . ' set to Cancelled');
+    }
+    // Commissions ledger: a cancellation (or a cancelled booking back to Booked) recalculates the lines (no-op without lines).
+    if ($chk['changed'] && ($status === 'Cancelled' || $chk['old_status'] === 'Cancelled')) {
+        require_once __DIR__ . '/commission_ledger_service.php';
+        cl_sync_request($db, $id, 'status ' . $status);
     }
     return $chk;
 }

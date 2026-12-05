@@ -108,10 +108,12 @@ function comm_can_edit(): bool {
     return function_exists('current_user') && (current_user()['role_name'] ?? '') === 'admin';
 }
 
-/** Who sees the commission data (agency page, request page, report): admin / manager / accountant. */
+/**
+ * Who sees the commission data (agency page, request page, Commissions report): admin only (Roberto, 5 Dec 2026 —
+ * no commission data for manager, accountant, staff or restricted sellers; was admin / manager / accountant).
+ */
 function comm_can_view(): bool {
-    if (comm_can_edit()) return true;
-    return function_exists('current_user') && in_array(current_user()['role_name'] ?? '', ['admin', 'manager', 'accountant'], true);
+    return comm_can_edit();
 }
 
 /** Actor label for logs: the Hub user, or the API user (TL_ACTOR). */

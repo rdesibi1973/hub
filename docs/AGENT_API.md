@@ -278,6 +278,87 @@ curl -sA "$UA" -H "$H" "$U?action=commissions_report&referrer_id=1&from=2026-01-
 curl -sA "$UA" -H "$H" -X POST "$U?action=set_commission_split" -d '{"request_id":3101,"split":[{"referrer_id":1,"rate":5}],"reason":"existing consultant"}'   # dry run
 ```
 
+`commissions_report` rows also carry `ledger {line_id, status, pay_state, currency, amount, paid, open, period}` (null = no ledger line yet).
+
+### Commissions ledger (sellers + networks) — admin only
+Since 5 Dec 2026 (logic `includes/commission_ledger_service.php`, page Reports → 💰 Commissioni `commission_ledger.php`, migration 094 —
+tables also created on first use). **Roberto only**: no other role sees a page, column, export or field about commissions; the Agent API
+key acts as his agent. Nothing goes to the request timeline (staff read it): every change is in `commission_audit`.
+Beneficiaries: sellers (Anderson, Nuru, Agustin = TSH, paid by Greyson; Asia, Daniela = USD via Savannah Holidays; Alessandra = rate
+by hand; Alessia, remaining files) and networks (Promoservice, Lamprati, Elena — Elena's fixed fee is salary, not here; her lines from 2027).
+- **Lines** (`kind`): `commission` (one per beneficiary × request, made at `confirm_booking` / group import), `fixed` (Daniela 500 USD /
+  month "Salary", Lamprati 1,800 EUR / semester; made by the nightly cron), `clawback` (negative: commission already paid on a booking
+  later cancelled / reduced, deducted from the next payments), `opening`, `adjustment`. Amounts in the line's own `currency` (`amount`, `base`).
+- **Sellers:** rate proposed from the Calc (skill staff-compensations §2–3; markup D1/D2, `F10 < B9` = price lowered by hand → markup
+  F10/B7 − 1; Orangi condition night by night; scale; trekking 1 %; foreign agency / markup < 12 % → 0; Agustin 0.5 % after his first 5
+  bookings with deposit in the month, `position`); `status` `proposed` / `to_review` (with `review[]` reasons) until **approved by Roberto**
+  (`approved_by`, `approved_at`). Payable from the first payment > 0 (or a DEPOSIT / BALANCE / PAID tag), period = that month.
+  No rates for bookings confirmed before go-live.
+- **Networks:** rate of the frozen split, auto-approved (not when cancelled or warned); payable by start date (`basis` travel, default —
+  to be confirmed) or deposit; period = quarter.
+- **Base** = invoices not Cancelled − credit notes. A base change > 1 % after approval, a cancellation, a seller reassignment → `to_review`.
+  **Cancelled:** base = penalty kept; `no_comm_on_penalty` ON by default (commission 0) — Roberto unticks it when the penalty is commissionable.
+- **Payments** per beneficiary, any currency (`fx_rate` as written: USD per EUR, TSH per USD), allocated FIFO by `payable_from` (same currency
+  first, then USD lines by `amount_usd`); what is left stays on account. Line `pay_state` `waiting | payable | paid`.
+- Periods: `2026-11` (month), `2026-Q4`, `2026-H2`, `2026`.
+- The old `requests.commission_pct` / `commission_usd` (Sales Report "Total Comm", `SHOW_COMMISSIONS`) are no longer shown anywhere;
+  `update_request` still accepts them but nothing reads them.
+
+#### `commissions_ledger` (GET)
+`period` (default this month), `beneficiary` (id or start of name), `state` (`proposed|to_review|payable|waiting|paid|all`),
+`format` `json` | `xlsx` (internal) | `xlsx_clean` (for Promoservice / Lamprati: folder, client, agency, departure, totals, base, rate,
+commission) → `file {name, size, content_base64}`.
+→ `{period, from, to, beneficiaries[] {beneficiary, to_approve[], due[] (open, payable up to the period end), waiting[], paid_lines[],
+payments[] {id, paid_at, amount, currency, fx_rate, amount_usd, reference, paid_by, allocation[], on_account}, totals {CUR: {to_approve,
+due, carried, waiting, paid_in_period}}, balance {CUR: {due, waiting, to_approve, paid, on_account}}}}`. A line: `id, kind, request_id,
+folder, customer, agency, confirmation_date, start_date, invoice_total, credit_notes, deposit, markup, orangi, special_price, position,
+currency, base, rate, amount, manual_amount, allocated, open, status, pay_state, payable_from, period, cancelled, no_comm_on_penalty,
+parent_line_id, reasons[], review[], approved_by, approved_at, note`.
+
+#### `commission_beneficiaries` (GET) · `commission_beneficiary_save` (POST D)
+List with `rule` (`orangi|scale|agustin|manual|network`), `cadence`, `basis`, `pay_currency`, fixed fee, `balance`. Save: `id` (0 + `name`
++ `kind` = new) + any of `rule, cadence, basis, pay_currency, fixed_amount, fixed_currency, fixed_every (month|semester), fixed_label,
+fixed_from, agent_id, referrer_id, note, active` → `{beneficiary, changes}`.
+
+#### `commission_settings` (GET / POST D)
+GET → `rules` (min markup, Orangi lodges and minimums, scale, trekking, Agustin, foreign-agency pattern…) + `defaults`. POST `rules{}`
+(whole object, known keys only) saves.
+
+#### `commission_set` (POST D)
+`line_id*` + any of `rate` (%; amount follows rate × base), `amount` (fixed by hand; `null` = back to rate × base), `status`
+(`proposed|to_review|approved|on_hold|rejected`; rejected = "no commission", amount 0), `note`, `no_comm_on_penalty`, `period`, `reason`.
+→ `{line, changes}`.
+
+#### `commission_approve` (POST D)
+`line_ids*[]`, `note` — "Approved by Roberto" with the rate / amount as they are (a seller line with no rate is refused). → `{approved[], errors[]}`.
+
+#### `commission_fixed_postpone` (POST D)
+`line_id*` (a `fixed` line not paid yet), `note` — "Rinvia al periodo successivo" (e.g. Daniela Nov 2026 → Dec: December pays 1,000).
+→ `{line_id, from, to}`.
+
+#### `commission_line_add` (POST D)
+`beneficiary*`, `kind` `opening` (default) | `adjustment` | `commission` (needs `request_id`, refused if the line exists), `amount*`,
+`currency`, `period`, `payable_from`, `base`, `rate`, `note`, `reason`, `key` (opening: unique, so a rerun adds nothing). Approved at once.
+`kind` `commission` with a `rate` and no `amount` = a normal line: amount = rate × base, payable from the deposit (sellers) / travel date
+(networks), as if made at confirmation — used for bookings confirmed before the ledger that still wait for their deposit.
+
+#### `commission_payment_add` (POST D)
+`beneficiary*`, `amount*`, `currency*`, `fx_rate`, `amount_usd`, `paid_at` (default today), `reference`, `paid_by`, `note`, `allocate`
+`auto` | `[line ids]` (those first). Lump sums on account are fine. Dry run → the allocation plan; confirm → `{payment, allocation[], balance}`.
+
+#### `commission_payment_cancel` (POST D)
+`payment_id*`, `reason*` — the allocations go back to open.
+
+#### `commission_network_backfill` (GET dry run / POST D)
+`from`, `to` (start dates; default this year): network lines for bookings already confirmed with a frozen split (opening of the ledger).
+Seller lines are never backfilled.
+
+```bash
+curl -sA "$UA" -H "$H" "$U?action=commissions_ledger&period=2026-Q4&beneficiary=Lamprati"
+curl -sA "$UA" -H "$H" -X POST "$U?action=commission_approve" -d '{"line_ids":[12,13],"note":"ok"}'   # dry run
+curl -sA "$UA" -H "$H" -X POST "$U?action=commission_payment_add" -d '{"beneficiary":"Lamprati","amount":2708,"currency":"EUR","fx_rate":1.1494,"reference":"bonifico","paid_by":"Roberto"}'   # dry run
+```
+
 ### `set_request_status` (POST)
 **Dry-run unless `"confirm": true`.** Same rules as the status menu in the Hub
 (`bs_set_request_status()` in `includes/booking_service.php`).
