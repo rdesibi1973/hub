@@ -3161,7 +3161,8 @@ and an Undo list. Logic `sr_dismiss()`.
 
 ### `sales_response_seller_alerts` (GET preview; POST send with `confirm`)
 Daily mail to each seller (trial, 5 Dec 2026): sellers `SR_SELLER_ALERTS` (Asia, Agustin, Nuru, Anderson, Daniela;
-override `SALES_RESPONSE_SELLER_ALERTS`), each with their own waits > 24h (same as `unanswered[]`), in two groups —
+override `SALES_RESPONSE_SELLER_ALERTS`), each with their own waits > 24h (same as `unanswered[]`) of the last
+`SR_SELLER_MAX_DAYS` (30) days — older ones only counted ("+ N older waits on the page", `older`) — in two groups —
 client mails without a reply / new requests with no mail from us (web form, phone). Every row links the request and
 `sales_response.php?mark=<key>`, where the seller marks it "no reply needed" with a reason. No mail when nothing waits or
 when the seller is on leave today. From noreply@, reply-to `SALES_RESPONSE_TO`; logged in `sales_response_reminder`
@@ -3170,7 +3171,7 @@ CLI `sales_response_scan.php --sellers` / `--sellers-test` (with `--print` to se
 mail `sr_reminder_email(…, 'daily')` (the page reminder uses the same layout).
 Params: `names` (array, only these sellers), `test` (every mail to `SALES_RESPONSE_TO`, subject "TEST for <name>", not
 logged, leave ignored), `confirm`.
-→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, skipped (nothing waiting | on leave today | …), subject, text, sent}}`.
+→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, older, skipped (nothing waiting | on leave today | …), subject, text, sent}}`.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=sales_response_status"

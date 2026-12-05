@@ -44,6 +44,9 @@ const SR_CLOSED        = ['Lost', 'Cancelled'];
 // Daily mail at 07:00 EAT to each of these sellers with their own waits (trial, Roberto 5 Dec 2026; on with
 // SALES_RESPONSE_SELLER_LIVE, list overridable with SALES_RESPONSE_SELLER_ALERTS). sr_seller_alerts().
 const SR_SELLER_ALERTS = ['Asia', 'Agustin', 'Nuru', 'Anderson', 'Daniela'];
+// Waits older than this stay on the page and in Roberto's alert, not in the seller's daily mail (Roberto, 5 Dec 2026):
+// the mail only says how many there are.
+const SR_SELLER_MAX_DAYS = 30;
 // Channels counted: direct clients (Roberto, 18 Oct 2026) and agencies (23 Oct 2026). sr_request_kind(): channel, or —
 // older requests without one — agency_id / an SB folder. SB and Other requests are still linked (better matching) but never counted.
 const SR_CHANNELS      = ['direct', 'agency'];
@@ -1112,7 +1115,7 @@ function sr_mark_url(string $key): string {
  * new requests with no mail at all (web form / phone). Each row links the request and the "No reply needed" page.
  * [subject, html, text]
  */
-function sr_reminder_email(array $seller, array $items, string $kind = 'reminder'): array {
+function sr_reminder_email(array $seller, array $items, string $kind = 'reminder', int $older = 0): array {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
     $n = count($items);
     $subject = '[Sales Response] ' . ($kind === 'daily' ? '' : 'Reminder: ') . $n . ' client' . ($n === 1 ? '' : 's')
@@ -1157,6 +1160,13 @@ function sr_reminder_email(array $seller, array $items, string $kind = 'reminder
     };
     $group('Client mails without a reply', $mails, false);
     $group('New requests with no email from us yet (web form / phone): send the client a first email', $leads, true);
+    if ($older > 0) {
+        $p = '+ ' . $older . ' older wait' . ($older === 1 ? '' : 's') . ' (more than ' . SR_SELLER_MAX_DAYS . ' days) on the Sales Response page: '
+           . 'reply, mark them "No reply needed", or set the request Lost / Parked if it is closed.';
+        $url = sr_cfg()['base_url'] . '/modules/leads/sales_response.php#unanswered';
+        $html .= '<p>' . $h($p) . ' <a href="' . $h($url) . '">Open the page</a></p>';
+        $txt .= "\n" . $p . "\n   " . $url . "\n";
+    }
     foreach ($outro as $i => $p) $html .= '<p' . ($i === 2 ? ' style="color:#777;font-size:12px;"' : '') . '>' . $h($p) . '</p>';
     $html .= '</div>';
     $txt .= "\n" . implode("\n\n", $outro) . "\n";
@@ -1245,14 +1255,16 @@ function sr_seller_alerts(PDO $db, array $o = []): array {
     foreach ($sellers as $s) {
         $lc = strtolower($s['name']);
         if (!in_array($lc, $names, true) || ($want !== null && !in_array($lc, $want, true))) continue;
-        $row = ['name' => $s['name'], 'to' => $test ? sr_cfg()['to'] : sr_remind_to($s), 'n' => 0, 'skipped' => null,
+        $row = ['name' => $s['name'], 'to' => $test ? sr_cfg()['to'] : sr_remind_to($s), 'n' => 0, 'older' => 0, 'skipped' => null,
                 'subject' => null, 'text' => null, 'sent' => false];
         if (!$s['agent_id']) { $out[] = ['skipped' => 'no Hub agent: ' . $s['error']] + $row; continue; }
-        $items = array_values(array_filter($rep['unanswered'], function ($u) use ($s) { return $u['agent_id'] === $s['agent_id']; }));
+        $all = array_values(array_filter($rep['unanswered'], function ($u) use ($s) { return $u['agent_id'] === $s['agent_id']; }));
+        $items = array_values(array_filter($all, function ($u) { return $u['hours_waiting'] <= SR_SELLER_MAX_DAYS * 24; }));
         $row['n'] = count($items);
-        if (!$items) { $out[] = ['skipped' => 'nothing waiting'] + $row; continue; }
+        $row['older'] = count($all) - count($items);
+        if (!$items) { $out[] = ['skipped' => 'nothing waiting' . ($row['older'] ? ' in the last ' . SR_SELLER_MAX_DAYS . ' days' : '')] + $row; continue; }
         if (!$test && isset($leave[$s['agent_id']][$today])) { $out[] = ['skipped' => 'on leave today'] + $row; continue; }
-        [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily');
+        [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily', $row['older']);
         if ($test) $subject = '[TEST for ' . $s['name'] . '] ' . $subject;
         $row['subject'] = $subject;
         $row['text'] = $text;
