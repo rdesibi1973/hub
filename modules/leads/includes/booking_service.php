@@ -250,16 +250,17 @@ function bs_agency_tag_hint(PDO $db, array $r, $agencyId): ?array {
     $gf = trim((string)($r['group_folder'] ?? ''));
     $folder = ($gf !== '' && $pc !== $gf && strpos($pc, '(') !== false) ? $pc : ($gf ?: $pc);
     if ($folder === '' || !(int)$agencyId) return null;
-    $st = $db->prepare("SELECT nome, short_name FROM agencies WHERE id = ?");
+    $st = $db->prepare("SELECT nome, short_name, type FROM agencies WHERE id = ?");
     $st->execute([(int)$agencyId]);
     $ag = $st->fetch(PDO::FETCH_ASSOC);
     if (!$ag) return null;
-    $short = preg_replace('/[^\w\-]/', '', $ag['short_name'] ?: $ag['nome']);
+    // With the type's suffix (5 Dec 2026): a Promoservice agency's folder without -PS gets a hint too (Casadio / Palese).
+    $short = agency_with_suffix(preg_replace('/[^\w\-]/', '', $ag['short_name'] ?: $ag['nome']), (string)($ag['type'] ?? ''));
     if ($short === '' || !preg_match_all('/\(([^()]*)\)/', $folder, $m, PREG_OFFSET_CAPTURE)) return null;
 
     $last = count($m[0]) - 1;
     $tag  = $m[1][$last][0];
-    if (stripos($tag, $short . '-') === 0) return null;   // "TVT-PS-Roberto" names agency "TVT"
+    if (stripos($tag, $short . '-') === 0) return null;   // "TVT-PS-Roberto" names agency "TVT-PS" (or "TVT", type savannah)
 
     $st = $db->prepare("SELECT name FROM agents WHERE id = ?");
     $st->execute([(int)($r['agent_id'] ?? 0)]);

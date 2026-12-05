@@ -99,7 +99,7 @@ function bs_reassign_request(PDO $db, int $reqId, int $newAgentId, array $opt = 
         return array_merge($out, ['ok' => false, 'code' => $code, 'error' => $msg]);
     };
 
-    $st = $db->prepare("SELECT r.*, a.name AS agent_name, ag.nome AS agency_nome, ag.short_name AS agency_short
+    $st = $db->prepare("SELECT r.*, a.name AS agent_name, ag.nome AS agency_nome, ag.short_name AS agency_short, ag.type AS agency_type
                         FROM requests r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN agencies ag ON ag.id = r.agency_id
                         WHERE r.id = ?");
     $st->execute([$reqId]);
@@ -138,7 +138,8 @@ function bs_reassign_request(PDO $db, int $reqId, int $newAgentId, array $opt = 
     $suggest  = null;
     if ($pc !== '') {
         $channel = ra_channel($r, $pc);
-        $short   = $r['agency_short'] ?: $r['agency_nome'];
+        // The type's suffix always, as for a new folder (a short name stored without -PS must not drop it from the folder).
+        $short   = agency_with_suffix(preg_replace('/[^\w\-]/', '', (string)($r['agency_short'] ?: $r['agency_nome'])), (string)($r['agency_type'] ?? ''));
         $suggest = $channel !== '' ? bs_folder_retag($pc, $channel, $short, (string)$to['name'], $fromName) : null;
         if ($suggest === $pc) $suggest = null;   // tag already right (e.g. renamed with the form)
         if ($channel === '') $warnings[] = 'Folder tag of "' . $pc . '" not rebuilt: channel unknown — rename it with rename_folder.';
