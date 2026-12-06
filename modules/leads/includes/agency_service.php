@@ -102,7 +102,46 @@ function agency_by_folder_tag(PDO $db, string $tag): ?array {
                                       WHEN REPLACE(LOWER(short_name),'-','') = ? OR REPLACE(LOWER(nome),'-','') = ? THEN 1 ELSE 2 END, id
                         LIMIT 1");
     $st->execute(array_merge($keys, [$token, $want, $token, $token]));
-    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return null;
+    $to = agency_merged_target($db, (int)$row['id']);
+    if ($to === (int)$row['id']) return $row;
+    $st = $db->prepare("SELECT id, nome, COALESCE(address,'') AS address FROM agencies WHERE id = ?");
+    $st->execute([$to]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: $row;
+}
+
+/**
+ * agencies.merged_into (6 Dec 2026): set by agency_merge() on the deactivated agency, so a folder tag / short name of the
+ * old agency (BTG → Bridge the Gap) still leads to the one it was merged into. Lazy column, once per PHP request.
+ */
+function agency_merge_schema(PDO $db): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    try {
+        $n = (int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                              AND TABLE_NAME = 'agencies' AND COLUMN_NAME = 'merged_into'")->fetchColumn();
+        if (!$n) $db->exec('ALTER TABLE agencies ADD COLUMN merged_into INT NULL DEFAULT NULL');
+        return $ok = true;
+    } catch (PDOException $e) {
+        error_log('agency_merge_schema: ' . $e->getMessage());
+        return $ok = false;
+    }
+}
+
+/** The agency $id now stands for: itself, or the agency it was merged into (followed through a chain of merges). */
+function agency_merged_target(PDO $db, int $id): int {
+    if ($id <= 0 || !agency_merge_schema($db)) return $id;
+    $st = $db->prepare('SELECT merged_into FROM agencies WHERE id = ?');
+    $seen = [$id => true];
+    for ($i = 0; $i < 10; $i++) {
+        $st->execute([$id]);
+        $next = (int)$st->fetchColumn();
+        if ($next <= 0 || isset($seen[$next])) break;
+        $seen[$next] = true;
+        $id = $next;
+    }
+    return $id;
 }
 
 /**
@@ -237,6 +276,10 @@ function agency_update(PDO $db, int $id, array $f, bool $dryRun = false): array 
     try {
         $db->prepare('UPDATE agencies SET nome=?, short_name=?, type=?, attiva=?, address=?, email=? WHERE id=?')
            ->execute([$new['nome'], $new['short_name'], $new['type'], $new['attiva'], $new['address'], $new['email'], $id]);
+        // Reactivated by hand: no longer stands for the agency it was merged into.
+        if (isset($res['changes']['attiva']) && $new['attiva'] && agency_merge_schema($db)) {
+            $db->prepare('UPDATE agencies SET merged_into = NULL WHERE id = ?')->execute([$id]);
+        }
     } catch (PDOException $e) {
         error_log('agency_update: ' . $e->getMessage());
         return array_merge($res, ['error' => 'Database error while saving the agency.', 'error_code' => 'db']);
@@ -248,7 +291,8 @@ function agency_update(PDO $db, int $id, array $f, bool $dryRun = false): array 
 /**
  * Merge duplicate agency $fromId into $intoId (27 Nov 2026, Mister Holiday #149 → MRH GROUP SRL #222): its requests,
  * contacts and referrer-log rows move to $intoId, an empty email / address of $intoId is filled from $fromId, and $fromId is
- * deactivated (never deleted). Frozen commission splits and folder names are not touched (`warnings`).
+ * deactivated (never deleted) with merged_into = $intoId, so its folder tag still finds $intoId (agency_by_folder_tag()).
+ * Frozen commission splits and folder names are not touched (`warnings`).
  * Returns ok, error, error_code (same|not_found|db), from, into {id, nome, short_name, type}, requests [{id, customer_name,
  * status}], contacts [{id, name, email}], fill {field: value}, warnings[].
  */
@@ -283,6 +327,7 @@ function agency_merge(PDO $db, int $fromId, int $intoId, bool $dryRun = true): a
     }
     if ($dryRun) return array_merge($res, ['ok' => true]);
 
+    $mergedCol = agency_merge_schema($db);   // before the transaction: ALTER commits implicitly
     try {
         $db->beginTransaction();
         $db->prepare('UPDATE requests SET agency_id = ? WHERE agency_id = ?')->execute([$intoId, $fromId]);
@@ -291,6 +336,11 @@ function agency_merge(PDO $db, int $fromId, int $intoId, bool $dryRun = true): a
         catch (PDOException $ig) { /* table not created yet (commission_service.php comm_schema) */ }
         foreach ($res['fill'] as $k => $v) $db->prepare("UPDATE agencies SET $k = ? WHERE id = ?")->execute([$v, $intoId]);
         $db->prepare('UPDATE agencies SET attiva = 0 WHERE id = ?')->execute([$fromId]);
+        if ($mergedCol) {
+            // The old agency's tag now leads to $intoId; agencies merged earlier into $fromId follow along.
+            $db->prepare('UPDATE agencies SET merged_into = ? WHERE id = ? OR merged_into = ?')->execute([$intoId, $fromId, $fromId]);
+            $db->prepare('UPDATE agencies SET merged_into = NULL WHERE id = ?')->execute([$intoId]);
+        }
         $db->commit();
     } catch (PDOException $e) {
         if ($db->inTransaction()) $db->rollBack();

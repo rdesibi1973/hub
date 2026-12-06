@@ -175,7 +175,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   Resolution `comm_resolve()`: snapshot → contact → agency → folder tag. Frozen at confirmation (`comm_snapshot()` in `bs_confirm_commit()`
   and `gi_import()`, cleared by rollback); a new path that books a request calls `comm_snapshot()`. `agencies.type` / `-PS` stay as they are.
   A GRP member's agency / `-PS` / `-LAM` / `-ELE` = its own subfolder tag, not the group's (`folder_own_agency()`; `folder_agency()` stays the
-  parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates).
+  parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates, sets
+  `agencies.merged_into` so the old tag still finds the kept agency — a new lookup by short name / tag calls `agency_merged_target()`).
 - **Commissions ledger** (5 Dec 2026; logic `modules/leads/includes/commission_ledger_service.php`, page `commission_ledger.php` = Reports →
   💰 Commissioni, Agent API `commissions_ledger` / `commission_set` / `_approve` / `_fixed_postpone` / `_line_add` / `_payment_add` / …, migration 094 —
   tables also by `cl_schema()`): sellers + networks, **admin only** — every page / export / AJAX checks `cl_can_see()` server-side, and nothing about

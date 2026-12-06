@@ -1164,7 +1164,7 @@ try {
             $st->execute([$s, $s]);
             $ids = $st->fetchAll(PDO::FETCH_COLUMN);
             if (count($ids) !== 1) agent_fail(count($ids) ? 'agency_short matches several agencies — pass agency_id' : 'Agency "' . $s . '" not found — use list_agencies');
-            $agencyId = (int)$ids[0];
+            $agencyId = agency_merged_target($db, (int)$ids[0]);   // a merged agency's short name → the one kept
         }
         if ($channel === 'agency' && $agencyId) {
             $st = $db->prepare("SELECT COUNT(*) FROM agencies WHERE id = ?");

@@ -127,7 +127,8 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=update_agency" -d '{"agency_id":164,"a
 Duplicate agency → the one to keep (`agency_merge()` in `includes/agency_service.php`, since 27 Nov 2026). **Dry-run unless
 `"confirm": true`.** `from_agency_id`* (the duplicate), `into_agency_id`* (kept). Its requests, contacts (made non-primary) and
 `agency_contact_referrer_log` rows move to the kept agency; an empty `email` / `address` of the kept agency is filled from the
-duplicate; the duplicate is deactivated (`active` false, never deleted). Each moved request gets a timeline event
+duplicate; the duplicate is deactivated (`active` false, never deleted) and gets `agencies.merged_into` = the kept agency, so its
+folder tag / short name (invoice Bill To, `create_request` `agency_short`, program T&C) still leads to the kept one (6 Dec 2026). Each moved request gets a timeline event
 "Agency merged: <from> → <to>". Frozen commission splits and folder names are not changed (`warnings[]` when types or short names differ).
 → `{from, into, requests [{id, customer_name, status}], contacts [{id, name, email}], fill {field: value}, warnings, dry_run | merged}`.
 Same id twice → 400; unknown id → 404.

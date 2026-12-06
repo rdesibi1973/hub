@@ -170,7 +170,17 @@ function iti_terms_agency_of_request(PDO $db, int $requestId) {
     if (preg_match('/\(([^)\-]+)-/', (string)$r['practice_code'], $m)) {
         $st = $db->prepare('SELECT id, nome, iti_terms_id FROM agencies WHERE short_name = ? ORDER BY attiva DESC, id LIMIT 1');
         $st->execute(array(trim($m[1])));
-        if ($a = $st->fetch(PDO::FETCH_ASSOC)) return $a;
+        if ($a = $st->fetch(PDO::FETCH_ASSOC)) {
+            // A merged agency's tag (BTG) stands for the agency it was merged into (agency_merge()).
+            require_once __DIR__ . '/../../leads/includes/agency_service.php';
+            $to = agency_merged_target($db, (int)$a['id']);
+            if ($to !== (int)$a['id']) {
+                $st = $db->prepare('SELECT id, nome, iti_terms_id FROM agencies WHERE id = ?');
+                $st->execute(array($to));
+                if ($b = $st->fetch(PDO::FETCH_ASSOC)) return $b;
+            }
+            return $a;
+        }
     }
     return null;
 }
