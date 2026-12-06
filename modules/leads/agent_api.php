@@ -2597,6 +2597,12 @@ try {
                 if ($rowCk && $rowCk['findings_checked_at'] === null) $out['warnings'][] = 'Setting _CK but no booking check was sent for this booking (ck_findings_upsert).';
             } catch (Throwable $e) { error_log('rename_folder CK warning: ' . $e->getMessage()); }
         }
+        // Born provisional, still _PROGRESS, nothing paid, renamed to a payment tag: _PROVISIONAL proposed (sales_service.php) — a hint only.
+        if (preg_match(SALES_PAY_TAG_RE, basename($v['new_name']))
+            && ($hint = sales_prov_hints($db, [$r])[(int)$r['id']] ?? null)) {
+            $out['warnings'][] = $hint['text'];
+            $out['provisional_proposed'] = $hint['born_provisional'];
+        }
         // Out of _PROGRESS: the booking check must have passed (booking_gate_service.php) — 409 also on the dry run, like _CK.
         if (!$v['is_group'] && !$go) {   // the confirmed rename is checked again inside folder_rename()
             require_once __DIR__ . '/includes/booking_gate_service.php';
@@ -3160,6 +3166,13 @@ try {
                     $warnings[] = 'PAID but the active invoices still have ' . round($due, 2) . ' due.';
                 if (in_array($preview['new_tag'], ['BALANCE', 'BALANCE-CASH'], true) && $paid <= 0.005)
                     $warnings[] = $preview['new_tag'] . ' (deposit received) but no payment is recorded on the active invoices.';
+            }
+            // Born provisional, still _PROGRESS, nothing paid: _PROVISIONAL proposed instead (sales_service.php) — a hint only.
+            $st = $db->prepare("SELECT id, practice_code, group_folder, dropbox_id FROM requests WHERE id = ?");
+            $st->execute([$reqId]);
+            if (($hint = sales_prov_hints($db, $st->fetchAll(PDO::FETCH_ASSOC))[$reqId] ?? null)) {
+                $warnings[] = $hint['text'];
+                $preview['provisional_proposed'] = $hint['born_provisional'];
             }
         }
         if ($warnings) $preview['warnings'] = $warnings;

@@ -665,6 +665,13 @@ if ($rows && !isLeadsRestricted()) {
     } catch (Throwable $e) { $invByReq = []; }   // the invoice link is optional
 }
 
+// Born provisional, still _PROGRESS, nothing paid: "Change to" proposes Provisional, not a payment tag (sales_service.php).
+$provHint = [];
+if ($rows) {
+    require_once 'includes/sales_service.php';
+    $provHint = sales_prov_hints($db, $rows);
+}
+
 // Existing GRP names — autocomplete for the "Re-group" action.
 $existingGrps = [];
 if ($rows) {
@@ -1287,9 +1294,13 @@ include 'includes/header.php';
         </td>
         <td><span class="badge"><?= h($psLabel) ?></span></td>
         <td>
-          <?php if ($inSafari): ?>
-          <form method="POST" style="display:flex;gap:6px;align-items:center;margin:0"
-                onsubmit="return confirm('<?= $isGrp ? 'GROUP: this renames the shared group folder and updates ALL its bookings.\\n\\n' : '' ?>Rename the Dropbox folder and set to ' + this.new_status.value + '?\n\nThis renames the real Dropbox folder.');">
+          <?php if ($inSafari):
+              $ph = $provHint[(int)$r['id']] ?? null; ?>
+          <form method="POST" style="display:flex;gap:6px;align-items:center;margin:0;flex-wrap:wrap"
+                <?php if ($ph): ?>data-prov-msg="<?= h('⏳ This booking ' . ($ph['born_provisional'] ? 'was born PROVISIONAL and ' : 'is still PROGRESS and ')
+                    . ($ph['invoices'] ? 'nothing is paid on its invoice' . ($ph['invoices'] > 1 ? 's' : '') : 'has no invoice yet')
+                    . ".\n\nHas the client really confirmed it? If not, choose Provisional: a provisional booking is not counted as sold.\n\nOK = set %s anyway.") ?>"<?php endif; ?>
+                onsubmit="if (this.dataset.provMsg && ['Deposit','Balance','Balance-Cash','Paid'].indexOf(this.new_status.value) >= 0 && !confirm(this.dataset.provMsg.replace('%s', this.new_status.value))) return false; return confirm('<?= $isGrp ? 'GROUP: this renames the shared group folder and updates ALL its bookings.\\n\\n' : '' ?>Rename the Dropbox folder and set to ' + this.new_status.value + '?\n\nThis renames the real Dropbox folder.');">
             <input type="hidden" name="action" value="change_status">
             <input type="hidden" name="request_id" value="<?= (int)$r['id'] ?>">
             <input type="hidden" name="q" value="<?= h($q) ?>">
@@ -1300,10 +1311,16 @@ include 'includes/header.php';
                   // Not confirmed yet (private, no dates): Booked statuses come only
                   // from Confirm Safari, so they are not offered here.
                   if (!$isGrp && $stDef['status'] === 'Booked' && stripos($folder, '_START') === false) continue; ?>
-                <option value="<?= h($st) ?>"><?= h($st) ?></option>
+                <?php $prop = $ph && $ph['born_provisional'] && $st === 'Provisional'; ?>
+                <option value="<?= h($st) ?>"<?= $prop ? ' selected' : '' ?>><?= h($st) ?><?= $prop ? ' (proposed)' : '' ?></option>
               <?php endforeach; ?>
             </select>
             <button type="submit" class="btn btn-red btn-sm"><?= $isGrp ? 'Apply (group)' : 'Apply' ?></button>
+            <?php if ($ph): ?>
+            <div style="flex-basis:100%;font-size:.66rem;color:#B26A00" title="<?= h($ph['text']) ?>">⏳ <?= $ph['born_provisional']
+                ? 'Born provisional, ' . ($ph['invoices'] ? 'nothing paid' : 'no invoice') . ': Provisional proposed (not sold)'
+                : 'No invoice yet: not confirmed by the client? → Provisional (not sold)' ?></div>
+            <?php endif; ?>
           </form>
           <?php else: ?>
           <span style="color:var(--grey-mid)">—</span>

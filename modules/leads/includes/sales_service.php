@@ -283,3 +283,80 @@ function sales_group(array $rows, callable $key): array {
 function sales_include_prov_param(): bool {
     return (string)($_GET['prov'] ?? '') === '1';
 }
+
+/**
+ * Bookings born provisional, still _PROGRESS, with no payment received (Roberto, 6 Dec 2026: three 54Traveler groups
+ * went _PROGRESS → _DEPOSIT on 3 Dec with no deposit invoice). When the booking team moves such a folder out of
+ * _PROGRESS, the Back-office proposes _PROVISIONAL instead of a payment tag (proposal only, nothing is refused).
+ * Those 54Traveler folders had been confirmed straight into _PROGRESS, so two cases:
+ *   - born provisional (its timeline or the CK tracker renames of its folder show _PROVISIONAL) and nothing paid →
+ *     the Back-office preselects Provisional;
+ *   - not born provisional but no invoice at all → a warning only (an unpaid deposit invoice + _DEPOSIT is normal).
+ * $rows: requests rows with id, practice_code, group_folder, dropbox_id (optional). The tag is read on the folder that
+ * carries it (group parent for a GRP member); invoices not cancelled / void, for a GRP every member's.
+ * → [request_id => ['born_provisional' => bool, 'invoices' => n, 'paid' => 0.0, 'text' => why]]. Never throws (optional hint).
+ */
+function sales_prov_hints(PDO $db, array $rows): array {
+    $cand = [];
+    foreach ($rows as $r) {
+        $grp = trim((string)($r['group_folder'] ?? ''));
+        $tagFolder = $grp !== '' ? $grp : trim((string)($r['practice_code'] ?? ''));
+        if ($tagFolder !== '' && preg_match('/_PROGRESS(?=_|$)/i', basename($tagFolder))) $cand[(int)$r['id']] = $r + ['_tag_folder' => $tagFolder];
+    }
+    if (!$cand) return [];
+    $out = [];
+    try {
+        $ids = array_keys($cand);
+        $in  = implode(',', array_fill(0, count($ids), '?'));
+        // 1. Born provisional: timeline folder bodies, then CK tracker renames of the same folder (by Dropbox id or name).
+        $was = [];
+        $st = $db->prepare("SELECT DISTINCT request_id FROM request_timeline
+                            WHERE request_id IN ($in) AND event_type = 'status_change' AND body LIKE '%PROVISIONAL%'");
+        $st->execute($ids);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $rid) $was[(int)$rid] = true;
+        $rest = array_diff_key($cand, $was);
+        if ($rest) {
+            $dbx = $names = [];
+            foreach ($rest as $rid => $r) {
+                if (!empty($r['dropbox_id'])) $dbx[(string)$r['dropbox_id']][] = $rid;
+                $names[mb_strtolower($r['_tag_folder'])][] = $rid;
+            }
+            $ev = $db->query("SELECT f.dropbox_id, f.folder_name, e.to_value FROM ck_events e JOIN ck_folders f ON f.id = e.ck_folder_id
+                              WHERE e.event = 'renamed' AND (e.from_value LIKE '%PROVISIONAL%' OR e.to_value LIKE '%PROVISIONAL%')");
+            foreach ($ev->fetchAll(PDO::FETCH_ASSOC) as $e) {
+                foreach (array_merge($dbx[(string)$e['dropbox_id']] ?? [], $names[mb_strtolower((string)$e['folder_name'])] ?? []) as $rid) $was[$rid] = true;
+            }
+        }
+        // 2. Payments on the invoices: own, and for a group every member's (the folder tag is shared).
+        $groups = array_values(array_unique(array_filter(array_map(fn($r) => trim((string)($r['group_folder'] ?? '')), $cand))));
+        $sql = "SELECT r.id, COALESCE(r.group_folder, '') AS g, COUNT(i.id) AS n, COALESCE(SUM(i.amount_paid), 0) AS paid
+                FROM requests r LEFT JOIN invoices i ON i.request_id = r.id AND i.status NOT IN ('Cancelled','Void')
+                WHERE r.id IN ($in)"
+             . ($groups ? " OR r.group_folder IN (" . implode(',', array_fill(0, count($groups), '?')) . ")" : '')
+             . " GROUP BY r.id, r.group_folder";
+        $st = $db->prepare($sql);
+        $st->execute(array_merge($ids, $groups));
+        $byReq = $byGrp = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            $v = ['n' => (int)$p['n'], 'paid' => (float)$p['paid']];
+            $byReq[(int)$p['id']] = $v;
+            if ($p['g'] !== '') {
+                $k = mb_strtolower($p['g']);
+                $byGrp[$k] = ['n' => ($byGrp[$k]['n'] ?? 0) + $v['n'], 'paid' => ($byGrp[$k]['paid'] ?? 0) + $v['paid']];
+            }
+        }
+        foreach ($ids as $rid) {
+            $g = trim((string)($cand[$rid]['group_folder'] ?? ''));
+            $p = $g !== '' ? ($byGrp[mb_strtolower($g)] ?? ['n' => 0, 'paid' => 0.0]) : ($byReq[$rid] ?? ['n' => 0, 'paid' => 0.0]);
+            $born = !empty($was[$rid]);
+            // Born provisional: nothing paid. Otherwise only with no invoice at all (a _DEPOSIT tag with an unpaid
+            // deposit invoice is normal: deposit asked, not received yet).
+            if ($p['paid'] >= 0.5 || (!$born && $p['n'] > 0)) continue;
+            $out[$rid] = ['born_provisional' => $born, 'invoices' => $p['n'], 'paid' => round($p['paid'], 2),
+                          'text' => ($born ? 'Born provisional (folder was _PROVISIONAL) and ' : 'Still _PROGRESS and ')
+                                  . ($p['n'] ? 'nothing paid on its invoice' . ($p['n'] > 1 ? 's' : '') : 'no invoice yet')
+                                  . ': if the client has not confirmed, set _PROVISIONAL instead of a payment tag (a provisional booking is not sold).'];
+        }
+    } catch (Throwable $e) { error_log('sales_prov_hints: ' . $e->getMessage()); return []; }
+    return $out;
+}

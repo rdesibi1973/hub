@@ -196,7 +196,9 @@ outdated — this file wins where they disagree (PHP version, local lint).
   folder is `_PROVISIONAL` (or a GRP member without its own payment tag in a `_PROVISIONAL` group, or status `Provisional`) is shown apart, not
   counted as sold, unless "Include provisional" (`?prov=1`). Sale date = latest exit from PROVISIONAL (timeline / ck_events rename), else
   `confirmation_date`. A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()`; commission lines are not made
-  for provisional (`cl_provisional_sync()` on folder renames + nightly).
+  for provisional (`cl_provisional_sync()` on folder renames + nightly). Out of `_PROGRESS` toward a payment tag, a booking
+  born provisional with nothing paid (or with no invoice) gets "Provisional proposed" (`sales_prov_hints()`: BackOffice Change to,
+  Agent API `update_folder_status` / `rename_folder` warning) — a hint, never a refusal.
 - **Calc sheets hidden in Excel** (24 Nov 2026) are not part of the Calc: `sc_xlsx_sheets()` (safari_check.php) leaves them out
   (`true` as 2nd arg = all), SafariCheck `parse_excel.visible_sheets()` too. A new reader of a Calc's sheet list uses these.
 - `migrations/NNN_name.sql` — not applied by deploy. `docs/` — AGENT_API, FOLDER_NAMING,

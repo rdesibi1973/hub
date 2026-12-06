@@ -1079,6 +1079,8 @@ other members.
 Free rename of the booking folder — the same as BackOffice → **Rename…** (shared code:
 `includes/folder_service.php`, `folder_rename()`). No email is sent (unlike Reschedule).
 `request_id`*, `new_name`*, `current_path`, `scope`, `rename_files`, `confirm`.
+A `_PROGRESS` folder renamed to a payment tag may get a "set _PROVISIONAL instead" warning + `provisional_proposed`
+(see `update_folder_status`).
 
 - **`scope` — GRP members** (request with `group_folder` and its own sub-folder, `practice_code` ≠ `group_folder`).
   Since 18 Nov 2026 (a member re-link used to rename / rewrite the whole group):
@@ -2280,6 +2282,11 @@ curl -sH "$H" "$U?action=cn_migrate_legacy"                                     
 come before invoicing; for the payment tags the status is Roberto's call. `request_id` + an invoice of another
 request → 409. Logic: `req_update_folder_status()` in `modules/invoices/includes/invoice_service.php`
 (the invoice page's **Update Folder** goes through it too).
+**Provisional proposed** (6 Dec 2026, `sales_prov_hints()` in `includes/sales_service.php`; also on `rename_folder` to a payment
+tag): a folder still `_PROGRESS` that was `_PROVISIONAL` before with nothing paid, or that has no invoice at all, gets a
+`warnings[]` line ("set _PROVISIONAL instead of a payment tag") and `provisional_proposed` (true = born provisional). A hint
+only, never refused: a provisional booking is not counted as sold. BackOffice → Change to preselects Provisional on the
+same bookings (born provisional) and asks before a payment tag.
 Renames the booking's Dropbox folder tag (`_CK` stays last), sets `requests.payment_status`
 (DEPOSIT → Deposit, BALANCE → Balance, BALANCE-CASH → Balance-Cash, PAID → Paid; PROGRESS / PROVISIONAL → null),
 and re-tags the GRP parent folder. Without `"confirm": true` → `request_id`, `current`, `new_name`, `new_tag`,
