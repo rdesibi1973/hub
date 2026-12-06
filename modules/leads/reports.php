@@ -16,6 +16,11 @@ $range_to      = $_GET['to']            ?? date('Y-m-d');
 $agent_filter  = (int)($_GET['agent']   ?? 0);
 $sort          = $_GET['sort']          ?? 'total';
 $dir           = $_GET['dir']           ?? 'desc';
+// Provisional bookings (folder _PROVISIONAL, includes/sales_service.php) are not sold: left out and shown apart,
+// unless "Include provisional" (?prov=1) is on.
+require_once __DIR__ . '/includes/sales_service.php';
+$incProv       = sales_include_prov_param();
+$provQ         = $incProv ? '&prov=1' : '';   // appended to the page's own links
 
 // ── Access model ──────────────────────────────────────────────────
 // Admin/manager: full Reports (sales/travel/team, any agent).
@@ -53,7 +58,7 @@ $is_history  = ($data_source === 'history');
 // ── Sort validation — history table has no financial columns ──────
 $allowed_sort = $is_history
     ? ['total','confirmed','rate','cancelled','in_progress','balance_due']
-    : ['total','confirmed','rate','sales_amount','booked_pax'];
+    : ['total','confirmed','rate','sales_amount','booked_pax','prov_sales'];
 if (!in_array($sort, $allowed_sort)) $sort = 'total';
 $dir = ($dir === 'asc') ? 'asc' : 'desc';
 
@@ -69,12 +74,16 @@ $dest_list = $dest_rows ?: [];
 
 // ── Helper: summary from LIVE table (requests) ───────────────────
 // total/by_dest  → date_received  (volume of incoming requests)
-// confirmed/sales/pax/commission → confirmation_date (closed deals)
+// confirmed/sales/pax → sale date (sales_service.php: confirmation date, or the day the folder left _PROVISIONAL)
+// prov_* → provisional bookings confirmed in the period (not sold; counted in confirmed/sales too when $incProv)
 // rate → confirmed in the period / received in the period (when received does not matter)
-function buildSummary(PDO $db, string $from, string $to, array $agents, array $dest_list): array {
+function buildSummary(PDO $db, string $from, string $to, array $agents, array $dest_list, bool $incProv = false): array {
     $rows = [];
     $totals = ['agent' => 'TOTAL', 'total' => 0, 'confirmed' => 0, 'rate' => 0, 'by_dest' => [],
-               'sales_amount' => 0, 'booked_pax' => 0];
+               'sales_amount' => 0, 'booked_pax' => 0, 'prov_n' => 0, 'prov_sales' => 0, 'prov_pax' => 0];
+    $per  = sales_period($db, $from, $to, 'sale', $incProv);
+    $sold = sales_group($per['sold'], fn($r) => $r['agent_id'] === null ? 'u' : (int)$r['agent_id']);
+    $prov = sales_group($per['prov'], fn($r) => $r['agent_id'] === null ? 'u' : (int)$r['agent_id']);
 
     foreach ($agents as $ag) {
         // Query 1: total received + destination breakdown (date_received)
@@ -97,22 +106,12 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
             }
         }
 
-        // Query 2: confirmed/sales/pax (confirmation_date)
-        $stmt2 = $db->prepare("
-            SELECT COUNT(*) AS confirmed,
-                   SUM(value_usd)      AS sales_amount,
-                   SUM(pax)            AS booked_pax
-            FROM requests
-            WHERE agent_id = ? AND status = 'Booked'
-              AND confirmation_date BETWEEN ? AND ?
-              AND (practice_code NOT LIKE '%-STAFF%' OR practice_code IS NULL)
-        ");
-        $stmt2->execute([$ag['id'], $from, $to]);
-        $conf_data = $stmt2->fetch();
-
-        $confirmed        = (int)($conf_data['confirmed']        ?? 0);
-        $sales_amount     = (float)($conf_data['sales_amount']   ?? 0);
-        $booked_pax       = (int)($conf_data['booked_pax']       ?? 0);
+        // Confirmed / sales / pax: sold bookings of the period (sales_period()), provisional apart
+        $s = sales_sum($sold[(int)$ag['id']] ?? []);
+        $p = sales_sum($prov[(int)$ag['id']] ?? []);
+        $confirmed        = $s['n'];
+        $sales_amount     = $s['sales'];
+        $booked_pax       = $s['pax'];
 
         $rate = $total > 0 ? round($confirmed / $total * 100, 1) : 0;
         $rows[] = [
@@ -120,11 +119,15 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
             'total' => $total, 'confirmed' => $confirmed, 'rate' => $rate,
             'by_dest' => $by_dest, 'sales_amount' => $sales_amount,
             'booked_pax' => $booked_pax,
+            'prov_n' => $p['n'], 'prov_sales' => $p['sales'], 'prov_pax' => $p['pax'],
         ];
         $totals['total']            += $total;
         $totals['confirmed']        += $confirmed;
         $totals['sales_amount']     += $sales_amount;
         $totals['booked_pax']       += $booked_pax;
+        $totals['prov_n']           += $p['n'];
+        $totals['prov_sales']       += $p['sales'];
+        $totals['prov_pax']         += $p['pax'];
         foreach ($by_dest as $k => $v)
             $totals['by_dest'][$k] = ($totals['by_dest'][$k] ?? 0) + $v;
     }
@@ -145,31 +148,24 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
             $u_dest[$d['destination']] = ($u_dest[$d['destination']] ?? 0) + (int)$d['total'];
     }
 
-    $stmt2 = $db->prepare("
-        SELECT COUNT(*) AS confirmed,
-               SUM(value_usd)      AS sales_amount,
-               SUM(pax)            AS booked_pax
-        FROM requests
-        WHERE agent_id IS NULL AND status = 'Booked'
-          AND confirmation_date BETWEEN ? AND ?
-              AND (practice_code NOT LIKE '%-STAFF%' OR practice_code IS NULL)
-    ");
-    $stmt2->execute([$from, $to]);
-    $uconf = $stmt2->fetch();
-    $u_conf  = (int)($uconf['confirmed']        ?? 0);
-    $u_sales = (float)($uconf['sales_amount']   ?? 0);
-    $u_pax   = (int)($uconf['booked_pax']       ?? 0);
+    $us = sales_sum($sold['u'] ?? []);
+    $up = sales_sum($prov['u'] ?? []);
+    $u_conf  = $us['n'];
+    $u_sales = $us['sales'];
+    $u_pax   = $us['pax'];
 
-    if ($u_total > 0 || $u_conf > 0) {
+    if ($u_total > 0 || $u_conf > 0 || $up['n'] > 0) {
         $rows[] = [
             'agent_id' => -1, 'agent' => 'Unassigned',
             'total' => $u_total, 'confirmed' => $u_conf,
             'rate' => $u_total > 0 ? round($u_conf / $u_total * 100, 1) : 0,
             'by_dest' => $u_dest, 'sales_amount' => $u_sales,
             'booked_pax' => $u_pax,
+            'prov_n' => $up['n'], 'prov_sales' => $up['sales'], 'prov_pax' => $up['pax'],
         ];
         $totals['total'] += $u_total; $totals['confirmed'] += $u_conf;
         $totals['sales_amount'] += $u_sales; $totals['booked_pax'] += $u_pax;
+        $totals['prov_n'] += $up['n']; $totals['prov_sales'] += $up['sales']; $totals['prov_pax'] += $up['pax'];
         foreach ($u_dest as $k => $v)
             $totals['by_dest'][$k] = ($totals['by_dest'][$k] ?? 0) + $v;
     }
@@ -253,50 +249,41 @@ function buildSummaryHistory(PDO $db, string $from, string $to, array $agents): 
 // Same rows as the Sales Amount KPI: Booked, confirmation_date in the period, not STAFF,
 // sellers = the agents of the table (active agents, or the one filtered) + unassigned.
 // requests.channel: agency | direct | sb (migration 067); SB counts as direct, shown as a sub-row.
-// $date_col: confirmation_date (Sales Report) or start_date (Travel Period — same trips as its table).
-function buildChannelBreakdown(PDO $db, string $from, string $to, array $agents, int $agent_filter, string $date_col = 'confirmation_date'): array {
-    $date_col = $date_col === 'start_date' ? 'start_date' : 'confirmation_date';
+// $date_col: confirmation_date (Sales Report: sale date, sales_service.php) or start_date (Travel Period — same trips as its table).
+// Provisional bookings: 'prov' (totals), 'network_prov' / 'channel_prov' per row, agencies[].prov_*; counted in the
+// sales too only with $incProv.
+function buildChannelBreakdown(PDO $db, string $from, string $to, array $agents, int $agent_filter, string $date_col = 'confirmation_date', bool $incProv = false): array {
     $ids = array_map(fn($a) => (int)$a['id'], $agents);
     $who = $agent_filter > 0
-        ? 'r.agent_id = ' . $agent_filter
-        : '(r.agent_id IS NULL' . ($ids ? ' OR r.agent_id IN (' . implode(',', $ids) . ')' : '') . ')';
-    $where = "r.status = 'Booked' AND r.$date_col BETWEEN ? AND ?
-              AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL) AND $who";
+        ? fn($r) => (int)$r['agent_id'] === $agent_filter
+        : fn($r) => $r['agent_id'] === null || in_array((int)$r['agent_id'], $ids, true);
+    $per = sales_period($db, $from, $to, $date_col === 'start_date' ? 'travel' : 'sale', $incProv, $who);
 
     // Network = agencies.type (savannah | promoservice | lamprati | elena, the -PS / -LAM / -ELE of the folder tag);
-    // direct clients, SB and agencies without a type belong to Savannah.
-    $st = $db->prepare("SELECT COALESCE(r.channel, '') AS ch, COALESCE(a.type, '') AS net,
-                               COUNT(*) AS n, SUM(r.value_usd) AS sales, SUM(r.pax) AS pax
-                        FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id AND r.channel = 'agency'
-                        WHERE $where GROUP BY ch, net");
-    $st->execute([$from, $to]);
-    $blank = ['n' => 0, 'sales' => 0.0, 'pax' => 0];
-    $ch  = ['agency' => $blank, 'direct' => $blank, 'sb' => $blank, '' => $blank];
-    $net = ['savannah' => $blank, 'sav_direct' => $blank, 'sav_agency' => $blank, 'promoservice' => $blank, 'lamprati' => $blank, 'elena' => $blank];
-    $add = function (array &$t, array $r) { $t['n'] += (int)$r['n']; $t['sales'] += (float)$r['sales']; $t['pax'] += (int)$r['pax']; };
-    foreach ($st->fetchAll() as $r) {
-        $k = isset($ch[$r['ch']]) ? $r['ch'] : '';
-        $add($ch[$k], $r);
-        if ($r['ch'] === 'agency' && in_array($r['net'], ['promoservice', 'lamprati', 'elena'], true)) {
-            $add($net[$r['net']], $r);
-        } else {
-            $add($net['savannah'], $r);
-            $add($net[$r['ch'] === 'agency' ? 'sav_agency' : 'sav_direct'], $r);
+    // direct clients, SB and agencies without a type belong to Savannah (sales_tally()).
+    [$ch, $net]   = sales_tally($per['sold']);
+    [$pch, $pnet] = sales_tally($per['prov']);
+
+    // Agencies: sold first (by sales), then those with provisional bookings only.
+    $agencies = [];
+    foreach (['sold' => '', 'prov' => 'prov_'] as $set => $px) {
+        foreach ($per[$set] as $r) {
+            if (($r['channel'] ?? '') !== 'agency') continue;
+            $k = (int)($r['agency_id'] ?? 0);
+            if (!isset($agencies[$k])) $agencies[$k] = ['agency_id' => $k ?: null, 'nome' => $r['agency_name'], 'n' => 0, 'sales' => 0.0, 'pax' => 0,
+                                                        'prov_n' => 0, 'prov_sales' => 0.0, 'prov_pax' => 0];
+            $agencies[$k][$px . 'n']++;
+            $agencies[$k][$px . 'sales'] += (float)$r['value_usd'];
+            $agencies[$k][$px . 'pax']   += (int)$r['pax'];
         }
     }
-    $direct = ['n'     => $ch['direct']['n'] + $ch['sb']['n'],
-               'sales' => $ch['direct']['sales'] + $ch['sb']['sales'],
-               'pax'   => $ch['direct']['pax'] + $ch['sb']['pax']];
+    $agencies = array_values($agencies);
+    usort($agencies, fn($a, $b) => [$b['sales'], $b['prov_sales']] <=> [$a['sales'], $a['prov_sales']]);
 
-    $st = $db->prepare("SELECT r.agency_id, a.nome, COUNT(*) AS n, SUM(r.value_usd) AS sales, SUM(r.pax) AS pax
-                        FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id
-                        WHERE $where AND r.channel = 'agency'
-                        GROUP BY r.agency_id, a.nome ORDER BY sales DESC");
-    $st->execute([$from, $to]);
-    $agencies = $st->fetchAll();
-
-    return ['agency' => $ch['agency'], 'direct' => $direct, 'sb' => $ch['sb'], 'unknown' => $ch[''], 'network' => $net,
-            'total'  => array_sum(array_column($ch, 'sales')), 'agencies' => $agencies];
+    return ['agency' => $ch['agency'], 'direct' => $ch['direct_all'], 'sb' => $ch['sb'], 'unknown' => $ch[''], 'network' => $net,
+            'total'  => $ch['agency']['sales'] + $ch['direct_all']['sales'] + $ch['']['sales'], 'agencies' => $agencies,
+            'prov'   => sales_sum($per['prov']), 'include_prov' => $incProv,
+            'network_prov' => $pnet, 'channel_prov' => ['agency' => $pch['agency'], 'direct' => $pch['direct_all'], 'sb' => $pch['sb'], 'unknown' => $pch['']]];
 }
 
 // ── Build data ────────────────────────────────────────────────────
@@ -314,7 +301,7 @@ if ($report_type !== 'team' && $mode === 'monthly') {
     $to   = date('Y-m-t', strtotime($from));
     $summary = $is_history
         ? buildSummaryHistory($db, $from, $to, $agents)
-        : buildSummary($db, $from, $to, $agents, $dest_list);
+        : buildSummary($db, $from, $to, $agents, $dest_list, $incProv);
     usort($summary['rows'], $sortFn);
     $title_str   = date('F Y', strtotime($from));
     $report_from = $from; $report_to = $to;
@@ -332,7 +319,7 @@ if ($report_type !== 'team' && $mode === 'monthly') {
         $bounds = $db->query("SELECT MIN(date_received) AS mn, MAX(date_received) AS mx FROM requests")->fetch();
         $from = $bounds['mn'] ?? date('Y-01-01');
         $to   = $bounds['mx'] ?? date('Y-m-d');
-        $summary   = buildSummary($db, $from, $to, $agents, $dest_list);
+        $summary   = buildSummary($db, $from, $to, $agents, $dest_list, $incProv);
         $title_str = 'Grand Total — All Time';
     }
     usort($summary['rows'], $sortFn);
@@ -341,13 +328,14 @@ if ($report_type !== 'team' && $mode === 'monthly') {
 } elseif ($mode === 'range') {
     $from = $range_from;
     $to   = $range_to;
-    $summary     = buildSummary($db, $from, $to, $agents, $dest_list);
+    $summary     = buildSummary($db, $from, $to, $agents, $dest_list, $incProv);
     usort($summary['rows'], $sortFn);
     $title_str   = date('d M Y', strtotime($from)) . ' → ' . date('d M Y', strtotime($to));
     $report_from = $from; $report_to = $to;
 }
-$channels = ($report_type === 'sales' && !$is_history && $summary !== null && $summary['totals']['confirmed'] > 0)
-    ? buildChannelBreakdown($db, $report_from, $report_to, $agents, $agent_filter)
+$channels = ($report_type === 'sales' && !$is_history && $summary !== null
+             && ($summary['totals']['confirmed'] > 0 || ($summary['totals']['prov_n'] ?? 0) > 0))
+    ? buildChannelBreakdown($db, $report_from, $report_to, $agents, $agent_filter, 'confirmation_date', $incProv)
     : null;
 
 // ── Travel Period report data (report_type=travel) ──
@@ -362,51 +350,45 @@ if ($report_type === 'travel' && !$is_history) {
         $tp_to   = date('Y-m-t', strtotime($tp_from));
     }
 
-    // Fetch all Booked requests with start_date in the selected month
-    $tp_rows = $db->prepare("
-        SELECT r.agent_id, r.pax, r.value_usd, r.customer_name, r.start_date
-        FROM requests r
-        WHERE r.status = 'Booked'
-          AND r.start_date BETWEEN ? AND ?
-              AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL)
-    ");
-    $tp_rows->execute([$tp_from, $tp_to]);
-    $tp_data = $tp_rows->fetchAll(PDO::FETCH_ASSOC);
+    // Booked trips with start_date in the period: sold ones, provisional apart (sales_service.php)
+    $tp_per = sales_period($db, $tp_from, $tp_to, 'travel', $incProv);
 
-    // Count Booked requests with no start_date (for warning)
+    // Count sold Booked requests with no start_date (for warning)
     $travel_no_date = (int)$db->query("
-        SELECT COUNT(*) FROM requests WHERE status='Booked' AND start_date IS NULL
-              AND (practice_code NOT LIKE '%-STAFF%' OR practice_code IS NULL)
+        SELECT COUNT(*) FROM requests r WHERE " . sales_sold_sql('r') . " AND r.start_date IS NULL
+              AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL)
     ")->fetchColumn();
 
     // Aggregate by agent
     $tp_by_agent = [];
-    foreach ($tp_data as $r) {
-        $aid = (int)($r['agent_id'] ?? 0);
-        if (!isset($tp_by_agent[$aid])) {
-            $tp_by_agent[$aid] = ['trips'=>0,'pax'=>0,'sales'=>0.0];
+    foreach (['sold' => '', 'prov' => 'prov_'] as $set => $px) {
+        foreach ($tp_per[$set] as $r) {
+            $aid = (int)($r['agent_id'] ?? 0);
+            if (!isset($tp_by_agent[$aid])) {
+                $tp_by_agent[$aid] = ['trips'=>0,'pax'=>0,'sales'=>0.0,'prov_trips'=>0,'prov_pax'=>0,'prov_sales'=>0.0];
+            }
+            $tp_by_agent[$aid][$px . 'trips']++;
+            $tp_by_agent[$aid][$px . 'pax']   += (int)$r['pax'];
+            $tp_by_agent[$aid][$px . 'sales'] += (float)$r['value_usd'];
         }
-        $tp_by_agent[$aid]['trips']++;
-        $tp_by_agent[$aid]['pax']   += (int)$r['pax'];
-        $tp_by_agent[$aid]['sales'] += (float)$r['value_usd'];
     }
 
     // Build rows per agent
+    $tp_blank = ['trips'=>0,'pax'=>0,'sales'=>0.0,'prov_trips'=>0,'prov_pax'=>0,'prov_sales'=>0.0];
     $tp_agent_rows = [];
     foreach ($all_agents as $ag) {
         $aid = (int)$ag['id'];
         if ($agent_filter > 0 && $aid !== $agent_filter) continue;
-        $d = $tp_by_agent[$aid] ?? ['trips'=>0,'pax'=>0,'sales'=>0.0];
-        $tp_agent_rows[] = ['name'=>$ag['name'],'trips'=>$d['trips'],'pax'=>$d['pax'],'sales'=>$d['sales']];
+        $tp_agent_rows[] = ['name'=>$ag['name']] + ($tp_by_agent[$aid] ?? $tp_blank);
     }
     // Unassigned
-    $d = $tp_by_agent[0] ?? ['trips'=>0,'pax'=>0,'sales'=>0.0];
-    if ($d['trips'] > 0) {
-        $tp_agent_rows[] = ['name'=>'— Unassigned —','trips'=>$d['trips'],'pax'=>$d['pax'],'sales'=>$d['sales']];
+    $d = $tp_by_agent[0] ?? $tp_blank;
+    if ($d['trips'] > 0 || $d['prov_trips'] > 0) {
+        $tp_agent_rows[] = ['name'=>'— Unassigned —'] + $d;
     }
 
     // Sort by trips desc
-    usort($tp_agent_rows, function($a,$b){ return $b['trips'] - $a['trips']; });
+    usort($tp_agent_rows, function($a,$b){ return [$b['trips'], $b['prov_trips']] <=> [$a['trips'], $a['prov_trips']]; });
 
     $travel_summary = [
         'rows'       => $tp_agent_rows,
@@ -414,10 +396,14 @@ if ($report_type === 'travel' && !$is_history) {
             'trips' => array_sum(array_column($tp_agent_rows,'trips')),
             'pax'   => array_sum(array_column($tp_agent_rows,'pax')),
             'sales' => array_sum(array_column($tp_agent_rows,'sales')),
+            'prov_trips' => array_sum(array_column($tp_agent_rows,'prov_trips')),
+            'prov_pax'   => array_sum(array_column($tp_agent_rows,'prov_pax')),
+            'prov_sales' => array_sum(array_column($tp_agent_rows,'prov_sales')),
         ],
+        'include_prov' => $incProv,
     ];
-    if ($travel_summary['totals']['trips'] > 0)
-        $channels = buildChannelBreakdown($db, $tp_from, $tp_to, $agents, $agent_filter, 'start_date');
+    if ($travel_summary['totals']['trips'] > 0 || $travel_summary['totals']['prov_trips'] > 0)
+        $channels = buildChannelBreakdown($db, $tp_from, $tp_to, $agents, $agent_filter, 'start_date', $incProv);
     $title_str = $mode === 'range'
         ? date('d M Y', strtotime($tp_from)) . ' → ' . date('d M Y', strtotime($tp_to))
         : date('F Y', strtotime($tp_from));
@@ -438,6 +424,7 @@ if (!empty($_GET['pdf']) && in_array($report_type, ['sales', 'travel'], true) &&
             'travel'   => $report_type === 'travel' ? $travel_summary : null,
             'no_date'  => $travel_no_date,
             'channels' => $channels,
+            'include_prov' => $incProv,
         ]);
     } catch (Throwable $e) {
         http_response_code(500);
@@ -462,8 +449,10 @@ $team_overview = null;   // per-agent rows (agent_filter = 0)
 $team_agent    = null;   // single-agent drill-down (agent_filter > 0)
 // Pipeline stage of an open request — same rule as pipeline.php: Hot / Hot-Quoted, or a Quoted one
 // moved to the HOT column by hand, is Hot. Booked = Confirmed. Closed (Lost, Cancelled…) → null.
-function team_stage(array $r): ?string {
+// A provisional booking (sales_service.php; needs practice_code / group_folder) is 'provisional', or Confirmed with $incProv.
+function team_stage(array $r, bool $incProv = false): ?string {
     $st = (string)$r['status'];
+    if (isset($r['practice_code']) && sales_is_provisional($r)) return $incProv ? 'confirmed' : 'provisional';
     if ($st === 'Booked')  return 'confirmed';
     if ($st === 'Inquiry') return 'inquiry';
     if ($st === 'Quoted')  return ($r['pipeline_column'] ?? '') === 'hot' ? 'hot' : 'quoted';
@@ -478,6 +467,7 @@ const TEAM_LISTS = [
     'quoted'    => 'Quoted',
     'hot'       => '🔥 Hot',
     'confirmed' => '✅ Confirmed',
+    'provisional' => '⏳ Provisional (not confirmed)',
     'lost'      => 'Lost',
     'parked'    => '🅿️ Parked',
     'today'     => 'Assigned today',
@@ -493,7 +483,8 @@ $team_list = null;   // rows for the clicked number
 function team_num($n, string $list, int $who, int $year, ?string $txt = null): string {
     if (!$n) return '—';
     $txt = $txt ?? (string)$n;
-    $url = '?' . http_build_query(['rtype'=>'team','year'=>$year,'agent'=>$who > 0 ? $who : 0,'list'=>$list,'who'=>$who]);
+    $url = '?' . http_build_query(['rtype'=>'team','year'=>$year,'agent'=>$who > 0 ? $who : 0,'list'=>$list,'who'=>$who]
+                                  + (sales_include_prov_param() ? ['prov' => 1] : []));
     return '<a href="' . h($url) . '" class="team-num">' . h($txt) . '</a>';
 }
 
@@ -523,14 +514,15 @@ if ($report_type === 'team') {
                 'inquiry'   => "r.status='Inquiry'",
                 'quoted'    => "r.status='Quoted' AND COALESCE(r.pipeline_column,'')<>'hot'",
                 'hot'       => "(r.status IN ('Hot','Hot-Quoted') OR (r.status='Quoted' AND r.pipeline_column='hot'))",
-                'confirmed' => "r.status='Booked'",
+                'confirmed' => $incProv ? "(r.status='Booked' OR " . sales_prov_sql('r') . ")" : sales_sold_sql('r'),
+                'provisional' => sales_prov_sql('r'),
                 'lost'      => "r.status='Lost'",
                 'parked'    => "r.status='Parked'",   // waiting for the agency: neither open nor Lost
             ][$team_list_key];
         }
         $q = $db->prepare("
             SELECT r.id, r.customer_name, r.destination, r.value_usd, r.pax, r.date_received,
-                   r.status, r.pipeline_column, $ad AS assigned_on, a.name AS agent_name
+                   r.status, r.pipeline_column, r.practice_code, r.group_folder, $ad AS assigned_on, a.name AS agent_name
             FROM requests r
             LEFT JOIN agents a ON a.id = r.agent_id
             WHERE " . implode(' AND ', $where) . "
@@ -549,7 +541,7 @@ if ($report_type === 'team') {
         // Drill-down: one query with every request assigned to this agent this year.
         $q = $db->prepare("
             SELECT id, customer_name, destination, value_usd, pax,
-                   date_received, status, pipeline_column
+                   date_received, status, pipeline_column, practice_code, group_folder
             FROM requests
             WHERE agent_id = ? AND YEAR(date_received) = ? AND $notStaff
             ORDER BY date_received DESC
@@ -557,20 +549,21 @@ if ($report_type === 'team') {
         $q->execute([$agent_filter, $ty]);
         $reqs = $q->fetchAll(PDO::FETCH_ASSOC);
 
-        $kpi   = ['assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'lost'=>0,'parked'=>0,'sales'=>0.0];
+        $kpi   = ['assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'lost'=>0,'parked'=>0,'sales'=>0.0,'provisional'=>0,'prov_sales'=>0.0];
         $weeks = [];   // isoWeek => aggregate + request list
         foreach ($reqs as $r) {
             $kpi['assigned']++;
-            $stage  = team_stage($r);
+            $stage  = team_stage($r, $incProv);
             $isLost = ($r['status'] === 'Lost');
             if ($stage === 'confirmed') { $kpi['booked']++; $kpi['sales'] += (float)$r['value_usd']; }
+            elseif ($stage === 'provisional') { $kpi['provisional']++; $kpi['prov_sales'] += (float)$r['value_usd']; }
             elseif ($stage !== null)    $kpi[$stage]++;
             if ($isLost) $kpi['lost']++;
             if ($r['status'] === 'Parked') $kpi['parked']++;
 
             $wk = (int)date('W', strtotime($r['date_received']));
             if (!isset($weeks[$wk])) {
-                $weeks[$wk] = ['wk'=>$wk,'assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'lost'=>0,'reqs'=>[]];
+                $weeks[$wk] = ['wk'=>$wk,'assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'provisional'=>0,'lost'=>0,'reqs'=>[]];
             }
             $weeks[$wk]['assigned']++;
             if ($stage === 'confirmed') $weeks[$wk]['booked']++;
@@ -587,19 +580,24 @@ if ($report_type === 'team') {
 
     } else {
         // Overview: one grouped query for every agent.
+        // Confirmed / Sales = sold (Booked, not provisional); provisional apart, or in Confirmed with ?prov=1.
+        $provSql = sales_prov_sql('r');
+        $confSql = $incProv ? "(r.status='Booked' OR $provSql)" : sales_sold_sql('r');
         $q = $db->prepare("
-            SELECT agent_id,
+            SELECT r.agent_id,
                    COUNT(*)                                            AS assigned,
-                   SUM(status='Booked')                                AS booked,
-                   SUM(status='Inquiry')                               AS inquiry_cnt,
-                   SUM(status='Quoted' AND COALESCE(pipeline_column,'')<>'hot') AS quoted_cnt,
-                   SUM(status IN ('Hot','Hot-Quoted') OR (status='Quoted' AND pipeline_column='hot')) AS hot_cnt,
-                   SUM(status='Lost')                                  AS lost,
-                   SUM(status='Parked')                                AS parked,
-                   SUM(CASE WHEN status='Booked' THEN value_usd ELSE 0 END) AS sales
-            FROM requests
-            WHERE YEAR(date_received) = ? AND $notStaff
-            GROUP BY agent_id
+                   SUM($confSql)                                       AS booked,
+                   SUM(r.status='Inquiry')                             AS inquiry_cnt,
+                   SUM(r.status='Quoted' AND COALESCE(r.pipeline_column,'')<>'hot') AS quoted_cnt,
+                   SUM(r.status IN ('Hot','Hot-Quoted') OR (r.status='Quoted' AND r.pipeline_column='hot')) AS hot_cnt,
+                   SUM(r.status='Lost')                                AS lost,
+                   SUM(r.status='Parked')                              AS parked,
+                   SUM(CASE WHEN $confSql THEN r.value_usd ELSE 0 END) AS sales,
+                   SUM($provSql)                                       AS prov_cnt,
+                   SUM(CASE WHEN $provSql THEN r.value_usd ELSE 0 END) AS prov_sales
+            FROM requests r
+            WHERE YEAR(r.date_received) = ? AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL)
+            GROUP BY r.agent_id
         ");
         $q->execute([$ty]);
         $by = [];
@@ -630,7 +628,7 @@ if ($report_type === 'team') {
         }
 
         $rows = [];
-        $tot  = ['assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'lost'=>0,'parked'=>0,'sales'=>0.0,'r_today'=>0,'r_2d'=>0,'r_7d'=>0];
+        $tot  = ['assigned'=>0,'inquiry'=>0,'quoted'=>0,'hot'=>0,'booked'=>0,'lost'=>0,'parked'=>0,'sales'=>0.0,'provisional'=>0,'prov_sales'=>0.0,'r_today'=>0,'r_2d'=>0,'r_7d'=>0];
         $push = function(int $aid, string $name, $d) use (&$rows, &$tot) {
             $row = [
                 'aid'=>$aid, 'name'=>$name,
@@ -642,12 +640,14 @@ if ($report_type === 'team') {
                 'lost'    =>(int)($d['lost']??0),
                 'parked'  =>(int)($d['parked']??0),
                 'sales'   =>(float)($d['sales']??0),
+                'provisional'=>(int)($d['prov_cnt']??0),
+                'prov_sales' =>(float)($d['prov_sales']??0),
                 'r_today' =>(int)($d['r_today']??0),
                 'r_2d'    =>(int)($d['r_2d']??0),
                 'r_7d'    =>(int)($d['r_7d']??0),
             ];
             $rows[] = $row;
-            foreach (['assigned','inquiry','quoted','hot','booked','lost','parked','sales','r_today','r_2d','r_7d'] as $k) $tot[$k] += $row[$k];
+            foreach (['assigned','inquiry','quoted','hot','booked','lost','parked','sales','provisional','prov_sales','r_today','r_2d','r_7d'] as $k) $tot[$k] += $row[$k];
         };
         foreach ($all_agents as $ag) $push((int)$ag['id'], $ag['name'], $by[(int)$ag['id']] ?? []);
         if (!empty($by[0])) $push(0, '— Unassigned —', $by[0]);   // requests with no agent
@@ -686,7 +686,8 @@ include 'includes/header.php';
     <div class="sub"><?= h($title_str) ?></div>
     <?php if ($report_type === 'sales' && !$is_history): ?>
     <div style="font-size:.72rem;color:var(--grey-mid);margin-top:3px">
-      Received = requests received in period &nbsp;·&nbsp; Confirmed + Sales = deals closed in period (by confirmation date)
+      Received = requests received in period &nbsp;·&nbsp; Confirmed + Sales = deals closed in period (by confirmation date;
+      a booking that left <code>_PROVISIONAL</code> counts on the day it left it)
     </div>
     <?php elseif ($report_type === 'travel' && !$is_history): ?>
     <div style="font-size:.72rem;color:var(--grey-mid);margin-top:3px">
@@ -709,16 +710,16 @@ include 'includes/header.php';
   <?php if (!$is_history): ?>
   <div style="display:flex;gap:8px;margin-bottom:14px;">
     <?php if (!$isRestricted): ?>
-    <a href="?mode=<?= $mode ?>&rtype=sales&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?>"
+    <a href="?mode=<?= $mode ?>&rtype=sales&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?><?= $provQ ?>"
        class="btn btn-sm <?= $report_type==='sales' ? 'btn-red' : 'btn-outline' ?>">
       📊 Sales Report
     </a>
-    <a href="?mode=<?= $report_type==='travel' ? $mode : 'monthly' ?>&rtype=travel&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?>"
+    <a href="?mode=<?= $report_type==='travel' ? $mode : 'monthly' ?>&rtype=travel&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?><?= $provQ ?>"
        class="btn btn-sm <?= $report_type==='travel' ? 'btn-red' : 'btn-outline' ?>">
       ✈️ Travel Period
     </a>
     <?php endif; ?>
-    <a href="?rtype=team&year=<?= $year ?>&agent=<?= $agent_filter ?>"
+    <a href="?rtype=team&year=<?= $year ?>&agent=<?= $agent_filter ?><?= $provQ ?>"
        class="btn btn-sm <?= $report_type==='team' ? 'btn-red' : 'btn-outline' ?>">
       👥 Sales Team
     </a>
@@ -732,6 +733,7 @@ include 'includes/header.php';
   <?php if ($report_type === 'team'): ?>
   <!-- Team filter: year (+ agent for admin/manager) -->
   <form method="GET" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+    <?php if ($incProv): ?><input type="hidden" name="prov" value="1"><?php endif; ?>
     <input type="hidden" name="rtype" value="team">
     <div>
       <label style="font-size:.72rem;font-weight:700;color:var(--grey-dk);display:block;margin-bottom:4px">Year</label>
@@ -756,7 +758,7 @@ include 'includes/header.php';
     <?php endif; ?>
     <button type="submit" class="btn btn-red btn-sm">View</button>
     <?php if ($agent_filter>0 && !$isRestricted): ?>
-      <a href="?rtype=team&year=<?= $year ?>&agent=0" class="btn btn-outline btn-sm">← All agents</a>
+      <a href="?rtype=team&year=<?= $year ?>&agent=0<?= $provQ ?>" class="btn btn-outline btn-sm">← All agents</a>
     <?php endif; ?>
   </form>
   <?php else: ?>
@@ -770,7 +772,7 @@ include 'includes/header.php';
     }
     foreach ($tabs as $k => $label):
     ?>
-    <a href="?mode=<?= $k ?>&rtype=<?= h($report_type) ?>&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?>"
+    <a href="?mode=<?= $k ?>&rtype=<?= h($report_type) ?>&year=<?= $year ?>&month=<?= $month ?>&from=<?= h($range_from) ?>&to=<?= h($range_to) ?>&agent=<?= $agent_filter ?><?= $provQ ?>"
        class="btn btn-sm <?= $mode===$k ? 'btn-red' : 'btn-outline' ?>">
       <?= $label ?>
     </a>
@@ -780,6 +782,7 @@ include 'includes/header.php';
   <!-- Mode-specific controls -->
   <?php if ($mode === 'monthly'): ?>
   <form method="GET" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+    <?php if ($incProv): ?><input type="hidden" name="prov" value="1"><?php endif; ?>
     <input type="hidden" name="mode" value="monthly">
     <input type="hidden" name="rtype" value="<?= h($report_type) ?>">
     <div>
@@ -828,7 +831,7 @@ include 'includes/header.php';
       $cnt->execute([$from_chk, $to_chk]);
       $has = (int)$cnt->fetchColumn() > 0;
     ?>
-    <a href="?mode=monthly&rtype=<?= h($report_type) ?>&year=<?= $year ?>&month=<?= $n ?>&agent=<?= $agent_filter ?>"
+    <a href="?mode=monthly&rtype=<?= h($report_type) ?>&year=<?= $year ?>&month=<?= $n ?>&agent=<?= $agent_filter ?><?= $provQ ?>"
        class="btn btn-sm <?= $n===$month?'btn-red':($has?'btn-outline':'') ?>"
        style="<?= !$has && $n!==$month ? 'color:var(--grey-lt);border-color:var(--grey-lt);cursor:default' : '' ?>">
       <?= substr($name,0,3) ?>
@@ -838,6 +841,7 @@ include 'includes/header.php';
 
   <?php elseif ($mode === 'global'): ?>
   <form method="GET" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+    <?php if ($incProv): ?><input type="hidden" name="prov" value="1"><?php endif; ?>
     <input type="hidden" name="mode" value="global">
     <div>
       <label style="font-size:.72rem;font-weight:700;color:var(--grey-dk);display:block;margin-bottom:4px">Year</label>
@@ -864,6 +868,7 @@ include 'includes/header.php';
 
   <?php elseif ($mode === 'range'): ?>
   <form method="GET" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+    <?php if ($incProv): ?><input type="hidden" name="prov" value="1"><?php endif; ?>
     <input type="hidden" name="mode" value="range">
     <input type="hidden" name="rtype" value="<?= h($report_type) ?>">
     <div>
@@ -889,6 +894,20 @@ include 'includes/header.php';
   </form>
   <?php endif; ?>
   <?php endif; /* team filter vs mode tabs+controls */ ?>
+  <?php if (!$is_history):
+        $provToggle = '?' . http_build_query(array_merge($_GET, ['prov' => $incProv ? null : 1, 'pdf' => null])); ?>
+  <div style="margin-top:12px;font-size:.78rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <a href="<?= h($provToggle) ?>" class="prov-toggle" role="switch" aria-checked="<?= $incProv ? 'true' : 'false' ?>"
+       style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--grey-dk);font-weight:600">
+      <span style="display:inline-block;width:14px;height:14px;border:1.5px solid <?= $incProv ? '#B26A00' : 'var(--grey-mid)' ?>;border-radius:3px;background:<?= $incProv ? '#B26A00' : 'transparent' ?>;color:#fff;font-size:11px;line-height:12px;text-align:center"><?= $incProv ? '✓' : '' ?></span>
+      Include provisional
+    </a>
+    <span style="color:var(--grey-mid)">
+      <?= $incProv ? 'Provisional bookings (folder _PROVISIONAL, not confirmed by the client) are counted as sold.'
+                   : 'Provisional bookings (folder _PROVISIONAL: rooms held, not confirmed by the client) are not sold: shown apart.' ?>
+    </span>
+  </div>
+  <?php endif; ?>
 </div>
 
 <!-- ── HISTORICAL DATA BANNER ──────────────────────────────────── -->
@@ -908,6 +927,7 @@ include 'includes/header.php';
 <?php
   $rate = fn($num,$den) => $den>0 ? round($num*100/$den) : 0;
   $pill = fn($st) => '<span class="badge '.(STATUSES[$st] ?? '').'">'.h($st).'</span>';
+  $provBadge = ' <span class="badge" style="background:#FFF4E0;color:#B26A00" title="Folder _PROVISIONAL: rooms held, not confirmed by the client — not sold">⏳ provisional</span>';
 ?>
 <style>
   .recent-col{background:#f3f7fb}
@@ -919,9 +939,9 @@ include 'includes/header.php';
 
 <?php if ($team_list !== null): // ---- LIST: requests behind a clicked number ---- ?>
   <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
-    <a href="?rtype=team&year=<?= $year ?>&agent=<?= $isRestricted ? $myAgentId : 0 ?>" class="btn btn-outline btn-sm">← Sales Team</a>
+    <a href="?rtype=team&year=<?= $year ?>&agent=<?= $isRestricted ? $myAgentId : 0 ?><?= $provQ ?>" class="btn btn-outline btn-sm">← Sales Team</a>
     <?php if ($team_who > 0 && !$isRestricted): ?>
-      <a href="?rtype=team&year=<?= $year ?>&agent=<?= $team_who ?>" class="btn btn-outline btn-sm">Agent detail</a>
+      <a href="?rtype=team&year=<?= $year ?>&agent=<?= $team_who ?><?= $provQ ?>" class="btn btn-outline btn-sm">Agent detail</a>
     <?php endif; ?>
     <strong style="font-size:.9rem"><?= h($title_str) ?></strong>
     <span style="color:var(--grey-mid);font-size:.82rem">(<?= count($team_list) ?>)</span>
@@ -948,7 +968,7 @@ include 'includes/header.php';
           <?php if ($showAgent): ?><td style="text-align:left"><?= h($r['agent_name'] ?: '—') ?></td><?php endif; ?>
           <td style="text-align:left"><?= h($r['destination'] ?: '—') ?></td>
           <td><?= $r['pax'] ?: '—' ?></td>
-          <td style="text-align:left"><?= $pill($r['status']) ?><?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?> <span class="badge status-hot-quoted">🔥</span><?php endif; ?></td>
+          <td style="text-align:left"><?= $pill($r['status']) ?><?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?> <span class="badge status-hot-quoted">🔥</span><?php endif; ?><?= team_stage($r) === 'provisional' ? $provBadge : '' ?></td>
           <td><?= $r['value_usd']>0 ? '$'.number_format($r['value_usd'],0):'—' ?></td>
         </tr>
       <?php endforeach; ?>
@@ -968,6 +988,7 @@ include 'includes/header.php';
           <th class="recent-col" title="Requests assigned in the last 7 days, today included">7 days</th>
           <th>Assigned</th>
           <th class="pipe-col">Inquiry</th><th class="pipe-col">Quoted</th><th class="pipe-col">🔥 Hot</th><th class="pipe-col">✅ Confirmed</th>
+          <th class="pipe-col" title="Provisional bookings: folder _PROVISIONAL, rooms held but not confirmed by the client<?= $incProv ? ' — included in Confirmed and Sales' : ' — not in Confirmed, Rate or Sales' ?>"><?= $incProv ? 'of which ⏳' : '⏳ Prov.' ?></th>
           <th>Rate</th><th>Lost</th><th title="Parked – waiting for the agency: neither open nor Lost">🅿️ Parked</th><th>Sales</th>
         </tr>
       </thead>
@@ -976,7 +997,7 @@ include 'includes/header.php';
         <tr>
           <td style="text-align:left">
             <?php if ($r['aid']>0): ?>
-              <a href="?rtype=team&year=<?= $year ?>&agent=<?= $r['aid'] ?>" style="font-weight:700;color:var(--red);text-decoration:none"><?= h($r['name']) ?></a>
+              <a href="?rtype=team&year=<?= $year ?>&agent=<?= $r['aid'] ?><?= $provQ ?>" style="font-weight:700;color:var(--red);text-decoration:none"><?= h($r['name']) ?></a>
             <?php else: ?>
               <span style="color:var(--grey-mid)"><?= h($r['name']) ?></span>
             <?php endif; ?>
@@ -989,6 +1010,7 @@ include 'includes/header.php';
           <td class="pipe-col"><?= team_num($r['quoted'], 'quoted', $w, $year) ?></td>
           <td class="pipe-col"><?= team_num($r['hot'], 'hot', $w, $year) ?></td>
           <td class="pipe-col"><?= team_num($r['booked'], 'confirmed', $w, $year) ?></td>
+          <td class="pipe-col" title="<?= $r['provisional'] ? '$' . number_format($r['prov_sales'], 0) . ' not confirmed' : '' ?>"><?= team_num($r['provisional'], 'provisional', $w, $year) ?></td>
           <td style="font-weight:700"><?= $rate($r['booked'],$r['assigned']) ?>%</td>
           <td><?= team_num($r['lost'], 'lost', $w, $year) ?></td>
           <td><?= team_num($r['parked'], 'parked', $w, $year) ?></td>
@@ -1007,6 +1029,7 @@ include 'includes/header.php';
           <td class="pipe-col"><?= team_num($T['quoted'], 'quoted', 0, $year) ?></td>
           <td class="pipe-col"><?= team_num($T['hot'], 'hot', 0, $year) ?></td>
           <td class="pipe-col"><?= team_num($T['booked'], 'confirmed', 0, $year) ?></td>
+          <td class="pipe-col" title="<?= $T['provisional'] ? '$' . number_format($T['prov_sales'], 0) . ' not confirmed' : '' ?>"><?= team_num($T['provisional'], 'provisional', 0, $year) ?></td>
           <td><?= $rate($T['booked'],$T['assigned']) ?>%</td>
           <td><?= team_num($T['lost'], 'lost', 0, $year) ?></td>
           <td><?= team_num($T['parked'], 'parked', 0, $year) ?></td>
@@ -1023,7 +1046,9 @@ include 'includes/header.php';
     requests assigned before 12 Oct 2026 use their date received.<br>
     <strong>Inquiry / Quoted / Hot / Confirmed</strong> = where those requests are now, as on the Pipeline
     (Hot = Hot, Hot-Quoted, or Quoted moved to HOT; Confirmed = Booked). Click a number to see the requests.<br>
-    <strong>Parked</strong> = quote sent, waiting for the agency: counted on its own, neither open nor Lost (closed as Lost later, it counts as Lost).
+    <strong>Parked</strong> = quote sent, waiting for the agency: counted on its own, neither open nor Lost (closed as Lost later, it counts as Lost).<br>
+    <strong>⏳ Provisional</strong> = Booked only to hold the rooms (folder <code>_PROVISIONAL</code>), not confirmed by the client:
+    <?= $incProv ? 'included in Confirmed, Rate and Sales (Include provisional is on).' : 'not in Confirmed, Rate or Sales. Turn on Include provisional to count them.' ?>
   </p>
 
 <?php elseif ($team_agent !== null): // ---- DRILL-DOWN: single agent ---- ?>
@@ -1037,6 +1062,7 @@ include 'includes/header.php';
         ['Quoted',       $k['quoted'],                           'var(--amber)',   'quoted',    $k['quoted']],
         ['🔥 Hot',       $k['hot'],                              '#C45000',        'hot',       $k['hot']],
         ['✅ Confirmed', $k['booked'],                           'var(--green)',   'confirmed', $k['booked']],
+        [$incProv ? 'of which ⏳ Prov.' : '⏳ Provisional', $k['provisional'] . ($k['prov_sales'] > 0 ? ' <span style="font-size:.8rem;font-weight:600;color:var(--grey-mid)">$' . number_format($k['prov_sales'], 0) . '</span>' : ''), '#B26A00', 'provisional', $k['provisional']],
         ['Rate',         $rate($k['booked'],$k['assigned']).'%', 'var(--amber)',   '',          0],
         ['Lost',         $k['lost'],                             'var(--grey-mid)','lost',      $k['lost']],
         ['🅿️ Parked',    $k['parked'],                           '#9CA3AF',        'parked',    $k['parked']],
@@ -1044,7 +1070,7 @@ include 'includes/header.php';
       ];
       foreach ($cards as $c):
         $href = ($c[3] !== '' && $c[4] > 0)
-              ? '?' . http_build_query(['rtype'=>'team','year'=>$year,'agent'=>$agent_filter,'list'=>$c[3],'who'=>$agent_filter])
+              ? '?' . http_build_query(['rtype'=>'team','year'=>$year,'agent'=>$agent_filter,'list'=>$c[3],'who'=>$agent_filter] + ($incProv ? ['prov' => 1] : []))
               : '';
       ?>
       <<?= $href ? 'a href="'.h($href).'"' : 'div' ?> style="flex:1;min-width:110px;background:var(--white);border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.06);border-top:3px solid <?= $c[2] ?>;padding:14px 16px;text-decoration:none;color:inherit">
@@ -1091,7 +1117,7 @@ include 'includes/header.php';
                 <a href="request_view.php?id=<?= $r['id'] ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--grey-dk);flex:1;min-width:120px;text-decoration:none"><?= h($r['customer_name']) ?></a>
                 <span style="color:var(--grey-mid);flex:1;min-width:80px"><?= h($r['destination'] ?: '—') ?></span>
                 <?= $pill($r['status']) ?>
-                <?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?><span class="badge status-hot-quoted">🔥 HOT</span><?php endif; ?>
+                <?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?><span class="badge status-hot-quoted">🔥 HOT</span><?php endif; ?><?= team_stage($r) === 'provisional' ? $provBadge : '' ?>
                 <span style="width:80px;text-align:right;color:var(--grey-dk)"><?= $r['value_usd']>0 ? '$'.number_format($r['value_usd'],0):'' ?></span>
               </div>
             <?php endforeach; ?>
@@ -1114,7 +1140,7 @@ include 'includes/header.php';
           <td style="text-align:left"><a href="request_view.php?id=<?= $r['id'] ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--grey-dk);text-decoration:none"><?= h($r['customer_name']) ?></a></td>
           <td style="text-align:left"><?= h($r['destination'] ?: '—') ?></td>
           <td><?= $r['pax'] ?: '—' ?></td>
-          <td style="text-align:left"><?= $pill($r['status']) ?><?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?> <span class="badge status-hot-quoted">🔥</span><?php endif; ?></td>
+          <td style="text-align:left"><?= $pill($r['status']) ?><?php if (team_stage($r) === 'hot' && $r['status'] === 'Quoted'): ?> <span class="badge status-hot-quoted">🔥</span><?php endif; ?><?= team_stage($r) === 'provisional' ? $provBadge : '' ?></td>
           <td><?= $r['value_usd']>0 ? '$'.number_format($r['value_usd'],0):'—' ?></td>
         </tr>
       <?php endforeach; ?>
@@ -1149,7 +1175,7 @@ include 'includes/header.php';
       }
   }
 
-  $base_params = ['mode'=>$mode,'year'=>$year,'month'=>$month,'from'=>$range_from,'to'=>$range_to,'agent'=>$agent_filter];
+  $base_params = ['mode'=>$mode,'year'=>$year,'month'=>$month,'from'=>$range_from,'to'=>$range_to,'agent'=>$agent_filter] + ($incProv ? ['prov' => 1] : []);
 ?>
 
 <?php if (!$has_data): ?>
@@ -1183,6 +1209,13 @@ include 'includes/header.php';
     <div class="stat-label">PAX (Booked)</div>
     <div class="stat-value"><?= $totals['booked_pax'] ?></div>
   </div>
+  <?php if ($totals['prov_n'] > 0): ?>
+  <div class="stat-card" style="border-left:4px solid #B26A00" title="Booked only to hold the rooms (folder _PROVISIONAL), not confirmed by the client">
+    <div class="stat-label"><?= $incProv ? 'of which provisional' : 'Provisional (not confirmed)' ?></div>
+    <div class="stat-value" style="font-size:1.3rem;color:#B26A00">$<?= number_format($totals['prov_sales'],0) ?></div>
+    <div class="stat-sub"><?= $totals['prov_n'] ?> booking<?= $totals['prov_n'] > 1 ? 's' : '' ?> · <?= $totals['prov_pax'] ?> pax</div>
+  </div>
+  <?php endif; ?>
   <?php foreach ($all_dests as $d): ?>
   <div class="stat-card">
     <div class="stat-label"><?= h($d) ?></div>
@@ -1219,6 +1252,7 @@ include 'includes/header.php';
               'rate'             => 'Sales Rate',
               'sales_amount'     => 'Sales Amount',
               'booked_pax'       => 'PAX',
+              'prov_sales'       => $incProv ? 'of which Provisional' : 'Provisional (not confirmed)',
           ];
         else:
           $th_cols = [
@@ -1243,7 +1277,7 @@ include 'includes/header.php';
     </thead>
     <tbody>
       <?php foreach ($rows as $r):
-        if ($r['total'] === 0) continue;
+        if ($r['total'] === 0 && $r['confirmed'] === 0 && ($r['prov_n'] ?? 0) === 0) continue;
         if (!$is_history) {
             $req_url = 'requests.php?' . http_build_query([
                 'agent' => $r['agent_id'], 'date_from' => $report_from,
@@ -1271,7 +1305,7 @@ include 'includes/header.php';
                 'status' => 'Booked', 'agent' => $r['agent_id'],
                 'date_from' => $report_from, 'date_to' => $report_to,
                 'date_field' => 'confirmation_date', 'year' => 0,
-            ]); ?>
+            ] + ($incProv ? [] : ['sold' => 'sold'])); ?>
             <a href="<?= h($booked_url) ?>" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none">
               <span class="badge status-booked" style="cursor:pointer"><?= $r['confirmed'] ?></span>
             </a>
@@ -1289,6 +1323,12 @@ include 'includes/header.php';
         <?php if (!$is_history): ?>
         <td class="text-right text-green"><?= $r['sales_amount'] > 0 ? '$'.number_format($r['sales_amount'],0) : '—' ?></td>
         <td class="text-right text-muted"><?= $r['booked_pax'] > 0 ? $r['booked_pax'] : '—' ?></td>
+        <td class="text-right" style="color:#B26A00"><?php if ($r['prov_n'] > 0):
+            $prov_url = 'requests.php?' . http_build_query(['agent' => $r['agent_id'], 'date_from' => $report_from, 'date_to' => $report_to,
+                                                            'date_field' => 'confirmation_date', 'year' => 0, 'sold' => 'prov']); ?>
+          <a href="<?= h($prov_url) ?>" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#B26A00;text-decoration:none"
+             title="<?= $r['prov_n'] ?> provisional booking<?= $r['prov_n'] > 1 ? 's' : '' ?>">$<?= number_format($r['prov_sales'],0) ?> <span style="font-size:.75em">· <?= $r['prov_pax'] ?> pax</span></a>
+        <?php else: ?>—<?php endif; ?></td>
         <?php foreach ($all_dests as $d): ?>
           <td class="text-right text-muted"><?= $r['by_dest'][$d] ?? 0 ?: '—' ?></td>
         <?php endforeach; ?>
@@ -1319,8 +1359,9 @@ include 'includes/header.php';
           <?php if (!$is_history):
             $all_booked_url = 'requests.php?' . http_build_query([
                 'status' => 'Booked', 'agent' => 0,
-                'date_from' => $report_from, 'date_to' => $report_to, 'year' => 0,
-            ]); ?>
+                'date_from' => $report_from, 'date_to' => $report_to,
+                'date_field' => 'confirmation_date', 'year' => 0,
+            ] + ($incProv ? [] : ['sold' => 'sold'])); ?>
             <a href="<?= h($all_booked_url) ?>" target="_blank" rel="noopener" style="text-decoration:none">
               <span class="badge status-booked" style="cursor:pointer"><?= $totals['confirmed'] ?></span>
             </a>
@@ -1332,6 +1373,8 @@ include 'includes/header.php';
         <?php if (!$is_history): ?>
         <td class="text-right text-green" style="font-weight:700">$<?= number_format($totals['sales_amount'],0) ?></td>
         <td class="text-right" style="font-weight:700"><?= $totals['booked_pax'] ?></td>
+        <td class="text-right" style="font-weight:700;color:#B26A00"><?= $totals['prov_n'] > 0
+            ? '$' . number_format($totals['prov_sales'],0) . ' <span style="font-size:.75em;font-weight:600">· ' . $totals['prov_n'] . ' bk · ' . $totals['prov_pax'] . ' pax</span>' : '—' ?></td>
         <?php foreach ($all_dests as $d): ?>
           <td class="text-right"><?= $totals['by_dest'][$d] ?? 0 ?></td>
         <?php endforeach; ?>
@@ -1358,7 +1401,7 @@ include 'includes/header.php';
 </div>
 <?php endif; ?>
 
-<?php if ($travel_summary['totals']['trips'] === 0): ?>
+<?php if ($travel_summary['totals']['trips'] === 0 && $travel_summary['totals']['prov_trips'] === 0): ?>
   <div class="empty-state">
     <div class="icon">✈️</div>
     <p>No trips starting in <?= $month_names[$month] ?> <?= $year ?>.</p>
@@ -1379,6 +1422,13 @@ include 'includes/header.php';
     <div class="stat-label">Sales Amount</div>
     <div class="stat-value" style="font-size:1.3rem">$<?= number_format($travel_summary['totals']['sales'], 0) ?></div>
   </div>
+  <?php if ($travel_summary['totals']['prov_trips'] > 0): $TT = $travel_summary['totals']; ?>
+  <div class="stat-card" style="border-left:4px solid #B26A00" title="Booked only to hold the rooms (folder _PROVISIONAL), not confirmed by the client">
+    <div class="stat-label"><?= $incProv ? 'of which provisional' : 'Provisional (not confirmed)' ?></div>
+    <div class="stat-value" style="font-size:1.3rem;color:#B26A00">$<?= number_format($TT['prov_sales'], 0) ?></div>
+    <div class="stat-sub"><?= $TT['prov_trips'] ?> trip<?= $TT['prov_trips'] > 1 ? 's' : '' ?> · <?= $TT['prov_pax'] ?> pax</div>
+  </div>
+  <?php endif; ?>
 </div>
 
 <!-- Detail table -->
@@ -1390,16 +1440,18 @@ include 'includes/header.php';
         <th style="background:var(--green);color:white;font-size:.72rem;text-align:right">Trips</th>
         <th style="background:var(--green);color:white;font-size:.72rem;text-align:right">PAX</th>
         <th style="background:var(--green);color:white;font-size:.72rem;text-align:right">Sales Amount</th>
+        <th style="background:var(--green);color:white;font-size:.72rem;text-align:right"><?= $incProv ? 'of which Provisional' : 'Provisional (not confirmed)' ?></th>
       </tr>
     </thead>
     <tbody>
       <?php foreach ($travel_summary['rows'] as $r): ?>
-        <?php if ($r['trips'] === 0) continue; ?>
+        <?php if ($r['trips'] === 0 && $r['prov_trips'] === 0) continue; ?>
         <tr>
           <td style="font-weight:600"><?= h($r['name']) ?></td>
           <td style="text-align:right"><?= $r['trips'] ?></td>
           <td style="text-align:right"><?= $r['pax'] ?: '—' ?></td>
           <td style="text-align:right;color:var(--green);font-weight:600">$<?= number_format($r['sales'], 0) ?></td>
+          <td style="text-align:right;color:#B26A00"><?= $r['prov_trips'] > 0 ? '$' . number_format($r['prov_sales'], 0) . ' <span style="font-size:.75em">· ' . $r['prov_trips'] . ' trip' . ($r['prov_trips'] > 1 ? 's' : '') . ' · ' . $r['prov_pax'] . ' pax</span>' : '—' ?></td>
         </tr>
       <?php endforeach; ?>
     </tbody>
@@ -1409,6 +1461,7 @@ include 'includes/header.php';
         <td style="text-align:right;font-weight:700"><?= $travel_summary['totals']['trips'] ?></td>
         <td style="text-align:right;font-weight:700"><?= $travel_summary['totals']['pax'] ?></td>
         <td style="text-align:right;font-weight:700;color:var(--green)">$<?= number_format($travel_summary['totals']['sales'], 0) ?></td>
+        <td style="text-align:right;font-weight:700;color:#B26A00"><?= $travel_summary['totals']['prov_trips'] > 0 ? '$' . number_format($travel_summary['totals']['prov_sales'], 0) . ' <span style="font-size:.75em;font-weight:600">· ' . $travel_summary['totals']['prov_trips'] . ' · ' . $travel_summary['totals']['prov_pax'] . ' pax</span>' : '—' ?></td>
       </tr>
     </tfoot>
   </table>
@@ -1419,27 +1472,31 @@ include 'includes/header.php';
 <?php endif; ?>
 
 <!-- ── SALES BY NETWORK / CHANNEL / AGENCY (Sales Report and Travel Period) ── -->
-<?php if ($channels !== null && $channels['total'] > 0):
+<?php if ($channels !== null && ($channels['total'] > 0 || $channels['prov']['n'] > 0)):
   $ct  = $channels['total'];
   $pct = fn($v) => number_format($ct > 0 ? $v / $ct * 100 : 0, 1, '.', '');
   $ppx = fn($c) => $c['pax'] > 0 ? '$' . number_format($c['sales'] / $c['pax'], 0) : '—';
   $th  = 'background:var(--green);color:white;font-size:.72rem';
+  $cp = $channels['channel_prov'];
   $ch_rows = [
-      ['label' => 'Agencies',        'c' => $channels['agency'], 'color' => '#1a6bb3', 'sub' => false],
-      ['label' => 'Direct clients',  'c' => $channels['direct'], 'color' => 'var(--green)', 'sub' => false],
-      ['label' => 'of which SB',     'c' => $channels['sb'],     'color' => 'var(--green)', 'sub' => true],
+      ['label' => 'Agencies',        'c' => $channels['agency'], 'p' => $cp['agency'], 'color' => '#1a6bb3', 'sub' => false],
+      ['label' => 'Direct clients',  'c' => $channels['direct'], 'p' => $cp['direct'], 'color' => 'var(--green)', 'sub' => false],
+      ['label' => 'of which SB',     'c' => $channels['sb'],     'p' => $cp['sb'],     'color' => 'var(--green)', 'sub' => true],
   ];
-  if ($channels['unknown']['n'] > 0)
-      $ch_rows[] = ['label' => 'Not classified', 'c' => $channels['unknown'], 'color' => 'var(--grey-mid)', 'sub' => false];
+  if ($channels['unknown']['n'] > 0 || $cp['unknown']['n'] > 0)
+      $ch_rows[] = ['label' => 'Not classified', 'c' => $channels['unknown'], 'p' => $cp['unknown'], 'color' => 'var(--grey-mid)', 'sub' => false];
   $nw = $channels['network'];
+  $np = $channels['network_prov'];
   $net_rows = [
-      ['label' => 'Savannah',                'c' => $nw['savannah'],     'color' => 'var(--green)', 'sub' => false],
-      ['label' => 'direct clients (incl. SB)', 'c' => $nw['sav_direct'], 'color' => 'var(--green)', 'sub' => true],
-      ['label' => 'Savannah agencies',       'c' => $nw['sav_agency'],   'color' => 'var(--green)', 'sub' => true],
-      ['label' => 'Promoservice',            'c' => $nw['promoservice'], 'color' => '#e05c1a',      'sub' => false],
-      ['label' => 'Lamprati',                'c' => $nw['lamprati'],     'color' => '#1a6bb3',      'sub' => false],
-      ['label' => 'Elena',                   'c' => $nw['elena'],        'color' => '#7c3aed',      'sub' => false],
+      ['label' => 'Savannah',                'c' => $nw['savannah'],     'p' => $np['savannah'],     'color' => 'var(--green)', 'sub' => false],
+      ['label' => 'direct clients (incl. SB)', 'c' => $nw['sav_direct'], 'p' => $np['sav_direct'],   'color' => 'var(--green)', 'sub' => true],
+      ['label' => 'Savannah agencies',       'c' => $nw['sav_agency'],   'p' => $np['sav_agency'],   'color' => 'var(--green)', 'sub' => true],
+      ['label' => 'Promoservice',            'c' => $nw['promoservice'], 'p' => $np['promoservice'], 'color' => '#e05c1a',      'sub' => false],
+      ['label' => 'Lamprati',                'c' => $nw['lamprati'],     'p' => $np['lamprati'],     'color' => '#1a6bb3',      'sub' => false],
+      ['label' => 'Elena',                   'c' => $nw['elena'],        'p' => $np['elena'],        'color' => '#7c3aed',      'sub' => false],
   ];
+  $prov_lbl = $incProv ? 'of which Provisional' : 'Provisional (not confirmed)';
+  $prov_cell = fn($p) => $p['n'] > 0 ? '$' . number_format($p['sales'], 0) . ' <span style="font-size:.75em">· ' . $p['n'] . ' bk · ' . $p['pax'] . ' pax</span>' : '—';
   $ag_rows = $channels['agencies'];
   $ag_top  = 15;
 ?>
@@ -1448,6 +1505,8 @@ include 'includes/header.php';
 <p style="font-size:.75rem;color:var(--grey-mid);margin:0 0 10px">
   Same bookings as the Sales Amount above (Booked, <?= $report_type === 'travel' ? 'by start date' : 'by confirmation date' ?>). Promoservice / Lamprati / Elena = the agency's type
   in Agencies (-PS / -LAM / -ELE); everything else, direct clients included, is Savannah.
+  <?= $incProv ? 'Provisional bookings are counted in the sales and the shares (Include provisional is on).'
+               : 'Provisional bookings (folder _PROVISIONAL, not confirmed) are not in the sales nor in the shares: own column.' ?>
 </p>
 <?php $ch_tables = [['rows' => $net_rows, 'first' => 'Network'], ['rows' => $ch_rows, 'first' => 'Channel']];
 foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>
@@ -1463,6 +1522,7 @@ foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>
       <th style="<?= $th ?>;min-width:160px">Share</th>
       <th style="<?= $th ?>;text-align:right">PAX</th>
       <th style="<?= $th ?>;text-align:right">$ / PAX</th>
+      <th style="<?= $th ?>;text-align:right"><?= $prov_lbl ?></th>
     </tr></thead>
     <tbody>
     <?php foreach ($tbl['rows'] as $cr): $c = $cr['c']; $p = $pct($c['sales']); ?>
@@ -1480,6 +1540,7 @@ foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>
         </td>
         <td class="text-right text-muted"><?= $c['pax'] ?: '—' ?></td>
         <td class="text-right text-muted"><?= $ppx($c) ?></td>
+        <td class="text-right" style="color:#B26A00"><?= $prov_cell($cr['p']) ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>
@@ -1490,7 +1551,7 @@ foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>
 <?php if ($ag_rows): ?>
 <h3 style="font-family:'Merriweather',serif;font-size:1rem;margin:0 0 4px">Sales by agency</h3>
 <p style="font-size:.75rem;color:var(--grey-mid);margin:0 0 10px">
-  <?= count($ag_rows) ?> agencies with <?= $report_type === 'travel' ? 'trips starting' : 'bookings' ?> in the period<?php
+  <?= count($ag_rows) ?> agencies with <?= $report_type === 'travel' ? 'trips starting' : 'bookings' ?> in the period<?= $incProv ? '' : ' (provisional ones included, in their own column)' ?><?php
   $top10 = array_sum(array_column(array_slice($ag_rows, 0, 10), 'sales'));
   if (count($ag_rows) > 10): ?> · top 10 = <?= $pct($top10) ?>% of all sales<?php endif; ?>.
 </p>
@@ -1505,18 +1566,20 @@ foreach ($ch_tables as $ti => $tbl): if ($ti === 1): ?>
       <th style="<?= $th ?>;text-align:right" title="Running total of the agencies down to this row">Cumulative</th>
       <th style="<?= $th ?>;text-align:right">PAX</th>
       <th style="<?= $th ?>;text-align:right">$ / PAX</th>
+      <th style="<?= $th ?>;text-align:right"><?= $prov_lbl ?></th>
     </tr></thead>
     <tbody>
     <?php $cum = 0; foreach ($ag_rows as $i => $a): $cum += (float)$a['sales']; ?>
       <tr class="<?= $i >= $ag_top ? 'ag-more' : '' ?>"<?= $i >= $ag_top ? ' style="display:none"' : '' ?>>
         <td class="text-right text-muted"><?= $i + 1 ?></td>
         <td style="font-weight:600"><?= $a['agency_id'] ? h($a['nome'] ?? ('#' . $a['agency_id'])) : '<span class="text-muted">Agency not in the list</span>' ?></td>
-        <td class="text-right"><?= (int)$a['n'] ?></td>
-        <td class="text-right text-green">$<?= number_format((float)$a['sales'], 0) ?></td>
+        <td class="text-right"><?= (int)$a['n'] ?: '—' ?></td>
+        <td class="text-right text-green"><?= (float)$a['sales'] > 0 ? '$' . number_format((float)$a['sales'], 0) : '—' ?></td>
         <td class="text-right" style="font-weight:700"><?= $pct((float)$a['sales']) ?>%</td>
         <td class="text-right text-muted"><?= $pct($cum) ?>%</td>
         <td class="text-right text-muted"><?= (int)$a['pax'] ?: '—' ?></td>
         <td class="text-right text-muted"><?= $ppx(['sales' => (float)$a['sales'], 'pax' => (int)$a['pax']]) ?></td>
+        <td class="text-right" style="color:#B26A00"><?= $prov_cell(['n' => $a['prov_n'], 'sales' => $a['prov_sales'], 'pax' => $a['prov_pax']]) ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>

@@ -192,6 +192,11 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `la_italian_origin()` = .it / +39 / IT form / name / IP, → least loaded of the three, 30 Nov 2026), other → Agustin / Nuru /
   Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto. Shadow until
   `LEAD_AUTOASSIGN_LIVE`; live = `bs_create_request()` as Approve. Approve / merge / dismiss call `la_record_outcome()` (shadow accuracy).
+- **Provisional is not sold** (6 Dec 2026; logic `modules/leads/includes/sales_service.php`, Agent API `sales_report`): a Booked request whose
+  folder is `_PROVISIONAL` (or a GRP member without its own payment tag in a `_PROVISIONAL` group, or status `Provisional`) is shown apart, not
+  counted as sold, unless "Include provisional" (`?prov=1`). Sale date = latest exit from PROVISIONAL (timeline / ck_events rename), else
+  `confirmation_date`. A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()`; commission lines are not made
+  for provisional (`cl_provisional_sync()` on folder renames + nightly).
 - **Calc sheets hidden in Excel** (24 Nov 2026) are not part of the Calc: `sc_xlsx_sheets()` (safari_check.php) leaves them out
   (`true` as 2nd arg = all), SafariCheck `parse_excel.visible_sheets()` too. A new reader of a Calc's sheet list uses these.
 - `migrations/NNN_name.sql` — not applied by deploy. `docs/` — AGENT_API, FOLDER_NAMING,

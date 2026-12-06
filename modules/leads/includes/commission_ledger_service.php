@@ -619,6 +619,13 @@ function cl_on_confirm(PDO $db, int $rid, ?string $token = null, ?string $folder
         cl_schema($db);
         $r = cl_request_row($db, $rid);
         if (!$r) return ['ok' => false];
+        // Provisional booking (folder _PROVISIONAL, sales_service.php): not sold, no line yet — cl_provisional_sync()
+        // makes them when the folder leaves _PROVISIONAL (the audit row is its marker).
+        require_once __DIR__ . '/sales_service.php';
+        if (sales_is_provisional($r)) {
+            cl_audit($db, 'confirm_skipped_provisional', ['request_id' => $rid], ['folder' => $r['practice_code']]);
+            return ['ok' => true, 'lines' => [], 'provisional' => true];
+        }
         $money = cl_request_money($db, $rid);
         $made = [];
         $ben = !empty($r['agent_id']) ? cl_beneficiary_for_agent($db, (int)$r['agent_id']) : null;
@@ -701,6 +708,51 @@ function cl_on_rollback(PDO $db, int $rid): void {
             }
         }
     } catch (Throwable $e) { error_log('cl_on_rollback ' . $rid . ': ' . $e->getMessage()); }
+}
+
+/**
+ * Provisional bookings (folder _PROVISIONAL, sales_service.php) have no commission lines (6 Dec 2026, Roberto):
+ *  - the request is provisional → its unpaid lines go (as on a rollback, audit 'line_deleted_provisional'); a line
+ *    already paid stays, to_review;
+ *  - it is a sold booking again, had lines removed / skipped for being provisional, and has no line now →
+ *    cl_on_confirm() makes them (seller rate re-proposed from the Calc when $token + $folderPath are given).
+ * Called after a folder status change (req_update_folder_status(), fs_rename_record()) and by the nightly cl_cron()
+ * for renames done elsewhere. Returns a short summary or null when nothing changed. Never throws.
+ */
+function cl_provisional_sync(PDO $db, int $rid, ?string $token = null, ?string $folderPath = null): ?string {
+    try {
+        cl_schema($db);
+        require_once __DIR__ . '/sales_service.php';
+        $r = cl_request_row($db, $rid);
+        if (!$r) return null;
+        $st = $db->prepare("SELECT id FROM commission_lines WHERE request_id = ? AND kind IN ('commission','clawback')");
+        $st->execute([$rid]);
+        $lines = $st->fetchAll(PDO::FETCH_COLUMN);
+        if (sales_is_provisional($r)) {
+            if (!$lines) return null;
+            $gone = 0;
+            foreach ($lines as $id) {
+                if (cl_line_allocated($db, (int)$id) == 0.0) {
+                    $db->prepare("DELETE FROM commission_lines WHERE id = ?")->execute([(int)$id]);
+                    cl_audit($db, 'line_deleted_provisional', ['line_id' => (int)$id, 'request_id' => $rid], ['folder' => $r['practice_code']]);
+                    $gone++;
+                } else {
+                    cl_line_update($db, (int)$id, ['status' => 'to_review', 'note' => 'Booking back to _PROVISIONAL but the commission was already paid.']);
+                }
+            }
+            return $gone ? $gone . ' commission line(s) removed: booking provisional' : null;
+        }
+        if ($lines || ($r['status'] ?? '') !== 'Booked') return null;
+        $mk = $db->prepare("SELECT 1 FROM commission_audit WHERE request_id = ? AND action IN ('line_deleted_provisional','confirm_skipped_provisional') LIMIT 1");
+        $mk->execute([$rid]);
+        if (!$mk->fetchColumn()) return null;
+        $res = cl_on_confirm($db, $rid, $token, $folderPath);
+        cl_audit($db, 'lines_after_provisional', ['request_id' => $rid], ['lines' => $res['lines'] ?? [], 'folder' => $r['practice_code']]);
+        return !empty($res['lines']) ? 'commission lines made (left _PROVISIONAL): ' . implode(', ', $res['lines']) : null;
+    } catch (Throwable $e) {
+        error_log('cl_provisional_sync ' . $rid . ': ' . $e->getMessage());
+        return null;
+    }
 }
 
 /** Seller changed on a confirmed booking: the commission does not move (Roberto) — the seller's line goes to_review. */
@@ -1450,8 +1502,10 @@ function cl_network_backfill(PDO $db, string $from, string $to, bool $dryRun = t
     $st = $db->prepare("SELECT r.*, a.nome AS agency_name FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id
                         WHERE r.commission_split_json IS NOT NULL AND r.commission_split_json <> '[]' AND r.start_date BETWEEN ? AND ? ORDER BY r.start_date, r.id");
     $st->execute([$from, $to]);
-    $out = ['count' => 0, 'rows' => []];
+    $out = ['count' => 0, 'rows' => [], 'skipped_provisional' => []];
+    require_once __DIR__ . '/sales_service.php';
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if (sales_is_provisional($r)) { $out['skipped_provisional'][] = (int)$r['id']; continue; }   // not sold yet
         $res = comm_resolve($db, $r);
         $money = cl_request_money($db, (int)$r['id']);
         foreach ($res['split'] as $e) {
@@ -1489,8 +1543,10 @@ function cl_seller_backfill(PDO $db, ?string $token, string $from, string $to, a
     }
     $out = ['count' => 0, 'rows' => [], 'skipped' => []];
     $chk = $db->prepare("SELECT id FROM commission_lines WHERE beneficiary_id = ? AND request_id = ? LIMIT 1");
+    require_once __DIR__ . '/sales_service.php';
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $rid = (int)$r['id'];
+        if (sales_is_provisional($r)) { $out['skipped'][] = ['request_id' => $rid, 'why' => 'provisional (folder _PROVISIONAL): not sold yet']; continue; }
         $ben = !empty($r['agent_id']) ? cl_beneficiary_for_agent($db, (int)$r['agent_id']) : null;
         if (!$ben) { if ($rids) $out['skipped'][] = ['request_id' => $rid, 'why' => 'seller has no beneficiary']; continue; }
         $chk->execute([$ben['id'], $rid]);
@@ -1533,6 +1589,18 @@ function cl_cron(PDO $db, int $maxSeconds = 40): array {
     if (empty($GLOBALS['TL_ACTOR'])) $GLOBALS['TL_ACTOR'] = ['user_id' => null, 'source' => 'cron'];
     cl_schema($db);
     $fixed = cl_fixed_run($db);
+    // Provisional bookings: lines removed while _PROVISIONAL, made again once the folder left it (renames done anywhere).
+    require_once __DIR__ . '/sales_service.php';
+    $provIds = $db->query("SELECT DISTINCT l.request_id FROM commission_lines l JOIN requests r ON r.id = l.request_id
+                           WHERE l.kind IN ('commission','clawback') AND " . sales_prov_sql('r'))->fetchAll(PDO::FETCH_COLUMN);
+    $backIds = $db->query("SELECT DISTINCT a.request_id FROM commission_audit a JOIN requests r ON r.id = a.request_id
+                           WHERE a.action IN ('line_deleted_provisional','confirm_skipped_provisional') AND " . sales_sold_sql('r') . "
+                             AND NOT EXISTS (SELECT 1 FROM commission_lines l WHERE l.request_id = a.request_id)")->fetchAll(PDO::FETCH_COLUMN);
+    $prov = [];
+    foreach (array_unique(array_merge($provIds, $backIds)) as $rid) {
+        if (microtime(true) - $t0 > $maxSeconds / 2) break;
+        if ($m = cl_provisional_sync($db, (int)$rid)) $prov[(int)$rid] = $m;
+    }
     $ids = $db->query("SELECT DISTINCT request_id FROM commission_lines WHERE request_id IS NOT NULL AND kind = 'commission'
                        AND (pay_state <> 'paid' OR status IN ('proposed','to_review')) ORDER BY request_id")->fetchAll(PDO::FETCH_COLUMN);
     $n = 0;
@@ -1542,5 +1610,5 @@ function cl_cron(PDO $db, int $maxSeconds = 40): array {
         $n++;
     }
     foreach (array_keys(cl_beneficiaries($db)) as $bid) cl_refresh_pay_states($db, $bid);
-    return ['fixed_made' => count($fixed), 'synced' => $n, 'of' => count($ids)];
+    return ['fixed_made' => count($fixed), 'synced' => $n, 'of' => count($ids)] + ($prov ? ['provisional' => $prov] : []);
 }

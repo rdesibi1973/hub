@@ -774,7 +774,15 @@ function comm_report(PDO $db, array $opt): array {
     }
     $reqs = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $reqs[(int)$r['id']] = $r;
-    $out = ['basis' => $basis, 'from' => $from, 'to' => $to, 'referrer_id' => $refId ?: null, 'rows' => [], 'totals' => [], 'warnings' => []];
+    $out = ['basis' => $basis, 'from' => $from, 'to' => $to, 'referrer_id' => $refId ?: null, 'rows' => [], 'totals' => [], 'warnings' => [],
+            'excluded_provisional' => []];
+    // Provisional bookings (folder _PROVISIONAL, sales_service.php) are not sold: no commission until they leave it.
+    require_once __DIR__ . '/sales_service.php';
+    foreach ($reqs as $rid => $r) {
+        if (!sales_is_provisional($r)) continue;
+        $out['excluded_provisional'][] = ['request_id' => $rid, 'folder' => $r['practice_code'], 'agency' => $r['agency_name'] ?: comm_folder_tag($r)];
+        unset($reqs[$rid]);
+    }
     if (!$reqs) return $out;
 
     // Money per request and currency.

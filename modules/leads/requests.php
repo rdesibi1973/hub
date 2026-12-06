@@ -33,7 +33,7 @@ $filter_submitted = array_key_exists('q', $_GET) || array_key_exists('status', $
                  || array_key_exists('agent', $_GET) || array_key_exists('year', $_GET)
                  || array_key_exists('no_folder', $_GET) || array_key_exists('sort', $_GET)
                  || array_key_exists('date_from', $_GET) || array_key_exists('date_to', $_GET)
-                 || array_key_exists('date_field', $_GET);
+                 || array_key_exists('date_field', $_GET) || array_key_exists('sold', $_GET);
 
 if ($filter_submitted) {
     $_SESSION['req_filters'] = [
@@ -46,6 +46,8 @@ if ($filter_submitted) {
         'date_from' => $_GET['date_from']   ?? '',
         'date_to'   => $_GET['date_to']     ?? '',
         'date_field'=> $_GET['date_field']  ?? '',
+        // From the Sales report: sold = Booked without provisional, prov = provisional only (sales_service.php)
+        'sold'      => in_array($_GET['sold'] ?? '', ['sold', 'prov'], true) ? $_GET['sold'] : '',
     ];
 }
 
@@ -129,6 +131,11 @@ if ($date_to !== '') {
 if ($no_folder) {
     $where[] = "(r.practice_code IS NULL OR r.practice_code = '')";
 }
+$sold_filter = $f['sold'] ?? '';
+if ($sold_filter !== '') {
+    require_once __DIR__ . '/includes/sales_service.php';
+    $where[] = $sold_filter === 'prov' ? sales_prov_sql('r') : sales_sold_sql('r');
+}
 
 $sql = "
     SELECT r.*, a.name AS agent_name,
@@ -176,7 +183,7 @@ include 'includes/header.php';
       }
     ?>
     <div class="sub"><?= count($rows) ?> result<?= count($rows)!==1?'s':'' ?>
-      <span style="font-size:.74rem;color:var(--grey-mid);margin-left:8px">Open <?= $bk['Open'] ?> · Parked <?= $bk['Parked'] ?> · Lost <?= $bk['Lost'] ?> · Booked <?= $bk['Booked'] ?></span><?php if ($no_folder): ?> &nbsp;<span style="background:#FAE8E7;color:#C0211B;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:10px;">No folder</span><?php endif; ?></div>
+      <span style="font-size:.74rem;color:var(--grey-mid);margin-left:8px">Open <?= $bk['Open'] ?> · Parked <?= $bk['Parked'] ?> · Lost <?= $bk['Lost'] ?> · Booked <?= $bk['Booked'] ?></span><?php if ($no_folder): ?> &nbsp;<span style="background:#FAE8E7;color:#C0211B;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:10px;">No folder</span><?php endif; ?><?php if ($sold_filter !== ''): ?> &nbsp;<span style="background:#FFF4E0;color:#B26A00;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:10px;" title="From the Sales report — any filter change clears it"><?= $sold_filter === 'prov' ? 'Provisional only (not confirmed)' : 'Sold only (provisional left out)' ?></span><?php endif; ?></div>
     </div>
   </div>
   <div style="display:flex;gap:8px;align-items:center;">

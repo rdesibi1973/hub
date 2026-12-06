@@ -749,12 +749,19 @@ function fs_rename_record(PDO $db, int $requestId, bool $isGrp, string $folder, 
     if ($relinkedFrom !== '') {
         $tlBody .= "\nrelinked from " . $relinkedFrom . ($ckOld !== '' && $ckOld !== $folder ? ' (found as ' . $ckOld . ')' : '');
     }
+    $ids = [$requestId];
     if ($isGrp) {
         $tlIds = $db->prepare("SELECT id FROM requests WHERE group_folder = ?");
         $tlIds->execute([$newFolder]);
-        foreach ($tlIds->fetchAll(PDO::FETCH_COLUMN) as $tlId) timeline_log((int)$tlId, 'status_change', 'Group ' . $tlTitle, ['body' => $tlBody]);
+        $ids = array_map('intval', $tlIds->fetchAll(PDO::FETCH_COLUMN));
+        foreach ($ids as $tlId) timeline_log((int)$tlId, 'status_change', 'Group ' . $tlTitle, ['body' => $tlBody]);
     } else {
         timeline_log($requestId, 'status_change', $tlTitle, ['body' => $tlBody]);
+    }
+    // In / out of _PROVISIONAL: no commission lines on a provisional booking (sales_service.php). Never throws.
+    if (stripos($folder . ' ' . $newFolder, '_PROVISIONAL') !== false) {
+        require_once __DIR__ . '/commission_ledger_service.php';
+        foreach ($ids as $id) cl_provisional_sync($db, (int)$id);
     }
 }
 

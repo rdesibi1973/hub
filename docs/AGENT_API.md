@@ -65,6 +65,10 @@ in other answers too) carries `dropbox_path` and `dropbox_id` (the folder's Drop
 `channel` / `agency_id` are stored since Oct 2026 (migration 067); older rows were filled from the
 folder name only where it is conclusive (`-Drct`, `-SB`, or a known agency short name), so on the
 rest they are `null` and a `channel` filter does not match them.
+Every request shape also carries `provisional` (bool, since 6 Dec 2026): a **provisional booking** — status Booked with its folder tagged
+`_PROVISIONAL` (or a GRP member with no payment tag of its own in a `_PROVISIONAL` group), or status `Provisional` (set by the Hub's
+rename / Back-office) unless `_CANCELLED`. Rooms held, not confirmed by the client: **not sold** — never count it in sales figures
+(see [`sales_report`](#sales_report-get)).
 
 ```bash
 curl -sH "$H" "$U?action=find_requests&status=Quoted,Hot-Quoted&agent=rdesibi&channel=agency"
@@ -248,6 +252,24 @@ provisional, warning, snapshot_at}`. A rollback of the confirmation drops the fr
 `presets {key: {label, split}}` (usable as `referrer_split` / `split`), `new_consultant_cutoff`. Referrers are edited by Roberto on the
 Commissions page only.
 
+#### `sales_report` (GET)
+Sold in a period, the same numbers as the Hub's Sales report (logic `includes/sales_service.php` `sales_report()`, 6 Dec 2026). Read only.
+`from`, `to` (default 1 Jan → today), `basis` = `sale` (default) | `travel` (start date), `include_provisional` (default false),
+`agent` (agent id), `agency_id`.
+- **Provisional bookings are not sold** (folder `_PROVISIONAL`, see `provisional` in [`find_requests`](#find_requests-get)): left out of
+  `sold` and listed apart, unless `include_provisional` (then `sold` includes them and `provisional` = "of which").
+- **Sale date** (`basis` sale): the day the folder left `_PROVISIONAL` (timeline / CK tracker renames), else the confirmation date; a provisional
+  booking is placed on its confirmation date. STAFF folders never count.
+→ `{from, to, basis, include_provisional, rule, totals {sold, provisional}, by_seller[] {agent_id, agent, sold, provisional},
+by_network {savannah, sav_direct, sav_agency, promoservice, lamprati, elena}, by_channel {agency, direct (incl. SB), sb, not_classified},
+by_agency[] {agency_id, agency, network, sold, provisional}, provisional[] {request_id, folder, customer, agency, agent, status, value_usd,
+pax, confirmation_date, start_date}, moved[] (sold on the day they left _PROVISIONAL: + left_provisional, sale_date)}`; every `sold` /
+`provisional` = `{n, sales (USD, value_usd), pax}`.
+
+```bash
+curl -sA "$UA" -H "$H" "$U?action=sales_report&from=2026-01-01&to=2026-11-22&agency_id=261"
+```
+
 #### `commissions_report` (GET)
 `referrer_id` (omit = all), `from`, `to` (default: this year), `basis` = `booked` (confirmation date, else date received — default)
 | `travel` (start date) | `paid` (date of the last payment, fully paid bookings only), `format` = `json` (default) | `csv` | `xlsx`
@@ -261,6 +283,8 @@ invoice of the same request stays in, as `value_usd`). For a referrer with `on_p
 (status Cancelled / `_CANCELLED`) is all penalty → base 0; a cancellation line inside a live trip stays in the base (as paid so far).
 Only bookings (confirmed / Booked / Cancelled). `warnings[]` also flags a request whose own folder tag disagrees with its agency
 (`-PS` folder on a non-Promoservice agency, e.g. a GRP member stored with the group's agency; or a Promoservice agency without `-PS`).
+Provisional bookings (folder `_PROVISIONAL`, 6 Dec 2026) are left out → `excluded_provisional[] {request_id, folder, agency}`: no
+commission until the folder leaves `_PROVISIONAL`. (The row field `provisional` is something else: the split is not frozen yet.)
 
 #### `set_commission_split` (POST D)
 `request_id*`, `split*` (list, preset key, or `null` = drop the frozen split: back to consultant / agency default), `reason*`.
@@ -304,6 +328,10 @@ by hand; Alessia, remaining files) and networks (Promoservice, Lamprati, Elena �
 - Periods: `2026-11` (month), `2026-Q4`, `2026-H2`, `2026`.
 - The old `requests.commission_pct` / `commission_usd` (Sales Report "Total Comm", `SHOW_COMMISSIONS`) are no longer shown anywhere;
   `update_request` still accepts them but nothing reads them.
+- **Provisional bookings** (folder `_PROVISIONAL`, 6 Dec 2026, `cl_provisional_sync()`): no line. Confirm Safari / group import / backfills
+  make none (audit `confirm_skipped_provisional`); a booking put back to `_PROVISIONAL` loses its unpaid lines (audit
+  `line_deleted_provisional`; a paid one stays, `to_review`); when the folder leaves `_PROVISIONAL` the lines are made as at confirmation
+  (audit `lines_after_provisional`). Done on every folder status change in the Hub / API and by the nightly cron for renames elsewhere.
 
 #### `commissions_ledger` (GET)
 `period` (default this month), `beneficiary` (id or start of name), `state` (`proposed|to_review|payable|waiting|paid|all`),
@@ -353,7 +381,7 @@ GET → `rules` (min markup, Orangi lodges and minimums, scale, trekking, Agusti
 
 #### `commission_network_backfill` (GET dry run / POST D)
 `from`, `to` (start dates; default this year): network lines for bookings already confirmed with a frozen split (opening of the ledger).
-Seller lines: `commission_seller_backfill`.
+Seller lines: `commission_seller_backfill`. Provisional bookings are skipped (`skipped_provisional[]` request ids).
 
 #### `commission_seller_backfill` (GET dry run / POST D)
 Seller lines for bookings confirmed before the ledger existed (5 Dec 2026). `from`, `to` = confirmation dates (default 2026-11-01 → today,
@@ -361,6 +389,7 @@ Booked only) or `request_ids` (array or comma list). Skips a request whose selle
 from the old worksheet counts). Each gets the same proposal as Confirm Safari (rate from the Calc, status proposed / to_review, never
 approved; deposit from the invoices). Dry run → `rows[] {request_id, folder, seller, confirmation_date, invoice_total, deposit}`.
 Seller lines matured on a deposit: invoice payment, or a `_BALANCE` / `_BALANCE-CASH` / `_PAID` tag — `_DEPOSIT` = asked, not received.
+Provisional bookings are skipped (`skipped[]` "provisional").
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=commissions_ledger&period=2026-Q4&beneficiary=Lamprati"

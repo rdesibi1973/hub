@@ -24,6 +24,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/booking_service.php';
 require_once __DIR__ . '/includes/agency_service.php';   // create_agency (shared with Agencies → Add)
 require_once __DIR__ . '/includes/commission_service.php';   // referrers, commission split, commissions_report
+require_once __DIR__ . '/includes/sales_service.php';   // provisional bookings out of the sold: sales_report, find_requests "provisional"
 require_once __DIR__ . '/includes/folder_service.php';   // rename_folder (shared with BackOffice "Rename…")
 require_once __DIR__ . '/includes/folder_link_service.php';   // dropbox_id: folder_resolve, backfill, orphans, archive_cancelled
 require_once __DIR__ . '/includes/group_import_service.php';   // import_group_folder / move_group_folder (shared with import_folder.php)
@@ -321,6 +322,8 @@ function agent_request_out(array $r): array {
         'period'        => $r['period'] ?? null,
         'pax'           => isset($r['pax']) ? $r['pax'] : null,
         'value_usd'     => $r['value_usd'] ?? null,
+        // Provisional booking (folder _PROVISIONAL, or status Provisional): not sold (includes/sales_service.php)
+        'provisional'   => sales_is_provisional($r),
     ];
 }
 
@@ -4593,6 +4596,22 @@ try {
 
     // Commissions per booking and referrer (Commissions page): referrer_id, from, to, basis booked|travel|paid,
     // format json|csv|xlsx (csv / xlsx as base64 in file{}).
+    // ── sales_report ─────────────────────────────────────────────────────────
+    // Sold in a period, as the Hub's Sales report (includes/sales_service.php sales_report()): provisional bookings
+    // (folder _PROVISIONAL) left out and listed apart unless include_provisional. from / to (default 1 Jan → today),
+    // basis sale (default) | travel, agent (id), agency_id. Read only.
+    case 'sales_report': {
+        $from = isset($in['from']) && $in['from'] !== '' ? agent_iso_date($in['from'], 'from') : date('Y') . '-01-01';
+        $to   = isset($in['to']) && $in['to'] !== '' ? agent_iso_date($in['to'], 'to') : date('Y-m-d');
+        $basis = (string)($in['basis'] ?? 'sale');
+        if (!in_array($basis, ['sale', 'travel'], true)) agent_fail('basis must be sale or travel');
+        $aid = trim((string)($in['agent'] ?? ''));
+        if ($aid !== '' && !ctype_digit($aid)) agent_fail('agent must be an agent id (find it with find_requests / list_agents)');
+        agent_out(['ok' => true] + sales_report($db, ['from' => $from, 'to' => $to, 'basis' => $basis,
+                                                       'include_provisional' => !empty($in['include_provisional']),
+                                                       'agent_id' => (int)$aid, 'agency_id' => (int)($in['agency_id'] ?? 0)]));
+    }
+
     case 'commissions_report': {
         $basis = (string)($in['basis'] ?? 'booked');
         if (!in_array($basis, COMM_BASIS, true)) agent_fail('basis must be ' . implode(', ', COMM_BASIS));
@@ -4990,7 +5009,7 @@ try {
             'followup_list', 'followup_scan', 'followup_update', 'followup_upsert', 'mail_security_status',
             'sales_response_status', 'sales_response_dismiss', 'sales_response_seller_alerts', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',
-            'list_commercial_referrers', 'commissions_report', 'set_commission_split', 'commission_backfill',
+            'list_commercial_referrers', 'sales_report', 'commissions_report', 'set_commission_split', 'commission_backfill',
             'commissions_ledger', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
             'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
             'commission_seller_backfill',

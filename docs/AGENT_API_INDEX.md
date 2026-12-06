@@ -23,7 +23,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 ## Richieste, agenzie, pipeline
 | Azione | Metodo | Parametri principali | Note | Riga |
 |---|---|---|---|---|
-| find_requests | GET | `q`, `status` (lista), `agent` (14 / `rdesibi` = Roberto De Sibi), `channel`, `year`, `limit` | controllo doppioni prima di create_request | L54 |
+| find_requests | GET | `q`, `status` (lista), `agent` (14 / `rdesibi` = Roberto De Sibi), `channel`, `year`, `limit` | controllo doppioni prima di create_request; ogni request ha `provisional` (cartella `_PROVISIONAL` = non venduta) | L54 |
 | request_resume | GET | `request_id` o `q` | tutto per riprendere una pratica (request, timeline, summary, file) | L2665 |
 | list_agencies | GET | `q` | id, short_name, `price_level` (rack/sto/stospec/custom), `referrer_split`, `needs_contact`, contacts[] (con referente + prenotazioni) | L73 |
 | create_agency | POST D | `name*`, `short_name`, `type` (savannah/promoservice/lamprati/elena), `email`, `address` | 409 se esiste | L78 |
@@ -32,7 +32,8 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | create_request | POST D | `customer_name*`, `initial_request*`, `channel`, `agent_id`, `agency_id`, `agency_contact_id`, `email`, `period`, `pax`, `date_received`, `notify_agent`, `direct_tag` (es. EleonoraOngaro) | `notify_agent` default true (false se agente 14); dry run mostra `will_notify` + `notify_to`, `commission_split`; warning "Which consultant?" | L130 |
 | update_request | POST D | `request_id`, campi, `agency_contact_id` | | L157 |
 | list_commercial_referrers | GET | — | Promoservice / Lamprati / Elena: id, aliquote, preset (`ps_el` = 2.5+2.5) | L219 (intro L204) |
-| commissions_report | GET | `referrer_id`, `from`, `to`, `basis` (booked/travel/paid), `format` (json/csv/xlsx) | provvigioni per prenotazione: fatture − credit note, penali escluse per Promoservice; Lamprati per semestre | L224 |
+| sales_report | GET | `from`, `to`, `basis` (sale/travel), `include_provisional`, `agent` (id), `agency_id` | venduto come il Sales report: provisional esclusi e a parte (`provisional[]`), per venditore / rete / canale / agenzia; data di vendita = uscita da PROVISIONAL, se no data conferma | cerca `sales_report` |
+| commissions_report | GET | `referrer_id`, `from`, `to`, `basis` (booked/travel/paid), `format` (json/csv/xlsx) | provvigioni per prenotazione: fatture − credit note, penali escluse per Promoservice; Lamprati per semestre; provisional esclusi (`excluded_provisional[]`) | L224 |
 | set_commission_split | POST D | `request_id*`, `split*` (lista / preset / null), `reason*` | solo su decisione di Roberto; timeline | L236 |
 | commission_backfill | GET prova / POST D | `limit` | split di default alle agenzie + split congelato alle prenotazioni confermate | L241 |
 | commissions_ledger | GET | `period` (2026-11 / 2026-Q4 / 2026-H2 / 2026), `beneficiary`, `state`, `format` (json/xlsx/xlsx_clean) | registro provvigioni venditori + reti (solo Roberto): da approvare / da pagare / in attesa / pagato, saldo | cerca `commissions_ledger` |
@@ -43,8 +44,8 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | commission_fixed_postpone | POST D | `line_id*`, `note` | fisso al periodo successivo | |
 | commission_line_add | POST D | `beneficiary*`, `kind` (opening/adjustment/commission), `amount*`, `currency`, `period`, `key`, `approve` | saldi d'apertura, rettifiche (proposte; approvate solo con `approve`) | |
 | commission_payment_add / commission_payment_cancel | POST D | `beneficiary*`, `amount*`, `currency*`, `fx_rate`, `reference`, `paid_by`, `allocate` / `payment_id*`, `reason*` | pagamenti (anche acconti), FIFO | |
-| commission_network_backfill | GET prova / POST D | `from`, `to` | righe reti per prenotazioni già confermate (apertura) | |
-| commission_seller_backfill | GET prova / POST D | `from`, `to` (date conferma) o `request_ids` | righe venditori per conferme prima del registro (proposte) | |
+| commission_network_backfill | GET prova / POST D | `from`, `to` | righe reti per prenotazioni già confermate (apertura); salta i provisional | |
+| commission_seller_backfill | GET prova / POST D | `from`, `to` (date conferma) o `request_ids` | righe venditori per conferme prima del registro (proposte); salta i provisional | |
 | set_request_status | POST D | `request_id`, `status` | stato Parked: L223 | L186 |
 | parked_wakeups | GET | — | per il giro | L266 |
 | reassign_request | POST D | `request_id`, nuovo agente, `notify_agent` (default true, false se 14) | rinomina cartella | L280 |

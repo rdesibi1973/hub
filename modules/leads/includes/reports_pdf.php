@@ -8,11 +8,17 @@
  *   summary  buildSummary() result (sales)       travel  $travel_summary (travel)
  *   no_date  Booked requests without start date (travel warning)
  *   channels buildChannelBreakdown() result or null
+ *   include_prov  "Include provisional" was on: provisional bookings are in the sales ("of which provisional"),
+ *                 else they are left out and shown in their own column (sales_service.php)
  * Tables only (Dompdf has no flexbox); commissions never printed — the PDF is meant to be shared.
  */
 
 function rpdf_e($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function rpdf_usd($v): string { return (float)$v > 0 ? '$' . number_format((float)$v, 0) : '—'; }
+/** Provisional cell: "$X · n · pax", or a dash. */
+function rpdf_prov(int $n, $usd, int $pax): string {
+    return $n > 0 ? rpdf_usd($usd) . ' <span class="m">· ' . $n . ' · ' . $pax . ' pax</span>' : '—';
+}
 
 /** Share bar: grey track with a coloured fill, inside a table cell. */
 function rpdf_bar(float $pct, string $color, bool $sub = false): string {
@@ -28,6 +34,10 @@ function reports_pdf_html(array $D): string {
     $basis    = $isTravel ? 'Booked trips starting in the period (by start date)'
                           : 'Received = requests received in the period · Confirmed and Sales = deals closed in the period (by confirmation date)';
     $C = $D['channels'];
+    $incProv = !empty($D['include_prov']);
+    $provH   = $incProv ? 'of which Provisional' : 'Provisional (not confirmed)';
+    $basis  .= $incProv ? ' · Provisional bookings (folder _PROVISIONAL, not confirmed by the client) are counted as sold.'
+                        : ' · Provisional bookings (folder _PROVISIONAL, not confirmed by the client) are not sold: shown apart.';
     ob_start();
 ?><!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
@@ -50,7 +60,7 @@ function reports_pdf_html(array $D): string {
   table.t .r { text-align: right; }
   table.t tr.tot td { font-weight: bold; background: #f6f6f6; border-top: 1.5px solid #ccc; }
   table.t tr.sub td { color: #888; font-size: 8pt; }
-  .g { color: #1A6B3A; } .m { color: #888; } .b { font-weight: bold; }
+  .g { color: #1A6B3A; } .m { color: #888; } .b { font-weight: bold; } .pv { color: #B26A00; }
   table.bar { width: 100%; border-collapse: collapse; }
   table.bar td { border: 0; padding: 0; }
   table.bar td.track { background: #E8E8E8; height: 7px; }
@@ -76,17 +86,22 @@ function reports_pdf_html(array $D): string {
   <td><div class="l">PAX</div><div class="v"><?= (int)$T['pax'] ?></div></td>
   <td><div class="l">Sales Amount</div><div class="v"><?= rpdf_usd($T['sales']) ?></div></td>
   <td><div class="l">$ / PAX</div><div class="v"><?= $T['pax'] > 0 ? rpdf_usd($T['sales'] / $T['pax']) : '—' ?></div></td>
+  <?php if ((int)($T['prov_trips'] ?? 0) > 0): ?>
+  <td style="border-top-color:#B26A00"><div class="l"><?= rpdf_e($provH) ?></div><div class="v pv"><?= rpdf_usd($T['prov_sales']) ?></div></td>
+  <?php endif; ?>
 </tr></table>
 
 <h2>By seller</h2>
 <table class="t">
-  <tr><th>Agent</th><th class="r">Trips</th><th class="r">PAX</th><th class="r">Sales Amount</th></tr>
-  <?php foreach ($D['travel']['rows'] as $r): if ((int)$r['trips'] === 0) continue; ?>
+  <tr><th>Agent</th><th class="r">Trips</th><th class="r">PAX</th><th class="r">Sales Amount</th><th class="r"><?= rpdf_e($provH) ?></th></tr>
+  <?php foreach ($D['travel']['rows'] as $r): if ((int)$r['trips'] === 0 && (int)($r['prov_trips'] ?? 0) === 0) continue; ?>
   <tr><td class="b"><?= rpdf_e($r['name']) ?></td><td class="r"><?= (int)$r['trips'] ?></td>
-      <td class="r"><?= (int)$r['pax'] ?: '—' ?></td><td class="r g b"><?= rpdf_usd($r['sales']) ?></td></tr>
+      <td class="r"><?= (int)$r['pax'] ?: '—' ?></td><td class="r g b"><?= rpdf_usd($r['sales']) ?></td>
+      <td class="r pv"><?= rpdf_prov((int)($r['prov_trips'] ?? 0), $r['prov_sales'] ?? 0, (int)($r['prov_pax'] ?? 0)) ?></td></tr>
   <?php endforeach; ?>
   <tr class="tot"><td>TOTAL</td><td class="r"><?= (int)$T['trips'] ?></td><td class="r"><?= (int)$T['pax'] ?></td>
-      <td class="r g"><?= rpdf_usd($T['sales']) ?></td></tr>
+      <td class="r g"><?= rpdf_usd($T['sales']) ?></td>
+      <td class="r pv"><?= rpdf_prov((int)($T['prov_trips'] ?? 0), $T['prov_sales'] ?? 0, (int)($T['prov_pax'] ?? 0)) ?></td></tr>
 </table>
 
 <?php else:
@@ -97,47 +112,56 @@ function reports_pdf_html(array $D): string {
   <td><div class="l">Sales Rate</div><div class="v"><?= rpdf_e($T['rate']) ?>%</div></td>
   <td><div class="l">Sales Amount</div><div class="v"><?= rpdf_usd($T['sales_amount']) ?></div></td>
   <td><div class="l">PAX (Booked)</div><div class="v"><?= (int)$T['booked_pax'] ?></div></td>
+  <?php if ((int)($T['prov_n'] ?? 0) > 0): ?>
+  <td style="border-top-color:#B26A00"><div class="l"><?= rpdf_e($provH) ?></div><div class="v pv"><?= rpdf_usd($T['prov_sales']) ?></div>
+      <div class="m" style="font-size:7pt"><?= (int)$T['prov_n'] ?> bookings · <?= (int)$T['prov_pax'] ?> pax</div></td>
+  <?php endif; ?>
 </tr></table>
 
 <h2>By seller</h2>
 <table class="t">
-  <tr><th>Agent</th><th class="r">Received</th><th class="r">Confirmed</th><th class="r">Sales Rate</th><th class="r">Sales Amount</th><th class="r">PAX</th></tr>
-  <?php foreach ($D['summary']['rows'] as $r): if ((int)$r['total'] === 0 && (int)$r['confirmed'] === 0) continue; ?>
+  <tr><th>Agent</th><th class="r">Received</th><th class="r">Confirmed</th><th class="r">Sales Rate</th><th class="r">Sales Amount</th><th class="r">PAX</th><th class="r"><?= rpdf_e($provH) ?></th></tr>
+  <?php foreach ($D['summary']['rows'] as $r): if ((int)$r['total'] === 0 && (int)$r['confirmed'] === 0 && (int)($r['prov_n'] ?? 0) === 0) continue; ?>
   <tr><td class="b"><?= rpdf_e($r['agent']) ?></td><td class="r"><?= (int)$r['total'] ?></td>
       <td class="r"><?= (int)$r['confirmed'] ?: '—' ?></td><td class="r b"><?= rpdf_e($r['rate']) ?>%</td>
-      <td class="r g"><?= rpdf_usd($r['sales_amount']) ?></td><td class="r m"><?= (int)$r['booked_pax'] ?: '—' ?></td></tr>
+      <td class="r g"><?= rpdf_usd($r['sales_amount']) ?></td><td class="r m"><?= (int)$r['booked_pax'] ?: '—' ?></td>
+      <td class="r pv"><?= rpdf_prov((int)($r['prov_n'] ?? 0), $r['prov_sales'] ?? 0, (int)($r['prov_pax'] ?? 0)) ?></td></tr>
   <?php endforeach; ?>
   <tr class="tot"><td>TOTAL</td><td class="r"><?= (int)$T['total'] ?></td><td class="r"><?= (int)$T['confirmed'] ?></td>
-      <td class="r"><?= rpdf_e($T['rate']) ?>%</td><td class="r g"><?= rpdf_usd($T['sales_amount']) ?></td><td class="r"><?= (int)$T['booked_pax'] ?></td></tr>
+      <td class="r"><?= rpdf_e($T['rate']) ?>%</td><td class="r g"><?= rpdf_usd($T['sales_amount']) ?></td><td class="r"><?= (int)$T['booked_pax'] ?></td>
+      <td class="r pv"><?= rpdf_prov((int)($T['prov_n'] ?? 0), $T['prov_sales'] ?? 0, (int)($T['prov_pax'] ?? 0)) ?></td></tr>
 </table>
 <?php endif; ?>
 
-<?php if ($C !== null && $C['total'] > 0):
+<?php if ($C !== null && ($C['total'] > 0 || (int)($C['prov']['n'] ?? 0) > 0)):
     $ct  = (float)$C['total'];
     $pct = fn($v) => $ct > 0 ? (float)$v / $ct * 100 : 0.0;
     $ppx = fn($c) => $c['pax'] > 0 ? rpdf_usd($c['sales'] / $c['pax']) : '—';
     $nw  = $C['network'];
+    $np  = $C['network_prov'] ?? [];
+    $cp  = $C['channel_prov'] ?? [];
+    $z   = ['n' => 0, 'sales' => 0.0, 'pax' => 0];
     $tables = [
         ['Sales by network', 'Network', 'Promoservice / Lamprati / Elena = the agency\'s type in Agencies (-PS / -LAM / -ELE); everything else, direct clients included, is Savannah.', [
-            ['Savannah', $nw['savannah'], '#1A6B3A', false],
-            ['direct clients (incl. SB)', $nw['sav_direct'], '#1A6B3A', true],
-            ['Savannah agencies', $nw['sav_agency'], '#1A6B3A', true],
-            ['Promoservice', $nw['promoservice'], '#e05c1a', false],
-            ['Lamprati', $nw['lamprati'], '#1a6bb3', false],
-            ['Elena', $nw['elena'], '#7c3aed', false],
+            ['Savannah', $nw['savannah'], '#1A6B3A', false, $np['savannah'] ?? $z],
+            ['direct clients (incl. SB)', $nw['sav_direct'], '#1A6B3A', true, $np['sav_direct'] ?? $z],
+            ['Savannah agencies', $nw['sav_agency'], '#1A6B3A', true, $np['sav_agency'] ?? $z],
+            ['Promoservice', $nw['promoservice'], '#e05c1a', false, $np['promoservice'] ?? $z],
+            ['Lamprati', $nw['lamprati'], '#1a6bb3', false, $np['lamprati'] ?? $z],
+            ['Elena', $nw['elena'], '#7c3aed', false, $np['elena'] ?? $z],
         ]],
         ['Sales by channel', 'Channel', 'SB bookings count as direct clients.', array_merge([
-            ['Agencies', $C['agency'], '#1a6bb3', false],
-            ['Direct clients', $C['direct'], '#1A6B3A', false],
-            ['of which SB', $C['sb'], '#1A6B3A', true],
-        ], $C['unknown']['n'] > 0 ? [['Not classified', $C['unknown'], '#888888', false]] : [])],
+            ['Agencies', $C['agency'], '#1a6bb3', false, $cp['agency'] ?? $z],
+            ['Direct clients', $C['direct'], '#1A6B3A', false, $cp['direct'] ?? $z],
+            ['of which SB', $C['sb'], '#1A6B3A', true, $cp['sb'] ?? $z],
+        ], ($C['unknown']['n'] > 0 || (int)($cp['unknown']['n'] ?? 0) > 0) ? [['Not classified', $C['unknown'], '#888888', false, $cp['unknown'] ?? $z]] : [])],
     ];
     foreach ($tables as [$h, $first, $note, $rows]): ?>
 <h2><?= rpdf_e($h) ?></h2>
 <p class="sub"><?= rpdf_e($note) ?></p>
 <table class="t">
-  <tr><th><?= rpdf_e($first) ?></th><th class="r">Bookings</th><th class="r">Sales Amount</th><th style="width:150px">Share</th><th class="r">PAX</th><th class="r">$ / PAX</th></tr>
-  <?php foreach ($rows as [$label, $c, $color, $sub]): ?>
+  <tr><th><?= rpdf_e($first) ?></th><th class="r">Bookings</th><th class="r">Sales Amount</th><th style="width:130px">Share</th><th class="r">PAX</th><th class="r">$ / PAX</th><th class="r"><?= rpdf_e($provH) ?></th></tr>
+  <?php foreach ($rows as [$label, $c, $color, $sub, $pv]): ?>
   <tr<?= $sub ? ' class="sub"' : '' ?>>
     <td<?= $sub ? ' style="padding-left:16px"' : ' class="b"' ?>><?= $sub ? '↳ ' : '' ?><?= rpdf_e($label) ?></td>
     <td class="r"><?= (int)$c['n'] ?: '—' ?></td>
@@ -145,6 +169,7 @@ function reports_pdf_html(array $D): string {
     <td><?= rpdf_bar($pct($c['sales']), $color, $sub) ?></td>
     <td class="r m"><?= (int)$c['pax'] ?: '—' ?></td>
     <td class="r m"><?= $ppx($c) ?></td>
+    <td class="r pv"><?= rpdf_prov((int)$pv['n'], $pv['sales'], (int)$pv['pax']) ?></td>
   </tr>
   <?php endforeach; ?>
 </table>
@@ -155,17 +180,18 @@ function reports_pdf_html(array $D): string {
 <p class="sub"><?= count($ag) ?> agencies with <?= $isTravel ? 'trips starting' : 'bookings' ?> in the period<?php
   if (count($ag) > 10): ?> · top 10 = <?= number_format($pct(array_sum(array_column(array_slice($ag, 0, 10), 'sales'))), 1) ?>% of all sales<?php endif; ?>.</p>
 <table class="t">
-  <tr><th class="r" style="width:20px">#</th><th>Agency</th><th class="r">Bookings</th><th class="r">Sales Amount</th><th class="r">% of all</th><th class="r">Cumulative</th><th class="r">PAX</th><th class="r">$ / PAX</th></tr>
+  <tr><th class="r" style="width:20px">#</th><th>Agency</th><th class="r">Bookings</th><th class="r">Sales Amount</th><th class="r">% of all</th><th class="r">Cumulative</th><th class="r">PAX</th><th class="r">$ / PAX</th><th class="r"><?= rpdf_e($provH) ?></th></tr>
   <?php $cum = 0; foreach ($ag as $i => $a): $cum += (float)$a['sales']; ?>
   <tr>
     <td class="r m"><?= $i + 1 ?></td>
     <td class="b"><?= $a['agency_id'] ? rpdf_e($a['nome'] ?? ('#' . $a['agency_id'])) : '<span class="m">Agency not in the list</span>' ?></td>
-    <td class="r"><?= (int)$a['n'] ?></td>
+    <td class="r"><?= (int)$a['n'] ?: '—' ?></td>
     <td class="r g"><?= rpdf_usd($a['sales']) ?></td>
     <td class="r b"><?= number_format($pct($a['sales']), 1) ?>%</td>
     <td class="r m"><?= number_format($pct($cum), 1) ?>%</td>
     <td class="r m"><?= (int)$a['pax'] ?: '—' ?></td>
     <td class="r m"><?= $ppx(['sales' => (float)$a['sales'], 'pax' => (int)$a['pax']]) ?></td>
+    <td class="r pv"><?= rpdf_prov((int)($a['prov_n'] ?? 0), $a['prov_sales'] ?? 0, (int)($a['prov_pax'] ?? 0)) ?></td>
   </tr>
   <?php endforeach; ?>
 </table>

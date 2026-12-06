@@ -110,6 +110,12 @@ include 'includes/header.php';
   <?php endforeach; ?>
 </div>
 <?php endif; ?>
+<?php if (!empty($rep['excluded_provisional'])): ?>
+<div class="flash" style="font-size:.8rem;background:#FFF4E0;color:#6d4c00;border:1px solid #f0d090;">
+  ⏳ <?= count($rep['excluded_provisional']) ?> provisional booking<?= count($rep['excluded_provisional']) > 1 ? 's' : '' ?> (folder _PROVISIONAL, not confirmed) left out — no commission until the folder leaves it:
+  <?php foreach (array_slice($rep['excluded_provisional'], 0, 30) as $i => $w): ?><?= $i ? ', ' : '' ?><a href="request_view.php?id=<?= (int)$w['request_id'] ?>"><?= h((string)$w['folder']) ?></a><?php endforeach; ?>
+</div>
+<?php endif; ?>
 
 <div class="table-wrap" style="margin-bottom:24px;">
   <table style="font-size:.78rem;">

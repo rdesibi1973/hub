@@ -57,16 +57,22 @@ if ($activePreset === 'ytd') {
 
 $db = db();
 
+// Provisional bookings (folder _PROVISIONAL, includes/sales_service.php) are not sold: left out and shown apart,
+// unless "Include provisional" (?prov=1) is on — same rule as reports.php.
+require_once __DIR__ . '/includes/sales_service.php';
+$incProv = sales_include_prov_param();
+
 // ── Stats ────────────────────────────────────────────────────────
-// received → date_received; booked/value → confirmation_date (closed in the period,
-// whenever received) — same split as reports.php
+// received → date_received; booked/value → sale date (confirmation date, or the day the folder left
+// _PROVISIONAL — closed in the period, whenever received) — same split as reports.php
 $total = $db->prepare("SELECT COUNT(*) FROM requests WHERE date_received BETWEEN ? AND ?");
 $total->execute([$start, $end]);
 $totalCount = (int)$total->fetchColumn();
 
-$booked = $db->prepare("SELECT COUNT(*) FROM requests WHERE status='Booked' AND confirmation_date BETWEEN ? AND ? AND (practice_code NOT LIKE '%-STAFF%' OR practice_code IS NULL)");
-$booked->execute([$start, $end]);
-$bookedCount = (int)$booked->fetchColumn();
+$salesPer    = sales_period($db, $start, $end, 'sale', $incProv);
+$soldSum     = sales_sum($salesPer['sold']);
+$provSum     = sales_sum($salesPer['prov']);
+$bookedCount = $soldSum['n'];
 
 // Sales rate = booked in the period (confirmation_date, whenever received) /
 // received in the period. STAFF excluded from both, as in reports.php.
@@ -75,9 +81,7 @@ $recvNoStaff->execute([$start, $end]);
 $convRecv  = (int)$recvNoStaff->fetchColumn();
 $salesRate = $convRecv > 0 ? round($bookedCount / $convRecv * 100, 1) : 0;
 
-$value = $db->prepare("SELECT COALESCE(SUM(value_usd),0) FROM requests WHERE status='Booked' AND confirmation_date BETWEEN ? AND ? AND (practice_code NOT LIKE '%-STAFF%' OR practice_code IS NULL)");
-$value->execute([$start, $end]);
-$totalValue = (float)$value->fetchColumn();
+$totalValue = (float)$soldSum['sales'];
 
 $comm = $db->prepare("SELECT COALESCE(SUM(commission_usd),0) FROM requests WHERE date_received BETWEEN ? AND ?");
 $comm->execute([$start, $end]);
@@ -88,26 +92,26 @@ $lost->execute([$start, $end]);
 $lostCount = (int)$lost->fetchColumn();
 
 // ── Per-agent breakdown — sorted by total requests received ──────
-// total/comm by date_received, booked by confirmation_date (may exceed total)
+// total/comm by date_received, booked by sale date (may exceed total), provisional apart
 $byAgent = $db->prepare("
-    SELECT * FROM (
-        SELECT a.name,
-               (SELECT COUNT(*) FROM requests r
-                 WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS total,
-               (SELECT COUNT(*) FROM requests r
-                 WHERE r.agent_id = a.id AND r.status = 'Booked'
-                   AND r.confirmation_date BETWEEN ? AND ?
-                   AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL)) AS booked,
-               (SELECT COALESCE(SUM(r.commission_usd),0) FROM requests r
-                 WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS comm
-        FROM agents a
-        WHERE a.active = 1
-    ) t
-    WHERE total > 0 OR booked > 0
-    ORDER BY total DESC, booked DESC
+    SELECT a.id, a.name,
+           (SELECT COUNT(*) FROM requests r
+             WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS total,
+           (SELECT COALESCE(SUM(r.commission_usd),0) FROM requests r
+             WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS comm
+    FROM agents a
+    WHERE a.active = 1
 ");
-$byAgent->execute([$start, $end, $start, $end, $start, $end]);
-$agentRows = $byAgent->fetchAll();
+$byAgent->execute([$start, $end, $start, $end]);
+$soldBy = array_map('count', sales_group($salesPer['sold'], fn($r) => (int)$r['agent_id']));
+$provBy = array_map('count', sales_group($salesPer['prov'], fn($r) => (int)$r['agent_id']));
+$agentRows = [];
+foreach ($byAgent->fetchAll() as $row) {
+    $row['booked'] = $soldBy[(int)$row['id']] ?? 0;
+    $row['prov']   = $provBy[(int)$row['id']] ?? 0;
+    if ((int)$row['total'] > 0 || $row['booked'] > 0 || $row['prov'] > 0) $agentRows[] = $row;
+}
+usort($agentRows, fn($a, $b) => [(int)$b['total'], $b['booked']] <=> [(int)$a['total'], $a['booked']]);
 
 $maxTotal = $agentRows
     ? max(1, ...array_map(fn($r) => max((int)$r['total'], (int)$r['booked']), $agentRows))
@@ -124,7 +128,7 @@ $recent = $db->query("
 
 // ── URL helper ───────────────────────────────────────────────────
 function rangeUrl($from, $to) {
-    return '?' . http_build_query(['from' => $from, 'to' => $to]);
+    return '?' . http_build_query(['from' => $from, 'to' => $to] + (sales_include_prov_param() ? ['prov' => 1] : []));
 }
 
 include 'includes/header.php';
@@ -206,8 +210,18 @@ include 'includes/header.php';
     <input type="date" id="dash-from" name="from" value="<?= h($start) ?>" autocomplete="off" required>
     <label for="dash-to">To</label>
     <input type="date" id="dash-to" name="to" value="<?= h($end) ?>" autocomplete="off" required>
+    <?php if ($incProv): ?><input type="hidden" name="prov" value="1"><?php endif; ?>
     <button type="submit" class="btn btn-outline btn-sm">Apply</button>
   </form>
+
+  <div class="dash-filter-sep"></div>
+
+  <a href="?<?= h(http_build_query(['from' => $start, 'to' => $end] + ($incProv ? [] : ['prov' => 1]))) ?>" role="switch" aria-checked="<?= $incProv ? 'true' : 'false' ?>"
+     title="Provisional bookings: folder _PROVISIONAL, rooms held but not confirmed by the client — not sold unless this is on"
+     style="display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:600;color:var(--grey-dk);text-decoration:none">
+    <span style="display:inline-block;width:14px;height:14px;border:1.5px solid <?= $incProv ? '#B26A00' : 'var(--grey-mid)' ?>;border-radius:3px;background:<?= $incProv ? '#B26A00' : 'transparent' ?>;color:#fff;font-size:11px;line-height:12px;text-align:center"><?= $incProv ? '✓' : '' ?></span>
+    Include provisional
+  </a>
 </div>
 
 <script>
@@ -235,8 +249,15 @@ window.addEventListener('pageshow', function (e) { if (e.persisted) location.rel
   <div class="stat-card green">
     <div class="stat-label">Value Sold</div>
     <div class="stat-value" style="font-size:1.35rem">$<?= number_format($totalValue, 0) ?></div>
-    <div class="stat-sub">USD confirmed</div>
+    <div class="stat-sub">USD confirmed<?= $incProv && $provSum['n'] ? ' (incl. provisional)' : '' ?></div>
   </div>
+  <?php if ($provSum['n'] > 0): ?>
+  <div class="stat-card" style="border-left:4px solid #B26A00" title="Booked only to hold the rooms (folder _PROVISIONAL), not confirmed by the client">
+    <div class="stat-label"><?= $incProv ? 'of which provisional' : 'Provisional (not confirmed)' ?></div>
+    <div class="stat-value" style="font-size:1.35rem;color:#B26A00">$<?= number_format($provSum['sales'], 0) ?></div>
+    <div class="stat-sub"><?= $provSum['n'] ?> booking<?= $provSum['n'] > 1 ? 's' : '' ?> · <?= $provSum['pax'] ?> pax<?= $incProv ? '' : ' — not in Booked / Value Sold' ?></div>
+  </div>
+  <?php endif; ?>
 </div>
 
 <!-- AGENT BREAKDOWN + RECENT -->
@@ -260,7 +281,8 @@ window.addEventListener('pageshow', function (e) { if (e.persisted) location.rel
           <div class="bbar-total"  style="width:<?= $totalPct  ?>%"></div>
           <div class="bbar-booked" style="width:<?= $bookedPct ?>%"></div>
         </div>
-        <span class="breakdown-val"><?= $row['booked'] ?> / <?= $row['total'] ?></span>
+        <span class="breakdown-val"><?= $row['booked'] ?> / <?= $row['total'] ?><?php if ($row['prov'] > 0): ?>
+          <span style="color:#B26A00;font-size:.85em" title="<?= $incProv ? 'of which' : 'plus' ?> <?= $row['prov'] ?> provisional (not confirmed)">⏳<?= $row['prov'] ?></span><?php endif; ?></span>
       </div>
       <?php endforeach; ?>
     <?php else: ?>
