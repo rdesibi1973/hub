@@ -990,7 +990,7 @@ change / ran the check (the CK booking owner is set to that user when empty), sa
 | `wrong_document` | yes | booking | a document dated outside the trip |
 | `booking_cancelled` | yes | booking | the document says cancelled |
 | `transfer_missing` / `transfer_unconfirmed` | no | booking | external transfers (own JRO / ARK pick-ups: in-house, nothing reported) |
-| `client_flights_missing` | no | sales | ARRIVAL / DEPARTURE details empty |
+| `client_flights_missing` | no | sales | ARRIVAL / DEPARTURE details empty or TBA (`bg_flight_unknown()`); a run that finds both closes the Claude-check line (`followup_gate_close_client_flights()`) |
 | `booking_provisional` | no | booking | correct but provisional (still blocks `_CK`) |
 | `doc_unmatched` | no | booking | a booked stay / flight / activity / transfer line inside the trip with no Calc service (e.g. an extra night): cancel it or add it to the Calc (also listed under "Documents not matched") |
 | `group_block` | no | booking | GRP: a block over the RECAP pax before arrival − 60 days (after it: the pax / amount issue blocks) |

@@ -591,6 +591,12 @@ function bg_start_run(PDO $db, int $rid, ?int $userId, string $trigger = 'manual
     return bg_run($db, $id);
 }
 
+/** A Calc ARRIVAL / DEPARTURE text that does not give the flight yet: empty, or still "TBA" / "TBC" / "to be advised". */
+function bg_flight_unknown(string $t): bool {
+    $t = trim($t);
+    return $t === '' || (bool)preg_match('/\b(tba|tbc|tbd|to be (advised|confirmed|defined)|da definire|da confermare)\b/i', $t);
+}
+
 function bg_run(PDO $db, int $id): array {
     $st = $db->prepare("SELECT * FROM booking_gate_runs WHERE id = ?");
     $st->execute([$id]);
@@ -2014,9 +2020,9 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
     }
 
     // ── Client flights, documents not matched, Calc notes ──
-    if (trim((string)($calc['arrival'] ?? '')) === '' || trim((string)($calc['departure'] ?? '')) === '') {
+    if (bg_flight_unknown((string)($calc['arrival'] ?? '')) || bg_flight_unknown((string)($calc['departure'] ?? ''))) {
         $res['findings'][] = ['issue' => 'client_flights_missing', 'blocking' => false, 'audience' => 'sales', 'label' => BG_ISSUES['client_flights_missing'][2],
-                              'text' => 'ARRIVAL / DEPARTURE details empty in the Calc: ask the client for the flight details.',
+                              'text' => 'ARRIVAL / DEPARTURE details empty or still TBA in the Calc: ask the client for the flight details.',
                               'service_date' => $start, 'service' => 'Client flights', 'service_type' => 'client_info', 'svc_idx' => null];
     }
     // A guide activity of the Calc (Mto wa Mbu, Materuni…: no service line, bc_guide_activities()) booked with a local
@@ -2488,6 +2494,10 @@ function bg_finish_run(PDO $db, int $id): void {
                 }
             }
             // A complete run (every document read, Calc readable) supersedes the older Claude-check booking lines it no longer reports.
+            // The Calc was read and gives both client flights: the Claude-check "client flights missing" line is out of date.
+            if (!array_filter($res['findings'], fn($x) => in_array($x['issue'], ['calc_not_clean', 'client_flights_missing'], true))) {
+                $res['followup']['ck_flights_closed'] = count(followup_gate_close_client_flights($db, $rid, $id));
+            }
             $complete = empty($res['not_read']) && !array_filter($res['findings'], fn($x) => in_array($x['issue'], ['calc_not_clean', 'doc_unreadable'], true));
             if ($complete) {
                 $sup = followup_gate_supersede_ck($db, $rid, $id);

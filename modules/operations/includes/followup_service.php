@@ -2776,6 +2776,30 @@ function followup_gate_supersede_ck(PDO $db, int $requestId, int $runId): array 
 }
 
 /**
+ * A booking-gate run that read the Calc and found both client flights (ARRIVAL / DEPARTURE given, not TBA): the Claude
+ * check's open "client flights missing" lines of that request lose their claude_check source and close when none is left
+ * (Roberto, 7 Dec 2026, Berglind: flights in the Calc, line of 30 Nov still open — followup_gate_supersede_ck() leaves sales
+ * lines alone). A later Claude check reporting it again re-opens it as usual. → [{id, closed: bool}].
+ */
+function followup_gate_close_client_flights(PDO $db, int $requestId, int $runId): array {
+    followup_schema($db);
+    $st = $db->prepare("SELECT * FROM booking_followups WHERE closed_at IS NULL AND request_id = ? AND issue = 'client_flights_missing' AND sources LIKE ?");
+    $st->execute([$requestId, '%"claude_check"%']);
+    $out = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $l) {
+        $src = followup_sources($l);
+        if (!isset($src['claude_check'])) continue;
+        unset($src['claude_check']);
+        $db->prepare("UPDATE booking_followups SET sources = ? WHERE id = ? AND closed_at IS NULL")->execute([followup_sources_json($src), (int)$l['id']]);
+        $why = 'the booking gate run ' . $runId . ' found the arrival and departure flights in the Calc';
+        followup_event($db, (int)$l['id'], null, 'source', 'claude_check: ' . followup_issue_label('client_flights_missing'), $why);
+        if (!$src) followup_close_line($db, $l, 'auto_resolved', 'Client flights: ' . $why);
+        $out[] = ['id' => (int)$l['id'], 'closed' => !$src];
+    }
+    return $out;
+}
+
+/**
  * Open lines per request: [request_id => ['ck' => n, 'supplier' => n, 'ticket' => n, 'group' => n, 'safaricheck' => n,
  * 'manual' => n, 'total' => n, 'audience' => {booking, sales, accounts} (all types), 'ck_audience' => {…} (ck lines)]].
  */
