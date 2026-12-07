@@ -194,9 +194,11 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `LEAD_AUTOASSIGN_LIVE`; live = `bs_create_request()` as Approve. Approve / merge / dismiss call `la_record_outcome()` (shadow accuracy).
 - **Provisional is not sold** (6 Dec 2026; logic `modules/leads/includes/sales_service.php`, Agent API `sales_report`): a Booked request whose
   folder is `_PROVISIONAL` (or a GRP member without its own payment tag in a `_PROVISIONAL` group, or status `Provisional`) is shown apart, not
-  counted as sold, unless "Include provisional" (`?prov=1`). Sale date = latest exit from PROVISIONAL (timeline / ck_events rename), else
-  `confirmation_date`. A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()`; commission lines are not made
-  for provisional (`cl_provisional_sync()` on folder renames + nightly). Out of `_PROGRESS` toward a payment tag, a booking
+  counted as sold, unless "Include provisional" (`?prov=1`). Left `_PROVISIONAL` for `_PROGRESS` (7 Dec 2026, Roberto) = still provisional
+  until the folder gets DEPOSIT / BALANCE / PAID (`sales_prov_history()` / `sales_prov_pending()` from timeline / ck_events renames; so
+  `sales_is_provisional()` / `sales_prov_sql()` take the PDO, else `$GLOBALS['db']`). Sale date = that payment tag's day (else the exit day,
+  else `confirmation_date`). A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()`; commission lines are not made
+  for provisional (`cl_provisional_sync()` on folder renames, after `sales_prov_history($db, true)`, + nightly). Out of `_PROGRESS` toward a payment tag, a booking
   born provisional with nothing paid (or with no invoice) gets "Provisional proposed" (`sales_prov_hints()`: BackOffice Change to,
   Agent API `update_folder_status` / `rename_folder` warning) — a hint, never a refusal.
 - **Calc sheets hidden in Excel** (24 Nov 2026) are not part of the Calc: `sc_xlsx_sheets()` (safari_check.php) leaves them out

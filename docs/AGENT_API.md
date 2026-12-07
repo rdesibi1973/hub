@@ -263,7 +263,7 @@ Sold in a period, the same numbers as the Hub's Sales report (logic `includes/sa
 → `{from, to, basis, include_provisional, rule, totals {sold, provisional}, by_seller[] {agent_id, agent, sold, provisional},
 by_network {savannah, sav_direct, sav_agency, promoservice, lamprati, elena}, by_channel {agency, direct (incl. SB), sb, not_classified},
 by_agency[] {agency_id, agency, network, sold, provisional}, provisional[] {request_id, folder, customer, agency, agent, status, value_usd,
-pax, confirmation_date, start_date}, moved[] (sold on the day they left _PROVISIONAL: + left_provisional, sale_date)}`; every `sold` /
+pax, confirmation_date, start_date}, moved[] (sold on the day their folder got DEPOSIT / BALANCE / PAID after _PROVISIONAL — a booking that went _PROVISIONAL → _PROGRESS stays provisional until then: + left_provisional = sale_date)}`; every `sold` /
 `provisional` = `{n, sales (USD, value_usd), pax}`.
 
 ```bash

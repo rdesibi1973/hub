@@ -74,7 +74,7 @@ $dest_list = $dest_rows ?: [];
 
 // ── Helper: summary from LIVE table (requests) ───────────────────
 // total/by_dest  → date_received  (volume of incoming requests)
-// confirmed/sales/pax → sale date (sales_service.php: confirmation date, or the day the folder left _PROVISIONAL)
+// confirmed/sales/pax → sale date (sales_service.php: confirmation date, or the day the folder got a payment tag after _PROVISIONAL)
 // prov_* → provisional bookings confirmed in the period (not sold; counted in confirmed/sales too when $incProv)
 // rate → confirmed in the period / received in the period (when received does not matter)
 function buildSummary(PDO $db, string $from, string $to, array $agents, array $dest_list, bool $incProv = false): array {
@@ -687,7 +687,7 @@ include 'includes/header.php';
     <?php if ($report_type === 'sales' && !$is_history): ?>
     <div style="font-size:.72rem;color:var(--grey-mid);margin-top:3px">
       Received = requests received in period &nbsp;·&nbsp; Confirmed + Sales = deals closed in period (by confirmation date;
-      a booking that left <code>_PROVISIONAL</code> counts on the day it left it)
+      a provisional booking counts on the day its folder got <code>_DEPOSIT</code> / <code>_BALANCE</code> / <code>_PAID</code>)
     </div>
     <?php elseif ($report_type === 'travel' && !$is_history): ?>
     <div style="font-size:.72rem;color:var(--grey-mid);margin-top:3px">
@@ -903,8 +903,8 @@ include 'includes/header.php';
       Include provisional
     </a>
     <span style="color:var(--grey-mid)">
-      <?= $incProv ? 'Provisional bookings (folder _PROVISIONAL, not confirmed by the client) are counted as sold.'
-                   : 'Provisional bookings (folder _PROVISIONAL: rooms held, not confirmed by the client) are not sold: shown apart.' ?>
+      <?= $incProv ? 'Provisional bookings (folder _PROVISIONAL, or _PROGRESS after it: not confirmed by the client) are counted as sold.'
+                   : 'Provisional bookings (folder _PROVISIONAL, or _PROGRESS after it: rooms held, not confirmed by the client) are not sold until DEPOSIT / BALANCE / PAID: shown apart.' ?>
     </span>
   </div>
   <?php endif; ?>
@@ -1047,7 +1047,7 @@ include 'includes/header.php';
     <strong>Inquiry / Quoted / Hot / Confirmed</strong> = where those requests are now, as on the Pipeline
     (Hot = Hot, Hot-Quoted, or Quoted moved to HOT; Confirmed = Booked). Click a number to see the requests.<br>
     <strong>Parked</strong> = quote sent, waiting for the agency: counted on its own, neither open nor Lost (closed as Lost later, it counts as Lost).<br>
-    <strong>⏳ Provisional</strong> = Booked only to hold the rooms (folder <code>_PROVISIONAL</code>), not confirmed by the client:
+    <strong>⏳ Provisional</strong> = Booked only to hold the rooms (folder <code>_PROVISIONAL</code>, or <code>_PROGRESS</code> after it with no payment tag yet), not confirmed by the client:
     <?= $incProv ? 'included in Confirmed, Rate and Sales (Include provisional is on).' : 'not in Confirmed, Rate or Sales. Turn on Include provisional to count them.' ?>
   </p>
 
@@ -1216,12 +1216,6 @@ include 'includes/header.php';
     <div class="stat-sub"><?= $totals['prov_n'] ?> booking<?= $totals['prov_n'] > 1 ? 's' : '' ?> · <?= $totals['prov_pax'] ?> pax</div>
   </div>
   <?php endif; ?>
-  <?php foreach ($all_dests as $d): ?>
-  <div class="stat-card">
-    <div class="stat-label"><?= h($d) ?></div>
-    <div class="stat-value" style="font-size:1.4rem"><?= $totals['by_dest'][$d] ?? 0 ?></div>
-  </div>
-  <?php endforeach; ?>
   <?php else: ?>
   <div class="stat-card" style="border-left:4px solid #e05c1a;">
     <div class="stat-label">In Progress</div>

@@ -779,7 +779,7 @@ function comm_report(PDO $db, array $opt): array {
     // Provisional bookings (folder _PROVISIONAL, sales_service.php) are not sold: no commission until they leave it.
     require_once __DIR__ . '/sales_service.php';
     foreach ($reqs as $rid => $r) {
-        if (!sales_is_provisional($r)) continue;
+        if (!sales_is_provisional($r, $db)) continue;
         $out['excluded_provisional'][] = ['request_id' => $rid, 'folder' => $r['practice_code'], 'agency' => $r['agency_name'] ?: comm_folder_tag($r)];
         unset($reqs[$rid]);
     }

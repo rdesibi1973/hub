@@ -758,9 +758,12 @@ function fs_rename_record(PDO $db, int $requestId, bool $isGrp, string $folder, 
     } else {
         timeline_log($requestId, 'status_change', $tlTitle, ['body' => $tlBody]);
     }
-    // In / out of _PROVISIONAL: no commission lines on a provisional booking (sales_service.php). Never throws.
-    if (stripos($folder . ' ' . $newFolder, '_PROVISIONAL') !== false) {
+    // In / out of _PROVISIONAL, or a payment tag after it: no commission lines on a provisional booking
+    // (sales_service.php: one that left _PROVISIONAL stays provisional until DEPOSIT / BALANCE / PAID). Never throws.
+    if (preg_match('/_(PROVISIONAL|PROGRESS|DEPOSIT|BALANCE|PAID)(?=_|$)/i', basename($folder) . ' ' . basename($newFolder))) {
         require_once __DIR__ . '/commission_ledger_service.php';
+        require_once __DIR__ . '/sales_service.php';
+        try { sales_prov_history($db, true); } catch (Throwable $ig) {}
         foreach ($ids as $id) cl_provisional_sync($db, (int)$id);
     }
 }

@@ -1406,7 +1406,9 @@ function req_update_folder_status(PDO $db, int $requestId, string $newLabel, ?in
     try {
         require_once __DIR__ . '/../../leads/includes/commission_ledger_service.php';
         cl_sync_request($db, (int)$req['id'], 'folder ' . $dbTag);
-        // In / out of _PROVISIONAL: no commission lines on a provisional booking (sales_service.php).
+        // In / out of _PROVISIONAL, or a payment tag after it: no commission lines on a provisional booking (sales_service.php).
+        require_once __DIR__ . '/../../leads/includes/sales_service.php';
+        sales_prov_history($db, true);   // this rename was just logged
         cl_provisional_sync($db, (int)$req['id'], $token, $toPath);
     } catch (\Throwable $e) { error_log('cl_sync_request from folder status: ' . $e->getMessage()); }
     if ($gate['gated'] && !in_array($gate['state'], ['passed', 'overridden'], true)) $groupMsg = trim($groupMsg . ' ⚠ ' . $gate['reason']);   // shadow mode

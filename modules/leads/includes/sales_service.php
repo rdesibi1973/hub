@@ -12,12 +12,17 @@
  *     payment tag of its own whose group parent (requests.group_folder) is tagged _PROVISIONAL;
  *   - status Provisional (set by the Hub's free rename / Back-office when a folder gets _PROVISIONAL; the Agent API
  *     update_folder_status keeps Booked), unless the folder is _CANCELLED.
+ *   - (7 Dec 2026, Roberto) a booking that was _PROVISIONAL and went to _PROGRESS (or lost the tag) is still not
+ *     confirmed: provisional until its folder gets a payment tag (DEPOSIT, BALANCE, BALANCE-CASH, PAID). Needs the
+ *     folder history (sales_prov_history()), so sales_is_provisional() / sales_prov_sql() take the PDO: a caller
+ *     without it falls back to $GLOBALS['db'], else to the folder-name rule only.
  * The folder name is the authority (folder_parser.php), not payment_status: a PROVISIONAL / PROGRESS tag clears it.
- * PROGRESS, DEPOSIT, BALANCE, BALANCE-CASH, PAID stay sold.
+ * PROGRESS (never provisional), DEPOSIT, BALANCE, BALANCE-CASH, PAID stay sold.
  *
- * Sale date (sales_sale_date()): a booking that left _PROVISIONAL counts as sold on the day it left it (latest exit,
- * from the request timeline "old\n→ new" folder bodies and the CK tracker renames, which also see renames done
- * outside the Hub); otherwise its confirmation date. A group received in November and confirmed in March is March.
+ * Sale date (sales_sale_date()): a booking that was provisional counts as sold on the day its folder got a payment tag
+ * after its last _PROVISIONAL (from the request timeline "old\n→ new" folder bodies and the CK tracker renames, which
+ * also see renames done outside the Hub; the day it left _PROVISIONAL when that rename is not logged); otherwise its
+ * confirmation date. A group received in November and confirmed in March is March.
  */
 
 /** Payment tags that make a GRP member sold whatever its group parent says. */
@@ -32,62 +37,114 @@ function sales_name_is_cancelled(?string $name): bool {
     return (bool)preg_match('/_CANCELL?ED(?=_|$)/i', basename(str_replace('\\', '/', trim((string)$name))));
 }
 
-/** Is this request a provisional booking? $r needs status, practice_code, group_folder. */
-function sales_is_provisional(array $r): bool {
+/** Folder name with a payment tag (DEPOSIT, BALANCE, BALANCE-CASH, PAID). */
+function sales_name_has_pay(?string $name): bool {
+    return (bool)preg_match(SALES_PAY_TAG_RE, basename(str_replace('\\', '/', trim((string)$name))));
+}
+
+/** The PDO for the history rule: the one given, else the page's / Agent API's global $db, else null (name rule only). */
+function sales_db(?PDO $db): ?PDO {
+    if ($db) return $db;
+    return (isset($GLOBALS['db']) && $GLOBALS['db'] instanceof PDO) ? $GLOBALS['db'] : null;
+}
+
+/**
+ * Is this request a provisional booking? $r needs status, practice_code, group_folder (+ id for the history rule).
+ * $db: for the "left _PROVISIONAL but no payment tag yet" rule (sales_prov_pending()); null → global $db.
+ */
+function sales_is_provisional(array $r, ?PDO $db = null): bool {
     $st  = (string)($r['status'] ?? '');
     $own = (string)($r['practice_code'] ?? '');
     if ($st === 'Provisional') return !sales_name_is_cancelled($own);
     if ($st !== 'Booked') return false;
     if (sales_name_is_prov($own)) return true;
     $grp = trim((string)($r['group_folder'] ?? ''));
-    return $grp !== '' && sales_name_is_prov($grp) && !preg_match(SALES_PAY_TAG_RE, basename($own));
-}
-
-/** SQL condition of sales_is_provisional() on table alias $a (MySQL 5.7 REGEXP, case-insensitive collation). */
-function sales_prov_sql(string $a = 'r'): string {
-    $pc = "COALESCE($a.practice_code,'')";
-    $gf = "COALESCE($a.group_folder,'')";
-    return "(($a.status = 'Provisional' AND $pc NOT REGEXP '_CANCELL?ED(_|$)')"
-         . " OR ($a.status = 'Booked' AND ($pc REGEXP '_PROVISIONAL(_|$)'"
-         . " OR ($gf REGEXP '_PROVISIONAL(_|$)' AND $pc NOT REGEXP '_(DEPOSIT|BALANCE|BALANCE-CASH|BALANCE_CASH|PAID)(_|$)'))))";
-}
-
-/** SQL condition "sold" (Booked, not provisional) — for the pages that still aggregate in SQL. */
-function sales_sold_sql(string $a = 'r'): string {
-    return "($a.status = 'Booked' AND NOT " . sales_prov_sql($a) . ")";
+    if ($grp !== '' && sales_name_is_prov($grp) && !sales_name_has_pay($own)) return true;
+    $db = sales_db($db);
+    return $db ? sales_prov_pending($r, sales_prov_history($db)) : false;
 }
 
 /**
- * Last day each request left _PROVISIONAL: [request_id => 'Y-m-d']. Sources: timeline status_change bodies
- * ("old name\n→ new name", invoice_service req_update_folder_status() and folder_service fs_rename_record(), group
- * renames logged on every member) and ck_events renames of /001_Safari folders (scan included), matched to the
- * requests by Dropbox id, folder name or group folder. A move to _CANCELLED is not an exit.
+ * Booked, not tagged _PROVISIONAL any more, but its folder has had no payment tag since it left _PROVISIONAL and has
+ * none now (own folder, or the group parent for a GRP member without a tag of its own): still provisional.
+ * $hist = sales_prov_history().
  */
-function sales_prov_exits(PDO $db): array {
-    static $cache = null;
-    if ($cache !== null) return $cache;
+function sales_prov_pending(array $r, array $hist): bool {
+    $h = $hist[(int)($r['id'] ?? 0)] ?? null;
+    if (!$h || $h['paid'] !== null || ($r['status'] ?? '') !== 'Booked') return false;
+    $own = trim((string)($r['practice_code'] ?? ''));
+    $grp = trim((string)($r['group_folder'] ?? ''));
+    if (sales_name_is_cancelled($own) || sales_name_has_pay($own)) return false;
+    if ($grp !== '' && (sales_name_has_pay($grp) || sales_name_is_cancelled($grp))) return false;
+    return true;
+}
+
+/** Ids of the Booked requests sales_prov_pending() holds as provisional (for the SQL rule). */
+function sales_prov_pending_ids(PDO $db): array {
+    $hist = sales_prov_history($db);
+    $ids = array_keys(array_filter($hist, fn($h) => $h['paid'] === null));
+    if (!$ids) return [];
     $out = [];
-    $put = function (int $rid, string $at) use (&$out) {
-        $d = substr($at, 0, 10);
-        if ($rid > 0 && $d !== '' && (!isset($out[$rid]) || $d > $out[$rid])) $out[$rid] = $d;
+    try {
+        $st = $db->query("SELECT id, status, practice_code, group_folder FROM requests
+                          WHERE status = 'Booked' AND id IN (" . implode(',', array_map('intval', $ids)) . ")");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) if (sales_prov_pending($r, $hist)) $out[] = (int)$r['id'];
+    } catch (Throwable $e) { error_log('sales_prov_pending_ids: ' . $e->getMessage()); }
+    return $out;
+}
+
+/**
+ * SQL condition of sales_is_provisional() on table alias $a (MySQL 5.7 REGEXP, case-insensitive collation).
+ * $db (null → global $db): adds the requests still provisional by their folder history (sales_prov_pending_ids()).
+ */
+function sales_prov_sql(string $a = 'r', ?PDO $db = null): string {
+    $pc = "COALESCE($a.practice_code,'')";
+    $gf = "COALESCE($a.group_folder,'')";
+    $db = sales_db($db);
+    $ids = $db ? sales_prov_pending_ids($db) : [];
+    return "(($a.status = 'Provisional' AND $pc NOT REGEXP '_CANCELL?ED(_|$)')"
+         . " OR ($a.status = 'Booked' AND ($pc REGEXP '_PROVISIONAL(_|$)'"
+         . " OR ($gf REGEXP '_PROVISIONAL(_|$)' AND $pc NOT REGEXP '_(DEPOSIT|BALANCE|BALANCE-CASH|BALANCE_CASH|PAID)(_|$)')"
+         . ($ids ? " OR $a.id IN (" . implode(',', $ids) . ")" : '') . ")))";
+}
+
+/** SQL condition "sold" (Booked, not provisional) — for the pages that still aggregate in SQL. */
+function sales_sold_sql(string $a = 'r', ?PDO $db = null): string {
+    return "($a.status = 'Booked' AND NOT " . sales_prov_sql($a, $db) . ")";
+}
+
+/**
+ * Folder history of the requests that were _PROVISIONAL: [request_id => ['exit' => 'Y-m-d' last day it left
+ * _PROVISIONAL, 'paid' => 'Y-m-d' first day its folder had a payment tag on or after that exit | null]].
+ * Sources: timeline status_change bodies ("old name\n→ new name", invoice_service req_update_folder_status() and
+ * folder_service fs_rename_record(), group renames logged on every member) and ck_events renames of /001_Safari
+ * folders (scan included), matched to the requests by Dropbox id, folder name or group folder. The same rename seen
+ * twice (timeline + tracker) counts once. A move to _CANCELLED is not an exit. Cached per run; $fresh re-reads
+ * (after a rename in the same run).
+ */
+function sales_prov_history(PDO $db, bool $fresh = false): array {
+    static $cache = null;
+    if ($cache !== null && !$fresh) return $cache;
+    $ev = [];   // rid => [[at, old, new], ...]
+    $add = function (int $rid, string $at, string $old, string $new) use (&$ev) {
+        if ($rid > 0 && $at !== '' && $old !== '' && $new !== '') $ev[$rid][] = [$at, $old, $new];
     };
-    $isExit = fn(string $old, string $new) => sales_name_is_prov($old) && !sales_name_is_prov($new) && !sales_name_is_cancelled($new);
+    $tagLike = fn(string $c) => "($c LIKE '%PROVISIONAL%' OR $c LIKE '%DEPOSIT%' OR $c LIKE '%BALANCE%' OR $c LIKE '%PAID%')";
     try {
         $st = $db->query("SELECT request_id, event_at, body FROM request_timeline
-                          WHERE event_type = 'status_change' AND body LIKE '%PROVISIONAL%'");
+                          WHERE event_type = 'status_change' AND " . $tagLike('body'));
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $t) {
             $lines = explode("\n", str_replace("\r", '', (string)$t['body']));
             if (count($lines) < 2 || strpos($lines[1], '→') !== 0) continue;
-            $new = trim(substr($lines[1], strlen('→')));
-            if ($isExit(trim($lines[0]), $new)) $put((int)$t['request_id'], (string)$t['event_at']);
+            $add((int)$t['request_id'], (string)$t['event_at'], trim($lines[0]), trim(substr($lines[1], strlen('→'))));
         }
-    } catch (Throwable $e) { error_log('sales_prov_exits timeline: ' . $e->getMessage()); }
+    } catch (Throwable $e) { error_log('sales_prov_history timeline: ' . $e->getMessage()); }
     try {
-        $ev = $db->query("SELECT e.created_at, e.from_value, e.to_value, f.dropbox_id, f.folder_name
+        $ce = $db->query("SELECT e.created_at, e.from_value, e.to_value, f.dropbox_id, f.folder_name
                           FROM ck_events e JOIN ck_folders f ON f.id = e.ck_folder_id
-                          WHERE e.event = 'renamed' AND e.from_value LIKE '%PROVISIONAL%'")->fetchAll(PDO::FETCH_ASSOC);
-        $ev = array_values(array_filter($ev, fn($e) => $isExit((string)$e['from_value'], (string)$e['to_value'])));
-        if ($ev) {
+                          WHERE e.event = 'renamed' AND (e.from_value LIKE '%PROVISIONAL%' OR " . $tagLike('e.to_value') . ")")
+                 ->fetchAll(PDO::FETCH_ASSOC);
+        if ($ce) {
             $byId = $byName = [];
             $rq = $db->query("SELECT id, dropbox_id, practice_code, group_folder FROM requests WHERE status IN ('Booked','Provisional')");
             foreach ($rq->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -97,24 +154,52 @@ function sales_prov_exits(PDO $db): array {
                     if ($n !== '') $byName[$n][] = (int)$r['id'];
                 }
             }
-            foreach ($ev as $e) {
+            foreach ($ce as $e) {
                 $rids = array_merge($byId[(string)$e['dropbox_id']] ?? [],
                                     $byName[strtolower((string)$e['folder_name'])] ?? [],
                                     $byName[strtolower((string)$e['to_value'])] ?? []);
-                foreach (array_unique($rids) as $rid) $put($rid, (string)$e['created_at']);
+                foreach (array_unique($rids) as $rid) $add($rid, (string)$e['created_at'], trim((string)$e['from_value']), trim((string)$e['to_value']));
             }
         }
-    } catch (Throwable $e) { error_log('sales_prov_exits ck_events: ' . $e->getMessage()); }
-    return $cache = $out;
+    } catch (Throwable $e) { error_log('sales_prov_history ck_events: ' . $e->getMessage()); }
+    return $cache = sales_prov_history_walk($ev);
 }
 
-/** Sale date of a row of sales_rows(): exit from _PROVISIONAL when later than the confirmation, else confirmation date. */
-function sales_sale_date(array $r, array $exits): ?string {
+/** sales_prov_history() on a list of renames per request: [rid => [[at, old, new], ...]] (any order). */
+function sales_prov_history_walk(array $ev): array {
+    $out = [];
+    foreach ($ev as $rid => $list) {
+        usort($list, fn($a, $b) => strcmp($a[0], $b[0]));
+        $seen = [];
+        $exit = $paid = null;
+        foreach ($list as [$at, $old, $new]) {
+            $key = mb_strtolower(basename(str_replace('\\', '/', $old)) . '|' . basename(str_replace('\\', '/', $new)));
+            if (isset($seen[$key])) continue;   // the same rename from the other source
+            $seen[$key] = true;
+            $d = substr($at, 0, 10);
+            if (sales_name_is_prov($old) && !sales_name_is_prov($new) && !sales_name_is_cancelled($new)) {
+                $exit = $d;
+                $paid = sales_name_has_pay($new) ? $d : null;
+            } elseif ($exit !== null && $paid === null && !sales_name_is_prov($new) && sales_name_has_pay($new)) {
+                $paid = $d;
+            }
+        }
+        if ($exit !== null) $out[(int)$rid] = ['exit' => $exit, 'paid' => $paid];
+    }
+    return $out;
+}
+
+/**
+ * Sale date of a row of sales_rows(): for a booking that was provisional, the day its folder got a payment tag after
+ * its last _PROVISIONAL (else the day it left _PROVISIONAL), when later than the confirmation; else confirmation date.
+ */
+function sales_sale_date(array $r, array $hist): ?string {
     $conf = !empty($r['confirmation_date']) ? substr((string)$r['confirmation_date'], 0, 10) : null;
     if (!empty($r['provisional'])) return $conf;
-    $exit = $exits[(int)$r['id']] ?? null;
-    if ($exit === null) return $conf;
-    return ($conf === null || $exit > $conf) ? $exit : $conf;
+    $h = $hist[(int)$r['id']] ?? null;
+    if ($h === null) return $conf;
+    $sold = $h['paid'] ?? $h['exit'];
+    return ($conf === null || $sold > $conf) ? $sold : $conf;
 }
 
 /**
@@ -131,13 +216,13 @@ function sales_rows(PDO $db): array {
                       FROM requests r LEFT JOIN agencies a ON a.id = r.agency_id
                       WHERE r.status IN ('Booked','Provisional')
                         AND (r.practice_code NOT LIKE '%-STAFF%' OR r.practice_code IS NULL)");
-    $exits = sales_prov_exits($db);
+    $hist = sales_prov_history($db);
     $rows = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $r['provisional'] = sales_is_provisional($r);
+        $r['provisional'] = sales_is_provisional($r, $db);
         if ($r['status'] !== 'Booked' && !$r['provisional']) continue;
-        $r['sale_date'] = sales_sale_date($r, $exits);
-        $r['left_provisional'] = !$r['provisional'] ? ($exits[(int)$r['id']] ?? null) : null;
+        $r['sale_date'] = sales_sale_date($r, $hist);
+        $r['left_provisional'] = !$r['provisional'] && isset($hist[(int)$r['id']]) ? $r['sale_date'] : null;
         $r['net'] = ($r['channel'] ?? '') === 'agency' ? (string)($r['agency_type'] ?? '') : '';
         $rows[] = $r;
     }
@@ -264,8 +349,9 @@ function sales_report(PDO $db, array $opt): array {
         }
     }
     return ['from' => $from, 'to' => $to, 'basis' => $basis, 'include_provisional' => $inc,
-            'rule' => 'Provisional = Booked with folder _PROVISIONAL (or status Provisional): not sold unless include_provisional. '
-                    . ($basis === 'sale' ? 'Sold by sale date: the day the folder left _PROVISIONAL, else confirmation date; provisional by confirmation date.'
+            'rule' => 'Provisional = Booked with folder _PROVISIONAL (or status Provisional), or left _PROVISIONAL with no payment tag since '
+                    . '(e.g. _PROGRESS): not sold unless include_provisional. '
+                    . ($basis === 'sale' ? 'Sold by sale date: the day the folder got DEPOSIT / BALANCE / PAID after _PROVISIONAL, else confirmation date; provisional by confirmation date.'
                                          : 'By start date.'),
             'totals' => $both($per['sold'], $per['prov']),
             'by_seller' => $bySeller, 'by_network' => $byNet, 'by_channel' => $byCh, 'by_agency' => $byAgency,
