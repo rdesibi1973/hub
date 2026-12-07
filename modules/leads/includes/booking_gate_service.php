@@ -532,16 +532,27 @@ function bg_start_run(PDO $db, int $rid, ?int $userId, string $trigger = 'manual
            ->execute(array_values($f));
         return (int)$db->lastInsertId();
     };
-    try {
-        $bc = $grp ? bc_request($db, $rid, '', 'RECAP', true) : bc_request($db, $rid);
-    } catch (InvalidArgumentException $e) {
-        // The Calc cannot be read as it is: blocked at once (audience sales), nothing to send to the AI.
-        $own = req_folder_path($r);
-        $snap = ['customer' => $r['customer_name'], 'folder' => $grp && $own !== '' ? rtrim(dirname($own), '/\\') : $own, 'calc_error' => $e->getMessage(), 'group' => $grp];
-        $id = $ins(['request_id' => $rid, 'trigger_src' => $trigger, 'started_by' => $userId, 'owner_user_id' => $owner, 'started_at' => $now,
-                    'state' => 'running', 'folder' => $snap['folder'], 'snapshot_json' => json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
-        bg_finish_run($db, $id);
-        return bg_run($db, $id);
+    for ($try = 0; ; $try++) {
+        try {
+            $bc = $grp ? bc_request($db, $rid, '', 'RECAP', true) : bc_request($db, $rid);
+            break;
+        } catch (CalcFolderMissingException $e) {
+            // The folder is not at its path: usually renamed a moment ago outside the Hub (Java BackOffice / Explorer) and
+            // Dropbox has not finished syncing it (5 Dec 2026, Sandeman). Never a "no Calc" block: wait, look again by its
+            // id (folder_heal() asks Dropbox anew), and if it is still missing the run is not started (error to the caller).
+            if ($try >= 2) throw new RuntimeException($e->getMessage());
+            sleep(4);
+            folder_heal_forget($rid);
+            $r = bg_request($db, $rid) ?: $r;
+        } catch (InvalidArgumentException $e) {
+            // The Calc cannot be read as it is: blocked at once (audience sales), nothing to send to the AI.
+            $own = req_folder_path($r);
+            $snap = ['customer' => $r['customer_name'], 'folder' => $grp && $own !== '' ? rtrim(dirname($own), '/\\') : $own, 'calc_error' => $e->getMessage(), 'group' => $grp];
+            $id = $ins(['request_id' => $rid, 'trigger_src' => $trigger, 'started_by' => $userId, 'owner_user_id' => $owner, 'started_at' => $now,
+                        'state' => 'running', 'folder' => $snap['folder'], 'snapshot_json' => json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            bg_finish_run($db, $id);
+            return bg_run($db, $id);
+        }
     }
     $bc['services'] = bg_split_stays($bc['services']);
     $token = dropbox_get_access_token();

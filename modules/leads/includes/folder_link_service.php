@@ -142,6 +142,18 @@ function folder_locate(string $token, array $r, string $folder = ''): ?string {
     return ($parent !== '' && folder_is_booking_leaf(basename($parent))) ? $parent : null;
 }
 
+/** folder_heal()'s per-run cache (one Dropbox resolution per request per PHP run), by request id. */
+function &fl_heal_cache(): array {
+    static $c = [];
+    return $c;
+}
+
+/** Forget a request's cached folder_heal() result: the next call asks Dropbox again (a rename still syncing). */
+function folder_heal_forget(int $rid): void {
+    $c = &fl_heal_cache();
+    unset($c[$rid]);
+}
+
 /**
  * Self-heal a request's folder link. Returns the row, brought up to date when the folder moved (dropbox_url,
  * practice_code, group_folder, dropbox_id), with '_folder' => [
@@ -151,7 +163,7 @@ function folder_locate(string $token, array $r, string $folder = ''): ?string {
  * At most one Dropbox resolution per request per PHP run (cached). Never throws.
  */
 function folder_heal(PDO $db, string $token, array $r): array {
-    static $cache = [];
+    $cache = &fl_heal_cache();
     $rid = (int)($r['id'] ?? 0);
     if ($rid > 0 && isset($cache[$rid])) return array_merge($r, $cache[$rid]);
 

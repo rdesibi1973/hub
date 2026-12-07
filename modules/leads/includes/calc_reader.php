@@ -32,6 +32,15 @@ class CalcSheetException extends InvalidArgumentException {
 class CalcFileNotFoundException extends InvalidArgumentException {}
 
 /**
+ * The request's folder is not at its path in Dropbox (moved / renamed, or a rename made on a PC that Dropbox has not
+ * finished syncing): not the same as a folder without a Calc. 'dir' = the path looked at.
+ */
+class CalcFolderMissingException extends InvalidArgumentException {
+    public $dir = '';
+    public function __construct($msg, $dir = '') { parent::__construct($msg); $this->dir = $dir; }
+}
+
+/**
  * The sheets a user can pick: the pax sheets ("2PAX", "4PAX CONF", "2PAX Fabio Zanelli")
  * and RECAP, in workbook order; every sheet when none of them says PAX or RECAP.
  */
@@ -529,6 +538,13 @@ function calc_locate_request(string $token, array $r, string $file = ''): array 
         } catch (InvalidArgumentException $e) {
             if ($err === null) $err = $e;   // the request folder's message (it is the one to fix)
         }
+    }
+    // dropbox_list_files() lists a missing folder as empty: say so rather than "No *_Calc.xlsx".
+    $m = false;
+    try { if (function_exists('dropbox_get_metadata')) $m = dropbox_get_metadata($token, $dirs[0]); } catch (Exception $e) { /* keep the Calc message */ }
+    if ($m === null) {
+        throw new CalcFolderMissingException('Folder not found in Dropbox: ' . $dirs[0] . ' (moved or renamed — if it was renamed a moment ago,'
+            . ' Dropbox may still be syncing it: retry in a minute).', $dirs[0]);
     }
     if (count($dirs) > 1) {
         $msg = $err->getMessage() . ' Not in the group folder ' . $dirs[1] . ' either.';

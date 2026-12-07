@@ -139,7 +139,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   not on another participant's (`bg_member_scope()` in the run snapshot, applied in `bg_state()`). A new path that renames a private folder out of `_PROGRESS` calls `booking_gate_check()` first and refuses
   on `refused`. `_CANCELLED` only → `_PROGRESS`, or back to `/<year>/<Customer>(<Agency>-<Agent>)` as a quote (not Booked, not a group;
   callers pass `dest_path` — `bg_reopen_quote_ok()`; Agent API `reopen_cancelled`, request page "Reopen as quote", `folder_reopen_quote()`). GRP members (24 Nov 2026): one shared check on the group parent (Calc on RECAP + the parent's invoices/ / bookings/;
-  `bg_grp_member()`, `bg_group_rids()`, `bg_check_dir()`), a block over the pax is `group_block` until arrival − 60 days. Issue → blocking table `BG_ISSUES` (also in `docs/AGENT_API.md`). Enforced since 13 Nov 2026; `define('BOOKING_GATE_ENFORCE', false)` in includes/config.php = shadow mode (warns only).
+  `bg_grp_member()`, `bg_group_rids()`, `bg_check_dir()`), a block over the pax is `group_block` until arrival − 60 days. A folder not found at its path (rename outside the Hub still syncing) is `CalcFolderMissingException`, not "no Calc":
+  `bg_start_run()` waits, `folder_heal_forget()` + retries twice, else no run (7 Dec 2026). Issue → blocking table `BG_ISSUES` (also in `docs/AGENT_API.md`). Enforced since 13 Nov 2026; `define('BOOKING_GATE_ENFORCE', false)` in includes/config.php = shadow mode (warns only).
 - **Travel info** (Booked "✈ Travel info"; logic `includes/predeparture_service.php`, shared with the Agent API
   `predeparture_*`): pre-departure mail per language / country — Jambo, visa, NIC / ZIC, Ebola form. Agency bookings are written
   to the consultant "for your clients" (`predep_recipient()`, 1 Dec 2026). **Automatic** (1 Dec 2026, `predeparture_cron.php` from
