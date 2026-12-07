@@ -1,6 +1,6 @@
 ---
 name: staff-compensations
-description: Sales staff commissions (Anderson, Nuru, Asia, Daniela, Agustin): rules per seller and markup, the monthly calculation Claude does from the sellers' own lists and the Hub, where it is tracked, how to record what was paid.
+description: Sales staff commissions (Anderson, Nuru, Agustin, Asia, Daniela): rules per seller and markup (updated 7 Dec 2026), the monthly calculation Claude does from the sellers' own lists and the Hub, where it is tracked, how to record what was paid.
 ---
 
 # Staff compensations (sales commissions)
@@ -24,41 +24,50 @@ Memo: at the start create one `doing` memo (stable `ext_key` e.g. `work-commissi
 
 ## 2. General rules (all sellers)
 
+Rules decided by Roberto on 7 Dec 2026 (they confirm his mail "Sales team meeting minutes" of 17 Dec 2025 and the 2026 special offers). The previous version of this skill is archived in `docs/skills/archive/staff-compensations_rules-until-2026-12-07.md` (also in git history): use it only to see what applied before.
+
+- Commission depends only on the markup applied and on the lodges in the programme, never on the client's language or nationality.
 - When: the commission is paid as soon as the deposit has been received. A booking without the deposit stays in the list as "not yet received" and is paid in a later month, when the deposit arrives.
 - Base: the full invoice total of the booking (`get_invoice`), even though only the deposit has been paid. This is a big favour to the sales staff.
 - Cancellation: if the safari is later cancelled, the commission is recalculated on what the client actually paid (deposit / penalty kept). The difference already paid to the seller is deducted from their next commissions — show it in the report as a negative line on the original booking.
 - Markup: the one actually used for the price in the booking's Calc (`read_calc` doesn't return it: open the Calc; D1 = Markup %, D2 = Markup TO %; the effective markup is the one that gives F9 "Price to customer"). When F10 "Tot price" is below B9 (price lowered by hand), compute it as F10 / B7 (Total Costs) − 1: e.g. Blajco Nov 2026, D1 12% but 5,040 / 4,625 = 9% → no commission.
-- Minimum markup for any commission: 12%. Below 12% → no commission.
-- Agency bookings: Italian agencies follow the same rules as direct clients. Foreign agencies (non-Italian, e.g. Yeadim Travel, Ways of Africa): no commission. Also check who actually quoted and got the confirmation (agency mails in the sellers' mailboxes): a seller who takes over a booking confirmed by someone else does not get the commission (Roberto, 4 Dec 2026: Encounter Africa / Robison, confirmed to Micky, claimed by Anderson).
-- Seller = the agent in the folder name, e.g. `Name(Anderson-Drct)`, `Name(Agency-Anderson)`.
+- Agency bookings: Italian and foreign agencies follow the same table as direct clients (Roberto, 7 Dec 2026 — the old "no commission on foreign agencies" and "foreign agents 10% → 0.5%" rules no longer apply).
+- Seller = the agent in the folder name, e.g. `Name(Anderson-Drct)`, `Name(Agency-Anderson)`. A seller who takes over a booking already confirmed by another seller (folder already in `/001_Safari/`) does not get the commission (e.g. Encounter Africa / Robison, confirmed to Micky, later followed by Anderson). Check who actually quoted and got the confirmation (agency mails in the sellers' mailboxes).
+- Lowering the price of our lodges or of the jeep is the same as lowering the markup. Special agreements and discounts count only if confirmed in writing by Roberto or Greyson.
 - Roberto may make exceptions: when a booking doesn't fit, or the seller's figure differs from the rule, don't treat it as an error — list it and ask him.
 
 ## 3. Rules per seller
 
-### Anderson and Nuru
+### Anderson, Nuru and Agustin
 
-| Markup | With The Orangi Collection lodges | Without |
+Same table for all three (Agustin: only from his 6th booking of the month, see below).
+
+| Markup | With The Orangi Collection lodges at full price | Otherwise |
 |---|---|---|
-| 16% or more | 2% (1% if Orangi lodge prices were discounted) | 0.5% |
-| 12–15% | 1% | 0.5% |
-| below 12% | 0 | 0 |
+| 16% or more | 2% | 1% |
+| 14–15% | 1% | 0.5% |
+| 10–13% | 0.5% | 0.5% |
+| 8–9%, March–May offer (any lodges) | 0.5% | 0.5% |
+| below 10% outside March–May, or below 8% | 0 | 0 |
 
-- "With The Orangi Collection lodges" = all nights in Arusha, Manyara/Karatu and Serengeti Central are in our lodges: Arusha Explorers Lodge (Arusha), Ngorongoro Marera Mountain View Lodge (Manyara/Karatu), Serengeti Kifaru Tented Lodge and Serengeti Orangi River Luxury Lodge (Serengeti Central). Nights in other zones (Tarangire, Ndutu, North Serengeti, Zanzibar...) don't affect the condition. Check it night by night in the Calc.
-- Special lodge prices: Anderson and Nuru often lower the price of our lodges to close the sale; then a commission that would be 2% becomes 1%. Compare the ACCOMMODATION column (J) of each Orangi night with the minimum cost per double room per night:
+- The 10–13% band includes the 2026 special offer (10% markup, 0.5%), valid also in 2027. The 8% offer applies to safaris in March, April and May, with any lodges.
+- "With The Orangi Collection lodges at full price" = all nights in Arusha, Manyara/Karatu and Serengeti Central are in our lodges: Arusha Explorers Lodge (Arusha), Ngorongoro Marera Mountain View Lodge (Manyara/Karatu), Serengeti Kifaru Tented Lodge and Serengeti Orangi River Luxury Lodge (Serengeti Central), each costed in the Calc at no less than the price below. Nights in other zones (Tarangire, Ndutu, North Serengeti, Zanzibar...) don't affect the condition. Check it night by night in the Calc (ACCOMMODATION column J).
+- Full price, double room per night:
 
-  | Lodge | Minimum cost, double room / night |
-  |---|---|
-  | Arusha Explorers Lodge | 210 USD, HB (raised from 160 on 14 Oct 2026). 160 tolerated up to the November 2026 commissions; from the December 2026 commissions 210 applies (Roberto, 4 Dec 2026) |
-  | Ngorongoro Marera Mountain View Lodge | 250 USD, FB |
-  | Serengeti Kifaru Tented Lodge | 527 USD, FB |
-  | Serengeti Orangi River Luxury Lodge | 527 USD in FB or 640 USD in AI (see below) |
+  | Lodge | Rest of the year | March–May |
+  |---|---|---|
+  | Arusha Explorers Lodge | 210 USD HB (160 tolerated up to the November 2026 commissions; 210 from the December 2026 commissions) | 160 HB (120 BB) |
+  | Ngorongoro Marera Mountain View Lodge | 250 USD FB | 200 FB |
+  | Serengeti Kifaru Tented Lodge | 527 USD FB | 445 FB |
+  | Serengeti Orangi River Luxury Lodge | 527 FB (free upgrade from Kifaru, tolerated) or 640 AI or more | 500 FB |
 
-  - Serengeti Orangi River Luxury (Roberto, 4 Dec 2026): sellers may give it as a free upgrade instead of Kifaru in FB, or quote it higher in AI. Orangi quoted at 527 or more in FB → ok, not a special price. Orangi at 640 or more in AI → ok. Orangi in AI below 640 → special price: find out where and by how much (which booking, rate used) and list it for Roberto. The old rule "Orangi at the Kifaru rate (527) = special price" no longer applies.
-  - Lower than the minimum → special price → 1%.
+  - In March–May the discounted prices count as full price.
+  - Orangi in AI below 640 → special price: find out where and by how much and list it for Roberto.
+  - Lower than the table → special price → the "Otherwise" column.
   - Calc formulas are per room (e.g. `=527*$B$1/2` = 527 per double room). Other room types (single, triple): compare per person.
   - When unsure, list it and ask Roberto.
 - Trekking: 1%. Trekking + safari in one booking: 1% on the trekking part, the safari part follows the table above (e.g. Ruzzier Oct 2026: =2255*3*0.01+(3525-2255)*3*0.02).
-- Examples (Oct 2026): Boccale (Aug 2027, markup 12%, Orangi at Kifaru rate) → by rule 1% (August is high season and shouldn't be sold at such low prices), paid at 2% as an exception (verbal agreement with Anderson). Vella (Orangi at 610) kept at 2% as an exception.
+- August: from 1 to 20 August, safaris with an Italian-speaking guide are not sold below 18% markup.
 
 ### Asia, Alessia, Daniela
 
@@ -78,7 +87,7 @@ Bookings already in progress before then keep the old rule: 2% agency / 4% direc
 
 ### Agustin
 
-0.5%, only on safaris sold after the first 5 in the month. Counting: Hub "Booked" date, calendar month (1st to last day), a booking without the deposit paid does not count. The Booked date is the request's `confirmation_date` (`request_resume`); the month written next to a booking in a list ("Oct booking") is not reliable. In the report, write next to each booking the date it was confirmed in the Hub and its position in that month (e.g. "confirmed 16 Nov, 1st in November - no comm") (Roberto, 4 Dec 2026: Saruni had paid 0.5% on all 7 November bookings).
+Full salary when he reaches 5 bookings in the month; from the 6th booking of the month onwards he gets commission with the Anderson / Nuru / Agustin table above (markup + lodges) (Roberto, 7 Dec 2026). Counting: Hub "Booked" date, calendar month (1st to last day), a booking without the deposit paid does not count. The Booked date is the request's `confirmation_date` (`request_resume`); the month written next to a booking in a list ("Oct booking") is not reliable. In the report, write next to each booking the date it was confirmed in the Hub and its position in that month (e.g. "confirmed 16 Nov, 1st in November - no comm") (Roberto, 4 Dec 2026: Saruni had paid 0.5% on all 7 November bookings).
 
 ## 4. Monthly calculation
 
