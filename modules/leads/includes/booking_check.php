@@ -24,9 +24,10 @@ const BC_OWN_LODGES = '/\b(orangi|marera|kifaru|arusha explorers?)\b/i';
  * ACTIVITY DESC items handled in-house, not booked with a supplier: Maasai visits, Napuro
  * waterfalls and Lake Eyasi activities are arranged by the safari guide, Olduvai is paid
  * with the Ngorongoro permit. Hampers (anywhere in the item, e.g. "Christmas hampers") need no voucher
- * or invoice (Roberto, 28 Nov 2026).
+ * or invoice (Roberto, 28 Nov 2026). A WMA fee on its own ("WMA", "Burunge WMA fees") is paid by the office like a park fee:
+ * no booking or receipt (Roberto, 7 Dec 2026, Sandeman); a WMA walk / night drive stays a supplier activity.
  */
-const BC_INTERNAL = '/^(emergency|medi ?vac|amref|lunch ?box|hot lunch|picnic|gates?\b|paid\b|maa?sai|olduvai|oldupai|napuro|(lake )?eyasi|(cathedral )?church visit|(short )?city tour|ok$|-+$)|\bhampers?\b/i';
+const BC_INTERNAL = '/^((\w+ )?wma( (conservation |entry )?fees?)?\s*$|emergency|medi ?vac|amref|lunch ?box|hot lunch|picnic|gates?\b|paid\b|maa?sai|olduvai|oldupai|napuro|(lake )?eyasi|(cathedral )?church visit|(short )?city tour|ok$|-+$)|\bhampers?\b/i';
 
 // BC_GUIDE_ACTIVITY: activities organised by the safari guide (town tour, bomas, Mto wa Mbu, Materuni, Eyasi…), shared
 // with the Booking follow-up.
