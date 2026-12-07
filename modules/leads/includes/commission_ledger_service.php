@@ -22,7 +22,9 @@
  *    month of that date. Networks: basis travel (start date, default) or deposit, period = quarter.
  *  - Seller lines need "Approved by Roberto" to be paid; the amount follows rate × base unless he set the amount.
  *    Base changes > 1 % after approval, cancellation, seller reassigned → to_review.
- *  - Agustin: 0.5 % only after his first 5 bookings with deposit in the confirmation calendar month (cl_agustin_recount()).
+ *  - Anderson / Nuru ('orangi') and Agustin from his 6th booking: the seller table of 7 Dec 2026 (cl_table_rate(): markup
+ *    band × our lodges at full price; 8–9 % with the safari in March–May = offer rate). Italian and foreign agencies alike.
+ *  - Agustin: nothing for his first 5 bookings with deposit in the confirmation calendar month, then the table (cl_agustin_recount()).
  *  - Fixed fees (Daniela 500 USD / month "Salary", Lamprati 1,800 EUR / semester) = 'fixed' lines made by cl_fixed_run();
  *    "Rinvia" moves one to the next period (cl_fixed_postpone()).
  *  - Payments per beneficiary, any currency (fx as written: USD per EUR, TSH per USD), allocated FIFO by payable_from
@@ -97,32 +99,41 @@ function cl_can_see(): bool {
 /** Default rules (skill staff-compensations §2–3). Stored as JSON in commission_settings 'rules'; admin edits it. */
 function cl_default_settings(): array {
     return [
-        'min_markup'   => 12,
-        'orangi'       => ['high_markup' => 16, 'with_high' => 2, 'with_high_special' => 1, 'with_mid' => 1, 'without' => 0.5],
+        'min_markup'   => 12,                        // 'scale' / 'manual' sellers only (the seller table has its own bands)
+        // Seller table of 7 Dec 2026 (Anderson, Nuru, Agustin from the 6th): [from markup %, our lodges at full price, otherwise].
+        // Markup rounded as the Calc shows it (whole %). Below the lowest band: offer_mar_may when the safari starts in one of
+        // its months and the markup is >= from_markup, else 0.
+        'bands'        => [[16, 2, 1], [14, 1, 0.5], [10, 0.5, 0.5]],
+        'offer_mar_may'=> ['from_markup' => 8, 'rate' => 0.5, 'months' => [3, 4, 5]],
+        'orangi'       => [],                        // rule of the old skill (until 7 Dec 2026), no longer read
         'scale'        => [[25, 4], [21, 3], [18, 2], [12, 1]],
         'scale_from'   => '2026-10-13',              // requests received before: old rule
         'scale_old'    => ['agency' => 2, 'direct' => 4],
         'trekking_rate'=> 1,
-        'agustin'      => ['rate' => 0.5, 'free_first' => 5],
+        'agustin'      => ['free_first' => 5],       // from the 6th booking with deposit in the month: the seller table
         'manual_price_tolerance' => 1.0,             // % below the Calc price = price lowered by hand
         'base_change_review'     => 1.0,             // % change after approval → to_review
-        // Minimum cost per DOUBLE room per night (per person = half). 'tolerated': lower minimum accepted for
-        // bookings confirmed up to 'until' (AEL 160 up to the Nov 2026 commissions).
+        // Minimum cost per DOUBLE room per night (per person = half). 'min_mar_may': in March–May (offer_mar_may.months,
+        // by the night's date); 'min_ai' when the hotel text says AI; 'min_bb_mar_may' when it says BB in March–May.
+        // 'tolerated' (optional): [{until: confirmation date, min}] lower minimum accepted up to that date.
         'lodges' => [
-            ['key' => 'ael',    'label' => 'Arusha Explorers Lodge', 'match' => 'arusha\s*explorers', 'zone' => 'arusha', 'min' => 210,
-             'tolerated' => [['until' => '2026-11-30', 'min' => 160]]],
-            ['key' => 'marera', 'label' => 'Ngorongoro Marera Mountain View Lodge', 'match' => 'marera', 'zone' => 'karatu', 'min' => 250],
-            ['key' => 'kifaru', 'label' => 'Serengeti Kifaru Tented Lodge', 'match' => 'kifaru', 'zone' => 'serengeti', 'min' => 527],
-            ['key' => 'orangi', 'label' => 'Serengeti Orangi River Luxury Lodge', 'match' => 'orangi', 'zone' => 'serengeti', 'min' => 527, 'min_ai' => 640],
+            ['key' => 'ael',    'label' => 'Arusha Explorers Lodge', 'match' => 'arusha\s*explorers', 'zone' => 'arusha', 'min' => 160,
+             'min_mar_may' => 160, 'min_bb_mar_may' => 120],
+            ['key' => 'marera', 'label' => 'Ngorongoro Marera Mountain View Lodge', 'match' => 'marera', 'zone' => 'karatu', 'min' => 250, 'min_mar_may' => 200],
+            ['key' => 'kifaru', 'label' => 'Serengeti Kifaru Tented Lodge', 'match' => 'kifaru', 'zone' => 'serengeti', 'min' => 527, 'min_mar_may' => 445],
+            ['key' => 'orangi', 'label' => 'Serengeti Orangi River Luxury Lodge', 'match' => 'orangi', 'zone' => 'serengeti', 'min' => 527, 'min_ai' => 640,
+             'min_mar_may' => 500],
         ],
         'ai_match'        => '\bAI\b|all[\s-]*incl',
+        'bb_match'        => '\bBB\b|bed\s*(?:&|and)\s*breakfast',
         // Overnight place (last segment of PARK/OVERNIGHT, or the hotel text) → zone of the Orangi condition.
         'zone_outside'    => 'ndutu|north|kogatende|lobo|mara\b|tarangire|natron|eyasi|zanzibar|znz|pemba|mafia|dar|nairobi|kenya|ruaha|nyerere|selous|lake|home',
         'zone_arusha'     => 'arusha|usa\s*river|kili',
         'zone_karatu'     => 'karatu|manyara|ngorongoro|crater|oldeani',
         'zone_serengeti'  => 'serengeti|seronera|central',
         'trek_match'      => 'machame|marangu|lemosho|rongai|umbwe|shira|barafu|kibo|horombo|mandara|uhuru|mount\s*meru|mt\.?\s*meru|miriakamba|saddle\s*hut|trek',
-        'foreign_agency_match' => 'yeadim|ways\s*of\s*africa|encounter\s*africa',
+        // Foreign agencies follow the same table since 7 Dec 2026: kept for old saved rules, never read.
+        'foreign_agency_match' => '',
     ];
 }
 
@@ -131,7 +142,19 @@ function cl_settings(PDO $db): array {
     $st = $db->prepare("SELECT v FROM commission_settings WHERE k = 'rules'");
     $st->execute();
     $v = json_decode((string)$st->fetchColumn(), true);
-    return is_array($v) ? array_replace(cl_default_settings(), $v) : cl_default_settings();
+    return cl_settings_merge(is_array($v) ? $v : []);
+}
+
+/** Saved rules over the defaults; a saved lodge gets the default keys it lacks (e.g. min_mar_may added on 7 Dec 2026). */
+function cl_settings_merge(array $saved): array {
+    $def = cl_default_settings();
+    $out = array_replace($def, $saved);
+    $byKey = [];
+    foreach ($def['lodges'] as $l) $byKey[$l['key']] = $l;
+    foreach ($out['lodges'] as $i => $l) {
+        if (isset($l['key'], $byKey[$l['key']])) $out['lodges'][$i] = $l + $byKey[$l['key']];
+    }
+    return $out;
 }
 
 /** Save the rules (JSON object). Returns [ok, error]. */
@@ -140,7 +163,7 @@ function cl_settings_save(PDO $db, $rules): array {
     if (!is_array($rules)) return [false, 'rules must be a JSON object.'];
     $unknown = array_diff(array_keys($rules), array_keys(cl_default_settings()));
     if ($unknown) return [false, 'Unknown keys: ' . implode(', ', $unknown)];
-    foreach (['zone_outside', 'zone_arusha', 'zone_karatu', 'zone_serengeti', 'trek_match', 'foreign_agency_match', 'ai_match'] as $k) {
+    foreach (['zone_outside', 'zone_arusha', 'zone_karatu', 'zone_serengeti', 'trek_match', 'foreign_agency_match', 'ai_match', 'bb_match'] as $k) {
         if (isset($rules[$k]) && @preg_match('/' . $rules[$k] . '/i', '') === false) return [false, $k . ' is not a valid pattern.'];
     }
     $db->prepare("REPLACE INTO commission_settings (k, v, updated_at, updated_by) VALUES ('rules', ?, ?, ?)")
@@ -435,13 +458,15 @@ function cl_calc_markup(array $c, array $set): array {
 
 /**
  * Orangi condition night by night: every night in Arusha, Manyara/Karatu, Serengeti Central in our lodges;
- * each of our nights against the minimum cost (per person = room minimum / 2). $confDate decides the tolerated minimum.
- * Returns condition, special, uncertain[], ai_low[], trek_nights, nights[].
+ * each of our nights against the minimum cost (per person = room minimum / 2): min_mar_may for a night in March–May
+ * (offer_mar_may.months), min_ai / min_bb_mar_may by the hotel text. $confDate decides the tolerated minimum.
+ * Returns condition, special (= some night below the minimum), uncertain[], ai_low[], trek_nights, nights[].
  */
 function cl_orangi_check(array $c, array $set, string $confDate): array {
     $out = ['condition' => true, 'special' => false, 'uncertain' => [], 'ai_low' => [], 'trek_nights' => 0, 'zone_nights' => 0, 'nights' => []];
     $pax = (float)($c['pax'] ?: 0);
     $re = function ($k) use ($set) { return '/' . $set[$k] . '/i'; };
+    $mm = array_map('intval', $set['offer_mar_may']['months'] ?? [3, 4, 5]);
     foreach ($c['nights'] as $n) {
         $hotel = trim((string)$n['hotel']);
         $segs = preg_split('/\s*-\s*/', trim((string)$n['place']));
@@ -453,10 +478,14 @@ function cl_orangi_check(array $c, array $set, string $confDate): array {
         if ($lodge) {
             $row['zone'] = $lodge['zone']; $row['lodge'] = $lodge['key'];
             $out['zone_nights']++;
+            $marMay = !empty($n['date']) && in_array((int)substr((string)$n['date'], 5, 2), $mm, true);
             $min = (float)$lodge['min'];
+            if ($marMay && isset($lodge['min_mar_may'])) $min = (float)$lodge['min_mar_may'];
+            if ($marMay && isset($lodge['min_bb_mar_may']) && !empty($set['bb_match']) && preg_match($re('bb_match'), $hotel)) $min = (float)$lodge['min_bb_mar_may'];
             foreach ($lodge['tolerated'] ?? [] as $t) if ($confDate <= $t['until']) $min = min($min, (float)$t['min']);
             $ai = !empty($lodge['min_ai']) && preg_match($re('ai_match'), $hotel);
             if ($ai) $min = (float)$lodge['min_ai'];
+            $row['season'] = $marMay ? 'mar_may' : 'year';
             $pp = ($n['j'] !== null && $pax > 0) ? $n['j'] / $pax : null;
             if ($pp === null && $n['j_formula'] && preg_match('/^=\s*([\d.]+)\s*\*\s*\$?B\$?1\s*(\/\s*2)?\s*$/i', $n['j_formula'], $m)) {
                 $pp = !empty($m[2]) ? (float)$m[1] / 2 : (float)$m[1];
@@ -489,6 +518,58 @@ function cl_orangi_check(array $c, array $set, string $confDate): array {
     return $out;
 }
 
+/** First night date of the Calc (Y-m-d), else the request's start date. Decides the March–May offer. */
+function cl_safari_start(?array $calc, array $r): ?string {
+    foreach ($calc['nights'] ?? [] as $n) if (!empty($n['date'])) return (string)$n['date'];
+    $s = substr((string)($r['start_date'] ?? ''), 0, 10);
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $s) ? $s : null;
+}
+
+/**
+ * Seller table of 7 Dec 2026 (rules 'orangi' = Anderson / Nuru, and Agustin from his 6th booking): the band of the markup
+ * rounded as the Calc shows it (whole %), column "our lodges at full price" (every night in Arusha, Manyara / Karatu,
+ * Central Serengeti in our lodges at no less than the minimum) or "otherwise"; below the lowest band, the March–May offer
+ * (safari start in offer_mar_may.months, markup >= from_markup), else 0. All-trekking Calc = trekking_rate.
+ * Returns rate, reasons[], review[], orangi (snapshot for proposal_json), band, offer.
+ */
+function cl_table_rate(array $calc, array $set, float $m, ?string $start, string $conf): array {
+    $o = cl_orangi_check($calc, $set, $conf);
+    $full = $o['condition'] && !$o['special'];
+    $mr = (float)round($m);
+    $bands = $set['bands'];
+    usort($bands, function ($a, $b) { return $b[0] <=> $a[0]; });
+    $offer = $set['offer_mar_may'];
+    $inOffer = $start !== null && in_array((int)substr($start, 5, 2), array_map('intval', $offer['months'] ?? []), true);
+    $reasons = []; $review = []; $band = null; $isOffer = false;
+    foreach ($bands as $b) if ($mr >= (float)$b[0]) { $band = $b; break; }
+    $lodgeTxt = $full ? 'our lodges at full price' : ($o['condition'] ? 'our lodges below the minimum price' : 'not all nights in our lodges');
+    if ($band) {
+        $rate = (float)($full ? $band[1] : $band[2]);
+        $reasons[] = 'markup ' . $m . '% (band ' . $band[0] . '%+), ' . $lodgeTxt . ' → ' . $rate . '%';
+    } elseif ($inOffer && $mr >= (float)$offer['from_markup']) {
+        $rate = (float)$offer['rate']; $isOffer = true;
+        $reasons[] = 'markup ' . $m . '%, safari starting ' . $start . ' (March–May offer) → ' . $rate . '%';
+    } else {
+        $rate = 0.0;
+        $low = $bands ? end($bands)[0] : 0;
+        $reasons[] = 'markup ' . $m . '% below ' . $low . '%' . ($inOffer ? ' and ' . $offer['from_markup'] . '%' : ($start ? ' outside March–May' : ''))
+                   . ': no commission';
+    }
+    // The lodge column matters only when the two columns differ.
+    $matters = $band && (float)$band[1] !== (float)$band[2];
+    foreach ($o['nights'] as $n) if ($n['below']) $reasons[] = 'below the minimum: ' . ($n['date'] ?: '?') . ' ' . $n['hotel'] . ' ' . $n['pp'] . ' pp < ' . $n['min_pp'];
+    if ($matters) {
+        foreach ($o['ai_low'] as $x) $review[] = 'Orangi River AI below the minimum: ' . $x;
+        foreach ($o['uncertain'] as $x) $review[] = $x;
+    }
+    if ($o['trek_nights']) {
+        if ($o['trek_nights'] === count($calc['nights'])) { $rate = (float)$set['trekking_rate']; $reasons[] = 'trekking → ' . $rate . '%'; }
+        else $review[] = 'trekking + safari: ' . $set['trekking_rate'] . '% on the trekking part, the rest by the table — set the amount';
+    }
+    return ['rate' => $rate, 'reasons' => $reasons, 'review' => $review, 'band' => $band ? $band[0] : null, 'offer' => $isOffer,
+            'orangi' => ['condition' => $o['condition'], 'special' => $o['special'], 'full_price' => $full, 'nights' => $o['nights'], 'trek_nights' => $o['trek_nights']]];
+}
+
 /**
  * Proposal for a seller line. $calc = cl_calc_read() result or null (not read). Returns rate (null = unknown),
  * status proposed|to_review, reasons[], snap (markup, Orangi, …).
@@ -498,11 +579,7 @@ function cl_seller_proposal(PDO $db, array $ben, array $r, ?array $calc, array $
     $reasons = []; $review = []; $rate = null;
     $snap = ['rule' => $ben['rule'], 'calc_read' => $calc !== null && empty($calc['group']), 'confirmation_date' => $r['confirmation_date'] ?? null];
     $conf = (string)($r['confirmation_date'] ?? '') ?: date('Y-m-d');
-    $agency = !empty($r['agency_id']) ? comm_agency($db, (int)$r['agency_id']) : null;
-    $agName = $agency['nome'] ?? '';
-    if ($agName !== '' && preg_match('/' . $set['foreign_agency_match'] . '/i', $agName . ' ' . ($agency['short_name'] ?? ''))) {
-        return ['rate' => 0.0, 'status' => 'proposed', 'reasons' => ['foreign agency (' . $agName . '): no commission'], 'snap' => $snap + ['foreign_agency' => true]];
-    }
+    // Italian and foreign agencies follow the same rules since 7 Dec 2026 (no foreign-agency exclusion).
     if ($money['mixed'] || $money['currency'] !== 'USD') $review[] = 'invoice in ' . ($money['mixed'] ? 'several currencies' : $money['currency']) . ': check the base';
     $m = null;
     if ($calc === null) $review[] = 'Calc not read: set the rate by hand';
@@ -515,7 +592,8 @@ function cl_seller_proposal(PDO $db, array $ben, array $r, ?array $calc, array $
         if ($m === null) $review[] = 'markup not found in the Calc (D1)';
         if ($mk['manual_price']) $review[] = 'price lowered by hand: effective markup ' . $m . '% (F10 / B7 − 1)';
     }
-    if ($m !== null && $m < (float)$set['min_markup'] - 0.05) {
+    $table = in_array($ben['rule'], ['orangi', 'agustin'], true);
+    if (!$table && $m !== null && $m < (float)$set['min_markup'] - 0.05) {
         $reasons[] = 'markup ' . $m . '% < ' . $set['min_markup'] . '%: no commission';
         $rate = 0.0;
     } elseif ($ben['rule'] === 'manual') {
@@ -531,26 +609,21 @@ function cl_seller_proposal(PDO $db, array $ben, array $r, ?array $calc, array $
             $reasons[] = 'markup ' . $m . '% → ' . $rate . '%';
         }
     } elseif ($ben['rule'] === 'orangi' && $m !== null) {
-        $o = cl_orangi_check($calc, $set, $conf);
-        $snap['orangi'] = ['condition' => $o['condition'], 'special' => $o['special'], 'nights' => $o['nights'], 'trek_nights' => $o['trek_nights']];
-        $or = $set['orangi'];
-        if ($o['condition']) {
-            $rate = $m >= (float)$or['high_markup'] - 0.05 ? (float)($o['special'] ? $or['with_high_special'] : $or['with_high']) : (float)$or['with_mid'];
-            $reasons[] = 'markup ' . $m . '%, Orangi lodges' . ($o['special'] ? ' (special price)' : '') . ' → ' . $rate . '%';
-        } else {
-            $rate = (float)$or['without'];
-            $reasons[] = 'markup ' . $m . '%, not all nights in our lodges → ' . $rate . '%';
-        }
-        foreach ($o['nights'] as $n) if ($n['below']) $reasons[] = 'special price: ' . ($n['date'] ?: '?') . ' ' . $n['hotel'] . ' ' . $n['pp'] . ' pp < ' . $n['min_pp'];
-        foreach ($o['ai_low'] as $x) $review[] = 'Orangi River AI below the minimum: ' . $x;
-        foreach ($o['uncertain'] as $x) $review[] = $x;
-        if ($o['trek_nights']) {
-            if ($o['trek_nights'] === count($calc['nights'])) { $rate = (float)$set['trekking_rate']; $reasons[] = 'trekking → ' . $rate . '%'; }
-            else $review[] = 'trekking + safari: ' . $set['trekking_rate'] . '% on the trekking part, the rest by the table — set the amount';
-        }
+        $t = cl_table_rate($calc, $set, $m, cl_safari_start($calc, $r), $conf);
+        $rate = $t['rate'];
+        $snap['orangi'] = $t['orangi'];
+        $snap += ['band' => $t['band'], 'offer_mar_may' => $t['offer']];
+        $reasons = array_merge($reasons, $t['reasons']);
+        $review = array_merge($review, $t['review']);
     } elseif ($ben['rule'] === 'agustin') {
-        $rate = 0.0;   // cl_agustin_recount() sets it once the deposit is in
-        $reasons[] = 'Agustin: ' . $set['agustin']['rate'] . '% only after the first ' . $set['agustin']['free_first'] . ' bookings with deposit in the month';
+        $rate = 0.0;   // cl_agustin_recount() sets table_rate from his (free_first + 1)-th booking with deposit in the month
+        $reasons[] = 'Agustin: nothing for the first ' . $set['agustin']['free_first'] . ' bookings with deposit in the month, then the seller table';
+        if ($m !== null) {
+            $t = cl_table_rate($calc, $set, $m, cl_safari_start($calc, $r), $conf);
+            $snap['orangi'] = $t['orangi'];
+            $snap += ['table_rate' => $t['rate'], 'table_reasons' => $t['reasons'], 'table_review' => $t['review'], 'band' => $t['band'], 'offer_mar_may' => $t['offer']];
+            $reasons[] = 'from the ' . ((int)$set['agustin']['free_first'] + 1) . 'th: ' . implode('; ', $t['reasons']);
+        }
     }
     $status = $review ? 'to_review' : 'proposed';
     return ['rate' => $rate, 'status' => $status, 'reasons' => array_merge($reasons, $review), 'snap' => $snap + ['review' => $review]];
@@ -905,7 +978,8 @@ function cl_clawback_set(PDO $db, array $parent, string $key, float $amount, arr
 
 /**
  * Agustin's bookings confirmed in $month (YYYY-MM): ordered by confirmation date, those with a deposit get a position;
- * from the (free_first + 1)-th on the rate is agustin.rate, before 0. A line whose rate changes after approval → to_review.
+ * from the (free_first + 1)-th on the rate is the seller table's (proposal table_rate), before 0. A line whose rate
+ * changes after approval → to_review.
  */
 function cl_agustin_recount(PDO $db, int $benId, string $month): void {
     if (!preg_match('/^\d{4}-\d{2}$/', $month)) return;
@@ -925,12 +999,25 @@ function cl_agustin_recount(PDO $db, int $benId, string $month): void {
         if ($dep) $pos++;
         if (!$line || (int)$line['manual_amount']) continue;
         $p = cl_json($line['proposal_json']);
-        $markupOk = !isset($p['markup']) || $p['markup'] === null || (float)$p['markup'] >= (float)cl_settings($db)['min_markup'] - 0.05;
-        $rate = ($dep && $pos > (int)$set['free_first'] && $markupOk) ? (float)$set['rate'] : 0.0;
+        $counts = $dep && $pos > (int)$set['free_first'];
         $label = $dep ? $pos . '° in ' . date('F Y', strtotime($month . '-01')) . ' (confirmed ' . date('j M', strtotime($r['confirmation_date'])) . ')'
                       : 'deposit not received: not counted yet';
         $upd = [];
         if (($p['position'] ?? null) !== $label) { $p['position'] = $label; $upd['proposal_json'] = $p; }
+        // From the (free_first + 1)-th: the seller table rate worked out at the proposal (cl_table_rate()).
+        $tableRate = isset($p['table_rate']) && $p['table_rate'] !== null ? (float)$p['table_rate'] : null;
+        if ($counts) {
+            $notes = $tableRate === null ? ['beyond the first ' . (int)$set['free_first'] . ': table rate unknown (Calc not read, or line made before 7 Dec 2026) — set the rate']
+                                         : (array)($p['table_review'] ?? []);
+            $new = array_values(array_diff($notes, (array)($p['review'] ?? [])));
+            if ($new) {
+                $p['review'] = array_merge((array)($p['review'] ?? []), $new);
+                $upd['proposal_json'] = $p;
+                if ($line['status'] === 'proposed') $upd['status'] = 'to_review';
+            }
+            if ($tableRate === null) { if ($upd) cl_line_update($db, (int)$line['id'], $upd); continue; }
+        }
+        $rate = $counts ? $tableRate : 0.0;
         if ($line['rate'] === null || abs((float)$line['rate'] - $rate) > 0.0001) {
             $upd['rate'] = $rate;
             if ($line['status'] === 'approved') {

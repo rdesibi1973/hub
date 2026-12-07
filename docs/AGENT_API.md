@@ -315,8 +315,11 @@ by hand; Alessia, remaining files) and networks (Promoservice, Lamprati, Elena �
   month "Salary", Lamprati 1,800 EUR / semester; made by the nightly cron), `clawback` (negative: commission already paid on a booking
   later cancelled / reduced, deducted from the next payments), `opening`, `adjustment`. Amounts in the line's own `currency` (`amount`, `base`).
 - **Sellers:** rate proposed from the Calc (skill staff-compensations §2–3; markup D1/D2, `F10 < B9` = price lowered by hand → markup
-  F10/B7 − 1; Orangi condition night by night; scale; trekking 1 %; foreign agency / markup < 12 % → 0; Agustin 0.5 % after his first 5
-  bookings with deposit in the month, `position`); `status` `proposed` / `to_review` (with `review[]` reasons) until **approved by Roberto**
+  F10/B7 − 1). Anderson / Nuru (`orangi`) and Agustin from his 6th booking with deposit in the month (`position`; the first 5 → 0): seller
+  table of 7 Dec 2026 — markup rounded to the whole % as the Calc shows it, bands `16+` 2 % / 1 %, `14–15` 1 % / 0.5 %, `10–13` 0.5 %
+  (column "our lodges at full price": every night in Arusha / Karatu / Central Serengeti in our lodges at or above the minimum, March–May
+  minimums by night date, else "otherwise"); 8–9 % with the safari starting in March–May → 0.5 %; else 0; trekking 1 %. Italian and
+  foreign agencies alike (no exclusion since 7 Dec 2026). Scale sellers (Asia, Daniela): scale, markup < 12 % → 0. `status` `proposed` / `to_review` (with `review[]` reasons) until **approved by Roberto**
   (`approved_by`, `approved_at`). Payable from the first payment > 0 (or a DEPOSIT / BALANCE / PAID tag), period = that month.
   No rates for bookings confirmed before go-live.
 - **Networks:** rate of the frozen split, auto-approved (not when cancelled or warned); payable by start date (`basis` travel, default —
@@ -350,8 +353,10 @@ List with `rule` (`orangi|scale|agustin|manual|network`), `cadence`, `basis`, `p
 fixed_from, agent_id, referrer_id, note, active` → `{beneficiary, changes}`.
 
 #### `commission_settings` (GET / POST D)
-GET → `rules` (min markup, Orangi lodges and minimums, scale, trekking, Agustin, foreign-agency pattern…) + `defaults`. POST `rules{}`
-(whole object, known keys only) saves.
+GET → `rules` (`bands` `[[from %, our lodges, otherwise], …]`, `offer_mar_may {from_markup, rate, months}`, `lodges[]` with `min` /
+`min_mar_may` / `min_ai` / `min_bb_mar_may`, `min_markup` (scale sellers only), scale, trekking, `agustin {free_first}`…) + `defaults`.
+`orangi` and `foreign_agency_match` are old keys, no longer read. A saved lodge lacking a default key gets it from the defaults.
+POST `rules{}` (whole object, known keys only) saves.
 
 #### `commission_set` (POST D)
 `line_id*` + any of `rate` (%; amount follows rate × base), `amount` (fixed by hand; `null` = back to rate × base), `status`

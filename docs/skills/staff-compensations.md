@@ -34,6 +34,7 @@ Rules decided by Roberto on 7 Dec 2026 (they confirm his mail "Sales team meetin
 - Agency bookings: Italian and foreign agencies follow the same table as direct clients (Roberto, 7 Dec 2026 — the old "no commission on foreign agencies" and "foreign agents 10% → 0.5%" rules no longer apply).
 - Seller = the agent in the folder name, e.g. `Name(Anderson-Drct)`, `Name(Agency-Anderson)`. A seller who takes over a booking already confirmed by another seller (folder already in `/001_Safari/`) does not get the commission (e.g. Encounter Africa / Robison, confirmed to Micky, later followed by Anderson). Check who actually quoted and got the confirmation (agency mails in the sellers' mailboxes).
 - Lowering the price of our lodges or of the jeep is the same as lowering the markup. Special agreements and discounts count only if confirmed in writing by Roberto or Greyson.
+- The seller's job is to sell in the interest of Savannah, which pays salaries, commissions and all the costs (Roberto, 7 Dec 2026).
 - Roberto may make exceptions: when a booking doesn't fit, or the seller's figure differs from the rule, don't treat it as an error — list it and ask him.
 
 ## 3. Rules per seller
@@ -56,7 +57,7 @@ Same table for all three (Agustin: only from his 6th booking of the month, see b
 
   | Lodge | Rest of the year | March–May |
   |---|---|---|
-  | Arusha Explorers Lodge | 210 USD HB (160 tolerated up to the November 2026 commissions; 210 from the December 2026 commissions) | 160 HB (120 BB) |
+  | Arusha Explorers Lodge | 160 USD HB accepted for the commission, but sellers are expected to quote it at 210 HB at least (Roberto, 7 Dec 2026) | 160 HB (120 BB) |
   | Ngorongoro Marera Mountain View Lodge | 250 USD FB | 200 FB |
   | Serengeti Kifaru Tented Lodge | 527 USD FB | 445 FB |
   | Serengeti Orangi River Luxury Lodge | 527 FB (free upgrade from Kifaru, tolerated) or 640 AI or more | 500 FB |

@@ -4727,7 +4727,7 @@ try {
         agent_out(['dry_run' => empty($in['confirm'])] + $res + (empty($in['confirm']) ? ['message' => 'Dry run — nothing saved. Resend with "confirm": true.'] : []));
     }
 
-    // Seller-rate rules (min markup, Orangi lodges, scale, trekking, Agustin, foreign agencies…): GET = read; POST rules{} = save (confirm).
+    // Seller-rate rules (bands, March–May offer, our lodges' minimums, scale, trekking, Agustin…): GET = read; POST rules{} = save (confirm).
     case 'commission_settings': {
         require_once __DIR__ . '/includes/commission_ledger_service.php';
         cl_schema($db);

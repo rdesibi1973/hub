@@ -186,7 +186,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   commissions goes to the request timeline (staff read it): changes go to `commission_audit`. Lines made by `cl_on_confirm()` (bs_confirm_commit,
   gi_import; a new path that books a request calls it), kept current by `cl_sync_request()` (end of `sync_request_value()`, status changes),
   `cl_on_reassign()`, `cl_on_rollback()`, nightly `cl_cron_daily()` in ck_cron.php (fixed fees). Seller rates proposed from the Calc
-  (`cl_seller_proposal()`, rules editable in `commission_settings`), approved by Roberto; networks auto-approved. The old `commission_pct` /
+  (`cl_seller_proposal()`; Anderson / Nuru / Agustin from his 6th = seller table of 7 Dec 2026, `cl_table_rate()`, foreign agencies
+  alike; rules editable in `commission_settings`), approved by Roberto; networks auto-approved. The old `commission_pct` /
   `commission_usd` / `SHOW_COMMISSIONS` displays are gone.
 - **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
   from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):
