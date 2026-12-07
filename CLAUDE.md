@@ -181,7 +181,7 @@ outdated — this file wins where they disagree (PHP version, local lint).
   parent's for operations tags). Duplicate agencies: `agency_merge()` (Agent API `merge_agency`; moves requests + contacts, deactivates, sets
   `agencies.merged_into` so the old tag still finds the kept agency — a new lookup by short name / tag calls `agency_merged_target()`).
 - **Commissions ledger** (5 Dec 2026; logic `modules/leads/includes/commission_ledger_service.php`, page `commission_ledger.php` = menu / Reports →
-  💰 Commissioni (opens on sellers month by month, `cl_monthly_summary()` / Agent API `commissions_monthly`; `commissions.php` = network report per booking, linked from it), Agent API `commissions_ledger` / `commission_set` / `_approve` / `_fixed_postpone` / `_line_add` / `_payment_add` / …, migration 094 —
+  💰 Commissions (opens on sellers month by month, `cl_monthly_summary()` / Agent API `commissions_monthly`; `commissions.php` = network report per booking, linked from it), Agent API `commissions_ledger` / `commission_set` / `_approve` / `_fixed_postpone` / `_line_add` / `_payment_add` / …, migration 094 —
   tables also by `cl_schema()`): sellers + networks, **admin only** — every page / export / AJAX checks `cl_can_see()` server-side, and nothing about
   commissions goes to the request timeline (staff read it): changes go to `commission_audit`. Lines made by `cl_on_confirm()` (bs_confirm_commit,
   gi_import; a new path that books a request calls it), kept current by `cl_sync_request()` (end of `sync_request_value()`, status changes),

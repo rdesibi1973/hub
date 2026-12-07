@@ -61,7 +61,7 @@ include 'includes/header.php';
 ?>
 <div class="page-header">
   <div>
-    <h2><a href="commission_ledger.php" style="font-size:.8rem;font-weight:400">← 💰 Commissioni</a><br>Network: report per pratica</h2>
+    <h2><a href="commission_ledger.php" style="font-size:.8rem;font-weight:400">← 💰 Commissions</a><br>Networks: report per booking</h2>
     <div class="sub">Commercial referrers per booking — split frozen at confirmation (consultant → agency default). Base = invoices − credit notes<?= ' · ' ?>Promoservice: no commission on cancellation penalties.</div>
   </div>
 </div>

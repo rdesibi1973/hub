@@ -2,7 +2,7 @@
 /**
  * commission_ledger_service.php — the commissions ledger: what is due, approved, paid and carried over for the
  * sellers (Anderson, Nuru, Agustin, Asia, Daniela, Alessandra, Alessia) and the networks (Promoservice, Lamprati,
- * Elena; commercial_referrers). Shared by commission_ledger.php (Reports → 💰 Commissioni), the hooks in
+ * Elena; commercial_referrers). Shared by commission_ledger.php (Reports → 💰 Commissions), the hooks in
  * booking_service.php / invoice_service.php / reassign_service.php, ck_cron.php and the Agent API
  * (commissions_ledger, commission_set, commission_approve, commission_fixed_postpone, commission_payment_add,
  * commission_line_add, commission_beneficiaries, commission_beneficiary_save, commission_settings, commission_network_backfill).
@@ -838,7 +838,7 @@ function cl_on_reassign(PDO $db, int $rid, int $fromAgent, int $toAgent): void {
         $st->execute([$rid]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $l) {
             $p = cl_json($l['proposal_json']);
-            $p['review'][] = 'venditore cambiato (agent ' . $fromAgent . ' → ' . $toAgent . '): chi subentra non prende la commissione';
+            $p['review'][] = 'seller changed (agent ' . $fromAgent . ' → ' . $toAgent . '): whoever takes over gets no commission';
             cl_line_update($db, (int)$l['id'], ['status' => 'to_review', 'proposal_json' => $p]);
             cl_audit($db, 'seller_changed', ['line_id' => (int)$l['id'], 'request_id' => $rid], ['from' => $fromAgent, 'to' => $toAgent]);
         }
@@ -905,7 +905,7 @@ function cl_sync_request(PDO $db, int $rid, string $why = ''): void {
             // Cancellation: first time seen → to_review; penalty flag decides the commission.
             if ($cancelled && !(int)$l['cancelled']) {
                 $upd['cancelled'] = 1;
-                $review[] = 'cancelled: penalty kept ' . number_format($money['kept'], 2) . ' — tick off "Nessuna commissione sulla penale" if it is commissionable';
+                $review[] = 'cancelled: penalty kept ' . number_format($money['kept'], 2) . ' — tick off "No commission on the penalty" if it is commissionable';
             } elseif (!$cancelled && (int)$l['cancelled']) {
                 $upd['cancelled'] = 0;
             }
@@ -1639,7 +1639,7 @@ function cl_xlsx_from_rows(array $rows): string {
     $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
     $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-        . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Commissioni" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Commissions" sheetId="1" r:id="rId1"/></sheets></workbook>');
     $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
     $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' . $xml . '</sheetData></worksheet>');

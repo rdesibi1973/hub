@@ -1,6 +1,6 @@
 <?php
 /**
- * commission_ledger.php — 💰 Commissioni: the commissions ledger (sellers + networks), ADMIN ONLY.
+ * commission_ledger.php — 💰 Commissions: the commissions ledger (sellers + networks), ADMIN ONLY.
  * Opens on "Venditori — mese per mese" (view=month, cl_monthly_summary(): per month and seller amount, approved / to approve,
  * paid, to pay; a cell links to the detail); view=network the same per network period; view=detail = the lines below.
  * Per beneficiary and period: da approvare, da pagare (this period + carried over), in attesa, pagato; Approve / Edit /
@@ -12,7 +12,7 @@ require_once 'config.php';
 require_once __DIR__ . '/includes/commission_ledger_service.php';
 requireLogin();
 if (!cl_can_see()) { header('Location: requests.php'); exit; }   // server-side: no commission data for any other role
-$pageTitle = 'Commissioni';
+$pageTitle = 'Commissions';
 $db = db();
 cl_schema($db);
 
@@ -31,7 +31,7 @@ $self   = function (array $extra = []) use ($period, $benSel) {
 // ── POST actions (PRG) ───────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
-        flash('Sessione scaduta: ricarica la pagina e riprova.', 'error');
+        flash('Session expired: reload the page and try again.', 'error');
         header('Location: ' . $self());
         exit;
     }
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         switch ($act) {
             case 'approve':  $res = cl_line_set($db, $lid, ['status' => 'approved'] + (trim((string)($_POST['note'] ?? '')) !== '' ? ['note' => $_POST['note']] : [])); break;
             case 'hold':     $res = cl_line_set($db, $lid, ['status' => 'on_hold'] + (trim((string)($_POST['note'] ?? '')) !== '' ? ['note' => $_POST['note']] : [])); break;
-            case 'reject':   $res = cl_line_set($db, $lid, ['status' => 'rejected', 'note' => ($_POST['note'] ?? '') ?: 'Nessuna commissione']); break;
+            case 'reject':   $res = cl_line_set($db, $lid, ['status' => 'rejected', 'note' => ($_POST['note'] ?? '') ?: 'No commission']); break;
             case 'review':   $res = cl_line_set($db, $lid, ['status' => 'to_review']); break;
             case 'edit':
                 $f = ['note' => $_POST['note'] ?? null];
@@ -95,7 +95,7 @@ if (in_array($_GET['format'] ?? '', ['xlsx', 'xlsx_clean'], true)) {
     $clean = $_GET['format'] === 'xlsx_clean';
     $led = cl_ledger($db, $period, $benSel ?: null, $clean ? '' : 'all');
     $bin = cl_xlsx_from_rows(cl_export_table($led, $clean));
-    $nm = 'commissioni_' . ($benSel && isset($bens[$benSel]) ? preg_replace('/[^A-Za-z0-9]/', '', $bens[$benSel]['name']) . '_' : '') . $period . ($clean ? '_estratto' : '') . '.xlsx';
+    $nm = 'commissions_' . ($benSel && isset($bens[$benSel]) ? preg_replace('/[^A-Za-z0-9]/', '', $bens[$benSel]['name']) . '_' : '') . $period . ($clean ? '_extract' : '') . '.xlsx';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $nm . '"');
     header('Cache-Control: no-cache, no-store');
@@ -108,8 +108,8 @@ $sum = $view === 'detail' ? null : cl_monthly_summary($db, $view === 'network' ?
 $open = (string)($_GET['open'] ?? '');
 $money = function ($v, $cur = '') { return ($v < 0 ? '−' : '') . number_format(abs((float)$v), 2) . ($cur !== '' && $cur !== 'USD' ? ' ' . $cur : ''); };
 $pct = function ($v) { return $v === null ? '—' : rtrim(rtrim(number_format((float)$v, 3, '.', ''), '0'), '.') . '%'; };
-$statusLbl = ['proposed' => 'proposta', 'to_review' => 'da verificare', 'approved' => 'approvata', 'on_hold' => 'sospesa', 'rejected' => 'nessuna'];
-$stateLbl = ['waiting' => 'in attesa', 'payable' => 'da pagare', 'paid' => 'pagata'];
+$statusLbl = ['proposed' => 'proposed', 'to_review' => 'to check', 'approved' => 'approved', 'on_hold' => 'on hold', 'rejected' => 'none'];
+$stateLbl = ['waiting' => 'waiting', 'payable' => 'to pay', 'paid' => 'paid'];
 // Period choices: last 14 months + quarters of this and last year.
 $periods = [];
 for ($i = -1; $i < 14; $i++) $periods[] = date('Y-m', strtotime(date('Y-m-01') . ' -' . $i . ' months'));
@@ -162,16 +162,16 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
 
 <div class="page-header">
   <div>
-    <h2>💰 Commissioni</h2>
-    <div class="sub"><?php if ($view === 'detail'): ?>Dettaglio <?= h($period) ?> (<?= h(date('d M Y', strtotime($led['from']))) ?> – <?= h(date('d M Y', strtotime($led['to']))) ?>)<?php else: ?><?= $view === 'network' ? 'Network per periodo' : 'Venditori mese per mese' ?><?php endif; ?> · solo admin</div>
+    <h2>💰 Commissions</h2>
+    <div class="sub"><?php if ($view === 'detail'): ?>Detail <?= h($period) ?> (<?= h(date('d M Y', strtotime($led['from']))) ?> – <?= h(date('d M Y', strtotime($led['to']))) ?>)<?php else: ?><?= $view === 'network' ? 'Networks by period' : 'Sellers month by month' ?><?php endif; ?> · admin only</div>
   </div>
 </div>
 
 <div class="cl-tabs">
-  <a href="commission_ledger.php" class="<?= $view === 'month' ? 'on' : '' ?>">📅 Venditori — mese per mese</a>
-  <a href="commission_ledger.php?view=network" class="<?= $view === 'network' ? 'on' : '' ?>">🤝 Network — per periodo</a>
-  <a href="<?= h($self()) ?>" class="<?= $view === 'detail' ? 'on' : '' ?>">📋 Dettaglio righe, approvazioni e pagamenti</a>
-  <a href="commissions.php" title="Promoservice / Lamprati / Elena: report per pratica dallo split congelato, referrer e backfill">Network: report per pratica ↗</a>
+  <a href="commission_ledger.php" class="<?= $view === 'month' ? 'on' : '' ?>">📅 Sellers — month by month</a>
+  <a href="commission_ledger.php?view=network" class="<?= $view === 'network' ? 'on' : '' ?>">🤝 Networks — by period</a>
+  <a href="<?= h($self()) ?>" class="<?= $view === 'detail' ? 'on' : '' ?>">📋 Detail: lines, approvals, payments</a>
+  <a href="commissions.php" title="Promoservice / Lamprati / Elena: report per booking from the frozen split, referrers and backfill">Networks: report per booking ↗</a>
 </div>
 
 <?php if ($view !== 'detail'):
@@ -181,24 +181,24 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
       foreach ($byCur as $cur => $c) {
           $cls = abs($c['amount']) < 0.01 && $c['lines'] ? 'zero' : ($c['to_approve'] >= 0.01 || $c['on_hold'] >= 0.01 ? 'todo' : (abs($c['open']) >= 0.01 ? ($future ? 'later' : 'due') : 'paid'));
           $o .= '<div class="cm-c cm-' . $cls . '"><b>' . $money($c['amount'], $cur) . '</b>';
-          if ($c['to_approve'] >= 0.01) $o .= '<div class="cm-todo-t">⏳ da approvare ' . $money($c['to_approve'], $cur) . ($c['review'] ? ' <span title="da verificare">⚠' . $c['review'] . '</span>' : '') . '</div>';
-          if ($c['on_hold'] >= 0.01) $o .= '<div class="cm-todo-t">⏸ sospese ' . $money($c['on_hold'], $cur) . '</div>';
-          if (abs($c['approved']) >= 0.01) $o .= '<div>✓ approvate ' . $money($c['approved'], $cur) . '</div>';
-          if (abs($c['paid']) >= 0.01) $o .= '<div>💸 pagate ' . $money($c['paid'], $cur) . ($c['last_paid'] ? ' <span class="cm-d">' . h(date('j M', strtotime($c['last_paid']))) . '</span>' : '') . '</div>';
-          if (abs($c['open']) >= 0.01) $o .= $future ? '<div class="cm-later-t">matura più avanti · ' . $money($c['open'], $cur) . '</div>'
-                         : '<div class="cm-open">da pagare ' . $money($c['open'], $cur) . '</div>';
-          elseif ($cls === 'paid') $o .= '<div class="cm-ok">✔ tutto pagato</div>';
-          elseif ($cls === 'zero') $o .= '<div class="cm-d">' . $c['lines'] . ' pratic' . ($c['lines'] > 1 ? 'he' : 'a') . ' a 0</div>';
+          if ($c['to_approve'] >= 0.01) $o .= '<div class="cm-todo-t">⏳ to approve ' . $money($c['to_approve'], $cur) . ($c['review'] ? ' <span title="to check">⚠' . $c['review'] . '</span>' : '') . '</div>';
+          if ($c['on_hold'] >= 0.01) $o .= '<div class="cm-todo-t">⏸ on hold ' . $money($c['on_hold'], $cur) . '</div>';
+          if (abs($c['approved']) >= 0.01) $o .= '<div>✓ approved ' . $money($c['approved'], $cur) . '</div>';
+          if (abs($c['paid']) >= 0.01) $o .= '<div>💸 paid ' . $money($c['paid'], $cur) . ($c['last_paid'] ? ' <span class="cm-d">' . h(date('j M', strtotime($c['last_paid']))) . '</span>' : '') . '</div>';
+          if (abs($c['open']) >= 0.01) $o .= $future ? '<div class="cm-later-t">due later · ' . $money($c['open'], $cur) . '</div>'
+                         : '<div class="cm-open">to pay ' . $money($c['open'], $cur) . '</div>';
+          elseif ($cls === 'paid') $o .= '<div class="cm-ok">✔ all paid</div>';
+          elseif ($cls === 'zero') $o .= '<div class="cm-d">' . $c['lines'] . ' booking' . ($c['lines'] > 1 ? 's' : '') . ' at 0</div>';
           $o .= '</div>';
       }
       return '<a class="cm-a" href="' . h($href) . '">' . $o . '</a>';
   };
   $plabel = function ($p) use ($sum) {
-      if ($p === 'waiting') return 'In attesa<div class="cm-d">deposito / viaggio non ancora</div>';
-      if ($p === 'older') return 'Precedenti<div class="cm-d">solo aperto / da approvare</div>';
+      if ($p === 'waiting') return 'Waiting<div class="cm-d">no deposit / travel yet</div>';
+      if ($p === 'older') return 'Earlier<div class="cm-d">only open / to approve</div>';
       $r = cl_period_range($p);
       $lbl = preg_match('/^\d{4}-\d{2}$/', $p) ? ucfirst(date('F Y', strtotime($p . '-01'))) : $p;
-      return h($lbl) . ($p === $sum['current'] ? '<div class="cm-d">in corso</div>' : ($r && $r[0] > date('Y-m-d') ? '<div class="cm-d">futuro</div>' : ''));
+      return h($lbl) . ($p === $sum['current'] ? '<div class="cm-d">current</div>' : ($r && $r[0] > date('Y-m-d') ? '<div class="cm-d">future</div>' : ''));
   };
   $detailHref = function ($p, $bid = 0) {
       $q = ['view' => 'detail', 'period' => in_array($p, ['waiting', 'older'], true) ? date('Y-m') : $p];
@@ -218,21 +218,21 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
 <div class="cl-card">
   <form method="GET" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.78rem;margin-bottom:8px">
     <input type="hidden" name="view" value="<?= h($view) ?>">
-    <label>Ultimi <select name="months" onchange="this.form.submit()"><?php foreach ([6, 12, 24] as $n): ?><option value="<?= $n ?>" <?= $n === $nMonths ? 'selected' : '' ?>><?= $n ?></option><?php endforeach; ?></select> mesi</label>
-    <span class="cm-legend"><span class="cm-c cm-todo">da approvare</span> <span class="cm-c cm-due">approvate, da pagare</span> <span class="cm-c cm-paid">pagate</span> <span class="cm-c cm-later">matura più avanti</span> <span class="cm-c cm-zero">a 0</span></span>
+    <label>Last <select name="months" onchange="this.form.submit()"><?php foreach ([6, 12, 24] as $n): ?><option value="<?= $n ?>" <?= $n === $nMonths ? 'selected' : '' ?>><?= $n ?></option><?php endforeach; ?></select> months</label>
+    <span class="cm-legend"><span class="cm-c cm-todo">to approve</span> <span class="cm-c cm-due">approved, to pay</span> <span class="cm-c cm-paid">paid</span> <span class="cm-c cm-later">due later</span> <span class="cm-c cm-zero">at 0</span></span>
   </form>
   <div style="font-size:.72rem;color:var(--grey-mid);margin-bottom:8px">
-    <?= $view === 'network' ? 'Ogni network nel suo periodo (trimestre / mese) secondo data di viaggio o deposito.' : 'Mese = mese del deposito (quando la commissione matura).' ?>
-    Clic su una casella = le righe di quel mese, con Approva / Modifica / Registra pagamento.
+    <?= $view === 'network' ? 'Each network in its own period (quarter / month), by travel or deposit date.' : 'Month = month of the deposit (when the commission becomes due).' ?>
+    Click a box = the lines of that month, with Approve / Edit / Record payment.
   </div>
-  <?php if (!$sum['beneficiaries']): ?><div style="color:var(--grey-mid)">Nessun beneficiario.</div><?php else: ?>
+  <?php if (!$sum['beneficiaries']): ?><div style="color:var(--grey-mid)">No beneficiary.</div><?php else: ?>
   <div style="overflow-x:auto">
   <table class="cl-t cm-t">
-    <thead><tr><th><?= $view === 'network' ? 'Periodo' : 'Mese' ?></th>
-      <?php foreach ($sum['beneficiaries'] as $b): ?><th><a href="<?= h($detailHref(date('Y-m'), $b['id'])) ?>"><?= h($b['name']) ?></a><?= $b['active'] ? '' : ' <span class="cm-d">(inattivo)</span>' ?></th><?php endforeach; ?>
-      <th>Totale</th></tr></thead>
+    <thead><tr><th><?= $view === 'network' ? 'Period' : 'Month' ?></th>
+      <?php foreach ($sum['beneficiaries'] as $b): ?><th><a href="<?= h($detailHref(date('Y-m'), $b['id'])) ?>"><?= h($b['name']) ?></a><?= $b['active'] ? '' : ' <span class="cm-d">(inactive)</span>' ?></th><?php endforeach; ?>
+      <th>Total</th></tr></thead>
     <tbody>
-      <tr class="cm-sum"><td><b>Adesso</b><div class="cm-d">da pagare oggi · da approvare</div></td>
+      <tr class="cm-sum"><td><b>Now</b><div class="cm-d">to pay today · to approve</div></td>
         <?php $allDue = []; $allApp = [];
         foreach ($sum['beneficiaries'] as $bid => $b): ?><td>
           <?php $any = false; foreach (($dueNow[$bid] ?? []) as $cur => $v): if (abs($v) < 0.01) continue; $any = true; $allDue[$cur] = ($allDue[$cur] ?? 0) + $v; ?><div class="cm-open" style="font-size:.85rem"><?= $money($v, $cur) ?></div><?php endforeach; ?>
@@ -241,7 +241,7 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
         <td><?php foreach ($allDue as $cur => $v): ?><div class="cm-open" style="font-size:.85rem"><?= $money($v, $cur) ?></div><?php endforeach; ?>
             <?php foreach ($allApp as $cur => $v): ?><div class="cm-todo-t">⏳ <?= $money($v, $cur) ?></div><?php endforeach; ?></td>
       </tr>
-      <?php if (!$sum['periods']): ?><tr><td colspan="<?= count($sum['beneficiaries']) + 2 ?>" style="color:var(--grey-mid)">Nessuna commissione nel periodo.</td></tr><?php endif; ?>
+      <?php if (!$sum['periods']): ?><tr><td colspan="<?= count($sum['beneficiaries']) + 2 ?>" style="color:var(--grey-mid)">No commission in the period.</td></tr><?php endif; ?>
       <?php foreach ($sum['periods'] as $p):
         $r = cl_period_range($p); $future = $p === 'waiting' || ($r && $r[0] > date('Y-m-d')); ?>
       <tr<?= $p === $sum['current'] ? ' class="cm-cur"' : '' ?>>
@@ -261,20 +261,20 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
 <div class="cl-card">
   <form method="GET" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;font-size:.8rem">
     <input type="hidden" name="view" value="detail">
-    <label>Periodo<br><select name="period" onchange="this.form.submit()" style="padding:5px 8px">
+    <label>Period<br><select name="period" onchange="this.form.submit()" style="padding:5px 8px">
       <?php foreach ($periods as $p): ?><option value="<?= h($p) ?>" <?= $p === $period ? 'selected' : '' ?>><?= h($p) ?></option><?php endforeach; ?>
     </select></label>
-    <label>Beneficiario<br><select name="ben" onchange="this.form.submit()" style="padding:5px 8px">
-      <option value="">Tutti</option>
+    <label>Beneficiary<br><select name="ben" onchange="this.form.submit()" style="padding:5px 8px">
+      <option value="">All</option>
       <?php foreach ($bens as $b): ?><option value="<?= $b['id'] ?>" <?= $benSel === $b['id'] ? 'selected' : '' ?>><?= h($b['name']) ?><?= $b['active'] ? '' : ' (inactive)' ?></option><?php endforeach; ?>
     </select></label>
-    <a class="btn btn-outline btn-sm" href="<?= h($self(['format' => 'xlsx'])) ?>">⬇ Excel (interno)</a>
-    <a class="btn btn-outline btn-sm" href="<?= h($self(['format' => 'xlsx_clean'])) ?>" title="Per Promoservice / Lamprati: senza note né markup">⬇ Excel (estratto)</a>
+    <a class="btn btn-outline btn-sm" href="<?= h($self(['format' => 'xlsx'])) ?>">⬇ Excel (internal)</a>
+    <a class="btn btn-outline btn-sm" href="<?= h($self(['format' => 'xlsx_clean'])) ?>" title="For Promoservice / Lamprati: no notes, no markup">⬇ Excel (extract)</a>
   </form>
   <div style="font-size:.72rem;color:var(--grey-mid);margin-top:8px">
-    Venditori: maturano col deposito, mese del deposito, base = totale fatture − note di credito, pagabili solo se approvate.
-    Network: trimestre, data di viaggio (o deposito), approvate in automatico salvo cancellazioni / avvisi.
-    Da pagare = righe maturate fino alla fine del periodo e non ancora pagate (anche dei periodi prima).
+    Sellers: due with the deposit, month of the deposit, base = invoices − credit notes, payable only once approved.
+    Networks: quarter, travel date (or deposit), approved automatically except cancellations / warnings.
+    To pay = lines due up to the end of the period and not paid yet (earlier periods included).
   </div>
 </div>
 
@@ -286,53 +286,53 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
 <div class="cl-card" id="b<?= $bid ?>">
   <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline">
     <div style="font-weight:800;font-size:1rem"><?= h($b['name']) ?>
-      <span style="font-weight:400;font-size:.74rem;color:var(--grey-mid)"><?= h($b['kind'] === 'seller' ? 'venditore · ' . $b['rule'] . ' · mensile' : 'network · ' . ($b['cadence'] === 'quarterly' ? 'trimestrale' : 'mensile') . ' · ' . ($b['basis'] === 'travel' ? 'data viaggio' : 'deposito')) ?> · paga in <?= h($b['pay_currency']) ?></span></div>
-    <a href="<?= h($self(['ben' => $bid])) ?>" style="font-size:.74rem">solo <?= h($b['name']) ?></a>
+      <span style="font-weight:400;font-size:.74rem;color:var(--grey-mid)"><?= h($b['kind'] === 'seller' ? 'seller · ' . $b['rule'] . ' · monthly' : 'network · ' . ($b['cadence'] === 'quarterly' ? 'quarterly' : 'monthly') . ' · ' . ($b['basis'] === 'travel' ? 'travel date' : 'deposit')) ?> · paid in <?= h($b['pay_currency']) ?></span></div>
+    <a href="<?= h($self(['ben' => $bid])) ?>" style="font-size:.74rem">only <?= h($b['name']) ?></a>
   </div>
   <div class="cl-tot">
     <?php foreach ($g['totals'] ?: ['USD' => ['to_approve' => 0, 'due' => 0, 'carried' => 0, 'waiting' => 0, 'paid_in_period' => 0]] as $cur => $t): ?>
-      <div>Da approvare <b><?= $money($t['to_approve'], $cur) ?></b></div>
-      <div>Da pagare <b style="color:var(--red)"><?= $money($t['due'], $cur) ?></b><?= abs($t['carried']) >= 0.01 ? ' <span style="color:var(--grey-mid)">(di cui riportato ' . $money($t['carried'], $cur) . ')</span>' : '' ?></div>
-      <div>In attesa <b><?= $money($t['waiting'], $cur) ?></b></div>
-      <div>Pagato nel periodo <b><?= $money($t['paid_in_period'], $cur) ?></b></div>
+      <div>To approve <b><?= $money($t['to_approve'], $cur) ?></b></div>
+      <div>To pay <b style="color:var(--red)"><?= $money($t['due'], $cur) ?></b><?= abs($t['carried']) >= 0.01 ? ' <span style="color:var(--grey-mid)">(of which carried over ' . $money($t['carried'], $cur) . ')</span>' : '' ?></div>
+      <div>Waiting <b><?= $money($t['waiting'], $cur) ?></b></div>
+      <div>Paid in the period <b><?= $money($t['paid_in_period'], $cur) ?></b></div>
     <?php endforeach; ?>
     <?php foreach ($g['balance'] as $cur => $bal): if ($bal['on_account'] >= 0.01): ?>
-      <div>Acconto non allocato <b><?= $money($bal['on_account'], $cur) ?></b></div>
+      <div>Unallocated on account <b><?= $money($bal['on_account'], $cur) ?></b></div>
     <?php endif; endforeach; ?>
   </div>
 
   <?php
-  $sections = ['to_approve' => 'Da approvare', 'due' => 'Da pagare', 'waiting' => 'In attesa (deposito / viaggio non ancora)', 'paid_lines' => 'Pagate nel periodo'];
+  $sections = ['to_approve' => 'To approve', 'due' => 'To pay', 'waiting' => 'Waiting (no deposit / travel yet)', 'paid_lines' => 'Paid in the period'];
   foreach ($sections as $sk => $slabel): if (!$g[$sk]) continue; ?>
   <div class="cl-sec"><?= h($slabel) ?> (<?= count($g[$sk]) ?>)
     <?php if ($sk === 'to_approve'): $ok = array_values(array_filter($g[$sk], function ($l) { return $l['status'] === 'proposed' && $l['rate'] !== null; })); if ($ok): ?>
-      <form method="POST" style="display:inline;margin-left:8px" onsubmit="return confirm('Approvare le <?= count($ok) ?> proposte senza avvisi?')">
+      <form method="POST" style="display:inline;margin-left:8px" onsubmit="return confirm('Approve the <?= count($ok) ?> proposals without warnings?')">
         <input type="hidden" name="action" value="approve_all"><input type="hidden" name="anchor" value="b<?= $bid ?>">
         <?php foreach ($ok as $l): ?><input type="hidden" name="ids[]" value="<?= (int)$l['id'] ?>"><?php endforeach; ?>
-        <button class="btn btn-outline btn-sm" style="font-size:.68rem;padding:1px 8px">Approva le <?= count($ok) ?> proposte</button>
+        <button class="btn btn-outline btn-sm" style="font-size:.68rem;padding:1px 8px">Approve the <?= count($ok) ?> proposals</button>
       </form>
     <?php endif; endif; ?>
   </div>
   <table class="cl-t">
-    <thead><tr><th>Pratica</th><th>Agenzia</th><th>Conferma</th><th class="n">Fattura</th><th>Dep.</th><th class="n">Markup</th><th>Orangi</th><th>Prezzo sp.</th>
-      <th class="n">Base</th><th class="n">%</th><th class="n">Importo</th><th class="n">Aperto</th><th>Stato</th><th>Motivi / note</th><th></th></tr></thead>
+    <thead><tr><th>Booking</th><th>Agency</th><th>Confirmed</th><th class="n">Invoice</th><th>Dep.</th><th class="n">Markup</th><th>Our lodges</th><th>Below min.</th>
+      <th class="n">Base</th><th class="n">%</th><th class="n">Amount</th><th class="n">Open</th><th>Status</th><th>Reasons / notes</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($g[$sk] as $l): $eid = 'e' . $l['id']; ?>
       <tr id="l<?= (int)$l['id'] ?>"<?= $l['cancelled'] ? ' style="background:#fff7f7"' : '' ?>>
         <td><?php if ($l['request_id']): ?><a href="request_view.php?id=<?= (int)$l['request_id'] ?>"><?= h((string)($l['folder'] ?: $l['customer'] ?: '#' . $l['request_id'])) ?></a><?php if ($l['group_folder']): ?><div class="cl-why"><?= h($l['group_folder']) ?></div><?php endif; ?>
-            <?php else: ?><strong><?= h(['fixed' => 'Fisso', 'opening' => 'Saldo iniziale', 'adjustment' => 'Rettifica', 'clawback' => 'Recupero'][$l['kind']] ?? $l['kind']) ?></strong> <?= h((string)$l['period']) ?><?php endif; ?>
-            <?php if ($l['kind'] === 'clawback'): ?><div class="cl-why">recupero su cancellazione (riga <?= (int)$l['parent_line_id'] ?>)</div><?php endif; ?>
+            <?php else: ?><strong><?= h(['fixed' => 'Fixed', 'opening' => 'Opening balance', 'adjustment' => 'Adjustment', 'clawback' => 'Clawback'][$l['kind']] ?? $l['kind']) ?></strong> <?= h((string)$l['period']) ?><?php endif; ?>
+            <?php if ($l['kind'] === 'clawback'): ?><div class="cl-why">clawback on cancellation (line <?= (int)$l['parent_line_id'] ?>)</div><?php endif; ?>
             <?php if ($l['position']): ?><div class="cl-why"><?= h($l['position']) ?></div><?php endif; ?></td>
         <td><?= h((string)$l['agency']) ?></td>
-        <td style="white-space:nowrap"><?= h((string)$l['confirmation_date']) ?><?php if ($l['start_date']): ?><div class="cl-why">viaggio <?= h($l['start_date']) ?></div><?php endif; ?></td>
-        <td class="n"><?= $l['invoice_total'] !== null ? $money($l['invoice_total']) : '' ?><?= $l['credit_notes'] ? '<div class="cl-why">NC −' . $money($l['credit_notes']) . '</div>' : '' ?></td>
+        <td style="white-space:nowrap"><?= h((string)$l['confirmation_date']) ?><?php if ($l['start_date']): ?><div class="cl-why">travel <?= h($l['start_date']) ?></div><?php endif; ?></td>
+        <td class="n"><?= $l['invoice_total'] !== null ? $money($l['invoice_total']) : '' ?><?= $l['credit_notes'] ? '<div class="cl-why">CN −' . $money($l['credit_notes']) . '</div>' : '' ?></td>
         <td><?= $l['deposit'] === null ? '' : ($l['deposit'] ? '✓ <span class="cl-why">' . h((string)$l['first_paid']) . '</span>' : '—') ?></td>
         <td class="n"><?= $l['markup'] !== null ? $pct($l['markup']) : '' ?></td>
-        <td><?= $l['orangi'] === null ? '' : ($l['orangi'] ? 'sì' : 'no') ?></td>
-        <td><?= $l['special_price'] === null ? '' : ($l['special_price'] ? '<b style="color:#8A5A00">sì</b>' : 'no') ?></td>
+        <td><?= $l['orangi'] === null ? '' : ($l['orangi'] ? 'yes' : 'no') ?></td>
+        <td><?= $l['special_price'] === null ? '' : ($l['special_price'] ? '<b style="color:#8A5A00">yes</b>' : 'no') ?></td>
         <td class="n"><?= $l['base'] !== null ? $money($l['base']) : '' ?></td>
         <td class="n"><?= $pct($l['rate']) ?></td>
-        <td class="n"><b><?= $money($l['amount'], $l['currency']) ?></b><?= $l['manual_amount'] ? '<div class="cl-why">a mano</div>' : '' ?></td>
+        <td class="n"><b><?= $money($l['amount'], $l['currency']) ?></b><?= $l['manual_amount'] ? '<div class="cl-why">by hand</div>' : '' ?></td>
         <td class="n"><?= abs($l['open']) >= 0.01 ? $money($l['open'], $l['currency']) : '—' ?></td>
         <td><span class="cl-badge cl-<?= h($l['status']) ?>"><?= h($statusLbl[$l['status']] ?? $l['status']) ?></span>
             <div class="cl-why"><?= h($stateLbl[$l['pay_state']] ?? $l['pay_state']) ?><?= $l['period'] ? ' · ' . h($l['period']) : '' ?></div>
@@ -343,33 +343,33 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
             <?php if ($l['cancelled']): ?>
               <form method="POST" style="margin-top:3px"><input type="hidden" name="action" value="penalty"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>">
                 <input type="hidden" name="anchor" value="l<?= (int)$l['id'] ?>">
-                <label style="color:#8a2a2a;font-weight:700"><input type="checkbox" name="no_comm_on_penalty" value="1" <?= $l['no_comm_on_penalty'] ? 'checked' : '' ?> onchange="this.form.submit()"> Nessuna commissione sulla penale</label>
+                <label style="color:#8a2a2a;font-weight:700"><input type="checkbox" name="no_comm_on_penalty" value="1" <?= $l['no_comm_on_penalty'] ? 'checked' : '' ?> onchange="this.form.submit()"> No commission on the penalty</label>
               </form>
             <?php endif; ?></td>
         <td class="cl-act" style="white-space:nowrap">
           <?php if ($l['status'] !== 'approved' && $l['kind'] !== 'clawback'): ?>
-            <form method="POST"><input type="hidden" name="action" value="approve"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-red btn-sm" <?= $l['rate'] === null && !$l['manual_amount'] && $l['kind'] === 'commission' ? 'disabled title="Imposta prima la %"' : '' ?>>Approva</button></form>
+            <form method="POST"><input type="hidden" name="action" value="approve"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-red btn-sm" <?= $l['rate'] === null && !$l['manual_amount'] && $l['kind'] === 'commission' ? 'disabled title="Set the % first"' : '' ?>>Approve</button></form>
           <?php endif; ?>
-          <button type="button" class="btn btn-outline btn-sm" onclick="var e=document.getElementById('<?= $eid ?>');e.style.display=e.style.display==='block'?'none':'block'">Modifica</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="var e=document.getElementById('<?= $eid ?>');e.style.display=e.style.display==='block'?'none':'block'">Edit</button>
           <?php if ($l['kind'] === 'commission' && $l['status'] !== 'on_hold'): ?>
-            <form method="POST"><input type="hidden" name="action" value="hold"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-outline btn-sm">Sospendi</button></form>
+            <form method="POST"><input type="hidden" name="action" value="hold"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-outline btn-sm">Hold</button></form>
           <?php endif; ?>
           <?php if ($l['kind'] === 'commission' && $l['status'] !== 'rejected'): ?>
-            <form method="POST" onsubmit="return confirm('Nessuna commissione su questa pratica?')"><input type="hidden" name="action" value="reject"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-outline btn-sm">Nessuna</button></form>
+            <form method="POST" onsubmit="return confirm('No commission on this booking?')"><input type="hidden" name="action" value="reject"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>"><button class="btn btn-outline btn-sm">None</button></form>
           <?php endif; ?>
           <?php if ($l['kind'] === 'fixed' && abs($l['allocated']) < 0.01): ?>
-            <button type="button" class="btn btn-outline btn-sm" onclick="var n=prompt('Rinvia al periodo successivo — nota:','');if(n!==null){var f=document.getElementById('pp<?= (int)$l['id'] ?>');f.note.value=n;f.submit();}">Rinvia</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="var n=prompt('Move to the next period — note:','');if(n!==null){var f=document.getElementById('pp<?= (int)$l['id'] ?>');f.note.value=n;f.submit();}">Postpone</button>
             <form method="POST" id="pp<?= (int)$l['id'] ?>"><input type="hidden" name="action" value="postpone"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="note" value=""><input type="hidden" name="anchor" value="b<?= $bid ?>"></form>
           <?php endif; ?>
           <div class="cl-edit" id="<?= $eid ?>">
             <form method="POST">
               <input type="hidden" name="action" value="edit"><input type="hidden" name="line_id" value="<?= (int)$l['id'] ?>"><input type="hidden" name="anchor" value="l<?= (int)$l['id'] ?>">
               <?php if ($l['kind'] === 'commission'): ?>% <input type="number" name="rate" step="0.01" min="0" max="30" value="<?= $l['rate'] !== null ? h((string)$l['rate']) : '' ?>" style="width:58px"><?php endif; ?>
-              importo <input type="number" name="amount" step="0.01" value="" placeholder="<?= h(number_format($l['amount'], 2, '.', '')) ?>" style="width:84px">
+              amount <input type="number" name="amount" step="0.01" value="" placeholder="<?= h(number_format($l['amount'], 2, '.', '')) ?>" style="width:84px">
               <?php if ($l['manual_amount']): ?><label><input type="checkbox" name="amount_clear" value="1"> = % × base</label><?php endif; ?><br>
-              nota <input type="text" name="note" value="<?= h((string)$l['note']) ?>" style="width:220px"><br>
-              <label><input type="checkbox" name="approve" value="1"> e approva</label>
-              <button class="btn btn-red btn-sm">Salva</button>
+              note <input type="text" name="note" value="<?= h((string)$l['note']) ?>" style="width:220px"><br>
+              <label><input type="checkbox" name="approve" value="1"> and approve</label>
+              <button class="btn btn-red btn-sm">Save</button>
             </form>
           </div>
         </td>
@@ -380,55 +380,55 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
   <?php endforeach; ?>
 
   <?php if ($g['payments']): ?>
-  <div class="cl-sec">Pagamenti nel periodo</div>
+  <div class="cl-sec">Payments in the period</div>
   <table class="cl-t">
-    <thead><tr><th>Data</th><th class="n">Importo</th><th class="n">Cambio</th><th class="n">USD</th><th>Riferimento</th><th>Pagato da</th><th>Allocato su</th><th class="n">In acconto</th><th></th></tr></thead>
+    <thead><tr><th>Date</th><th class="n">Amount</th><th class="n">Rate</th><th class="n">USD</th><th>Reference</th><th>Paid by</th><th>Allocated to</th><th class="n">On account</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($g['payments'] as $p): ?>
       <tr><td><?= h($p['paid_at']) ?></td><td class="n"><?= $money($p['amount'], $p['currency']) ?></td><td class="n"><?= $p['fx_rate'] !== null ? h((string)$p['fx_rate']) : '' ?></td>
         <td class="n"><?= $p['amount_usd'] !== null ? $money($p['amount_usd']) : '' ?></td><td><?= h((string)$p['reference']) ?></td><td><?= h((string)$p['paid_by']) ?></td>
         <td class="cl-why"><?= h(implode(', ', array_map(function ($a) use ($money) { return '#' . $a['line_id'] . ' ' . $money($a['amount']); }, $p['allocation']))) ?></td>
         <td class="n"><?= $p['on_account'] >= 0.01 ? $money($p['on_account'], $p['currency']) : '' ?></td>
-        <td><form method="POST" onsubmit="var r=prompt('Annulla il pagamento — motivo:');if(!r)return false;this.reason.value=r;return true;">
+        <td><form method="POST" onsubmit="var r=prompt('Cancel the payment — reason:');if(!r)return false;this.reason.value=r;return true;">
           <input type="hidden" name="action" value="payment_cancel"><input type="hidden" name="payment_id" value="<?= (int)$p['id'] ?>"><input type="hidden" name="reason" value=""><input type="hidden" name="anchor" value="b<?= $bid ?>">
-          <button class="btn btn-outline btn-sm" style="font-size:.66rem;padding:0 6px">Annulla</button></form></td></tr>
+          <button class="btn btn-outline btn-sm" style="font-size:.66rem;padding:0 6px">Cancel</button></form></td></tr>
     <?php endforeach; ?>
     </tbody>
   </table>
   <?php endif; ?>
 
   <details class="cl-more" <?= $open === 'pay' . $bid ? 'open' : '' ?>>
-    <summary>Registra pagamento — <?= h($b['name']) ?></summary>
+    <summary>Record payment — <?= h($b['name']) ?></summary>
     <form method="POST" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;font-size:.76rem">
       <input type="hidden" name="action" value="payment"><input type="hidden" name="beneficiary_id" value="<?= $bid ?>"><input type="hidden" name="anchor" value="b<?= $bid ?>">
-      <label>Importo<br><input type="number" name="amount" step="0.01" min="0.01" required style="width:100px"></label>
-      <label>Valuta<br><select name="currency"><?php foreach (CL_CURRENCIES as $c): ?><option <?= $c === $b['pay_currency'] ? 'selected' : '' ?>><?= $c ?></option><?php endforeach; ?></select></label>
-      <label title="EUR: USD per EUR (es. 1.1494) · TSH: TSH per USD (es. 2450)">Cambio<br><input type="number" name="fx_rate" step="0.000001" style="width:90px"></label>
-      <label title="Lasciare vuoto per calcolarlo dal cambio">USD<br><input type="number" name="amount_usd" step="0.01" style="width:90px"></label>
-      <label>Data<br><input type="date" name="paid_at" value="<?= date('Y-m-d') ?>"></label>
-      <label>Riferimento<br><input type="text" name="reference" placeholder="fattura / bonifico" style="width:140px"></label>
-      <label>Pagato da<br><input type="text" name="paid_by" style="width:100px" value="<?= h($b['pay_currency'] === 'TSH' ? 'Greyson' : ($b['kind'] === 'seller' ? 'Savannah Holidays' : '')) ?>"></label>
-      <label title="Id delle righe da pagare per prime (vuoto = dalla più vecchia)">Righe<br><input type="text" name="allocate" placeholder="auto" style="width:80px"></label>
-      <label>Nota<br><input type="text" name="note" style="width:140px"></label>
-      <button class="btn btn-red btn-sm">Registra</button>
+      <label>Amount<br><input type="number" name="amount" step="0.01" min="0.01" required style="width:100px"></label>
+      <label>Currency<br><select name="currency"><?php foreach (CL_CURRENCIES as $c): ?><option <?= $c === $b['pay_currency'] ? 'selected' : '' ?>><?= $c ?></option><?php endforeach; ?></select></label>
+      <label title="EUR: USD per EUR (e.g. 1.1494) · TSH: TSH per USD (e.g. 2450)">Exchange rate<br><input type="number" name="fx_rate" step="0.000001" style="width:90px"></label>
+      <label title="Leave empty to compute it from the rate">USD<br><input type="number" name="amount_usd" step="0.01" style="width:90px"></label>
+      <label>Date<br><input type="date" name="paid_at" value="<?= date('Y-m-d') ?>"></label>
+      <label>Reference<br><input type="text" name="reference" placeholder="invoice / transfer" style="width:140px"></label>
+      <label>Paid by<br><input type="text" name="paid_by" style="width:100px" value="<?= h($b['pay_currency'] === 'TSH' ? 'Greyson' : ($b['kind'] === 'seller' ? 'Savannah Holidays' : '')) ?>"></label>
+      <label title="Ids of the lines to pay first (empty = oldest first)">Lines<br><input type="text" name="allocate" placeholder="auto" style="width:80px"></label>
+      <label>Note<br><input type="text" name="note" style="width:140px"></label>
+      <button class="btn btn-red btn-sm">Record</button>
     </form>
   </details>
 </div>
 <?php endforeach; ?>
 
-<?php if (!$led['beneficiaries']): ?><div class="cl-card" style="color:var(--grey-mid)">Nessuna riga.</div><?php endif; ?>
+<?php if (!$led['beneficiaries']): ?><div class="cl-card" style="color:var(--grey-mid)">No lines.</div><?php endif; ?>
 <?php endif; // detail view ?>
 
 <details class="cl-card cl-more" <?= $open === 'setup' ? 'open' : '' ?>>
-  <summary>Beneficiari, quote fisse e regole</summary>
+  <summary>Beneficiaries, fixed fees and rules</summary>
   <table class="cl-t" style="margin-bottom:10px">
-    <thead><tr><th>Nome</th><th>Tipo</th><th>Regola</th><th>Cadenza</th><th>Matura</th><th>Valuta</th><th>Fisso</th><th>Ogni</th><th>Etichetta</th><th>Da</th><th>Attivo</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Kind</th><th>Rule</th><th>Cadence</th><th>Due on</th><th>Currency</th><th>Fixed</th><th>Every</th><th>Label</th><th>From</th><th>Active</th><th></th></tr></thead>
     <tbody>
     <?php foreach (array_merge($bens, [0 => ['id' => 0, 'name' => '', 'kind' => 'seller', 'rule' => 'manual', 'cadence' => 'monthly', 'basis' => 'deposit', 'pay_currency' => 'USD',
                                              'fixed_amount' => null, 'fixed_currency' => null, 'fixed_every' => null, 'fixed_label' => null, 'fixed_from' => null, 'active' => 1, 'agent_id' => null, 'referrer_id' => null]]) as $b): $fid = 'bf' . (int)$b['id']; ?>
       <tr>
         <td><form method="POST" id="<?= $fid ?>" style="margin:0"><input type="hidden" name="action" value="beneficiary"><input type="hidden" name="id" value="<?= (int)$b['id'] ?>"><input type="hidden" name="open" value="setup">
-            <input type="text" name="name" value="<?= h($b['name']) ?>" placeholder="Nuovo" style="width:120px"></form>
+            <input type="text" name="name" value="<?= h($b['name']) ?>" placeholder="New" style="width:120px"></form>
             <?php if ($b['id']): ?><div class="cl-why"><?= $b['agent_id'] ? 'agent ' . (int)$b['agent_id'] : '' ?><?= $b['referrer_id'] ? 'referrer ' . (int)$b['referrer_id'] : '' ?></div><?php else: ?>
             <input type="number" name="agent_id" form="<?= $fid ?>" placeholder="agent id" style="width:70px"> <input type="number" name="referrer_id" form="<?= $fid ?>" placeholder="ref id" style="width:60px"><?php endif; ?></td>
         <td><select name="kind" form="<?= $fid ?>"><?php foreach (['seller', 'network'] as $k): ?><option <?= $b['kind'] === $k ? 'selected' : '' ?>><?= $k ?></option><?php endforeach; ?></select></td>
@@ -442,19 +442,19 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
         <td><input type="text" name="fixed_label" form="<?= $fid ?>" value="<?= h((string)$b['fixed_label']) ?>" style="width:90px"></td>
         <td><input type="date" name="fixed_from" form="<?= $fid ?>" value="<?= h((string)$b['fixed_from']) ?>"></td>
         <td style="text-align:center"><input type="checkbox" name="active" value="1" form="<?= $fid ?>" <?= $b['active'] ? 'checked' : '' ?>></td>
-        <td><button class="btn btn-outline btn-sm" form="<?= $fid ?>"><?= $b['id'] ? 'Salva' : '+ Aggiungi' ?></button></td>
+        <td><button class="btn btn-outline btn-sm" form="<?= $fid ?>"><?= $b['id'] ? 'Save' : '+ Add' ?></button></td>
       </tr>
     <?php endforeach; ?>
     </tbody>
   </table>
   <form method="POST" style="margin-bottom:12px"><input type="hidden" name="action" value="fixed_run"><input type="hidden" name="open" value="setup">
-    <button class="btn btn-outline btn-sm">Crea le quote fisse fino a oggi</button> <span class="cl-why">(lo fa anche il cron ogni notte)</span></form>
+    <button class="btn btn-outline btn-sm">Make the fixed fees up to today</button> <span class="cl-why">(the nightly cron does it too)</span></form>
   <form method="POST">
     <input type="hidden" name="action" value="settings"><input type="hidden" name="open" value="setup">
-    <div style="font-size:.78rem;font-weight:700;margin-bottom:4px">Regole delle percentuali (skill staff-compensations §2–3) — JSON</div>
+    <div style="font-size:.78rem;font-weight:700;margin-bottom:4px">Rate rules (skill staff-compensations §2–3) — JSON</div>
     <textarea name="rules" rows="16" style="width:100%;font-family:monospace;font-size:.72rem"><?= h(json_encode(cl_settings($db), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></textarea>
-    <button class="btn btn-red btn-sm" style="margin-top:6px">Salva regole</button>
-    <span class="cl-why">Valgono per le nuove proposte; le righe già create non cambiano.</span>
+    <button class="btn btn-red btn-sm" style="margin-top:6px">Save rules</button>
+    <span class="cl-why">They apply to new proposals; existing lines do not change.</span>
   </form>
 </details>
 <?php include 'includes/footer.php'; ?>

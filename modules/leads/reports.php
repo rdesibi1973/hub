@@ -725,7 +725,7 @@ include 'includes/header.php';
     </a>
     <?php require_once __DIR__ . '/includes/commission_service.php';
           if (!$isRestricted && comm_is_admin()): // commissions ledger: Roberto only ?>
-    <a href="commission_ledger.php" class="btn btn-sm btn-outline">💰 Commissioni</a>
+    <a href="commission_ledger.php" class="btn btn-sm btn-outline">💰 Commissions</a>
     <?php endif; ?>
   </div>
   <?php endif; ?>
