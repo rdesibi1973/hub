@@ -531,8 +531,8 @@ $mapRow = function (string $type, string $text, array $pre, string $extra = '') 
       <?php elseif ($type === 'activity'): ?>
         <select name="activity_id" style="max-width:380px;"><?= iti_options($opt['activity'], $pre['activity_id'] ?? null, '— nothing (not an activity) —') ?></select>
       <?php else: ?>
-        <select name="transfer_route_id" style="max-width:260px;"><?= iti_options($opt['transfer'], $pre['transfer_route_id'] ?? null, '— no transfer —') ?></select>
-        <select name="flight_route_id" style="max-width:260px;"><?= iti_options($opt['flight'], $pre['flight_route_id'] ?? null, '— no flight —') ?></select>
+        <label style="font-size:12px;color:#555;white-space:nowrap;">🚙 Road transfer <select name="transfer_route_id" style="max-width:260px;"><?= iti_options($opt['transfer'], $pre['transfer_route_id'] ?? null, '— no transfer —') ?></select></label>
+        <label style="font-size:12px;color:#555;white-space:nowrap;">✈ Flight <select name="flight_route_id" style="max-width:260px;"><?= iti_options($opt['flight'], $pre['flight_route_id'] ?? null, '— no flight —') ?></select></label>
       <?php endif; ?>
       <button type="submit" class="btn btn-outline btn-sm">💾 <?= $extra === '' ? 'Map' : 'Change' ?></button>
       <?= $extra ?>

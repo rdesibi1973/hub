@@ -165,8 +165,8 @@ include __DIR__ . '/../../includes/layout_header.php';
         <?php elseif ($p['type'] === 'activity'): ?>
           <select name="activity_id" style="max-width:340px;"><?= iti_options($popt['activity'], $p['activity_id'], '— nothing (not an activity) —') ?></select>
         <?php else: ?>
-          <select name="transfer_route_id" style="max-width:240px;"><?= iti_options($popt['transfer'], $p['transfer_route_id'], '— no transfer —') ?></select>
-          <select name="flight_route_id" style="max-width:240px;"><?= iti_options($popt['flight'], $p['flight_route_id'], '— no flight —') ?></select>
+          <label style="font-size:12px;color:#555;white-space:nowrap;">🚙 Road transfer <select name="transfer_route_id" style="max-width:240px;"><?= iti_options($popt['transfer'], $p['transfer_route_id'], '— no transfer —') ?></select></label>
+          <label style="font-size:12px;color:#555;white-space:nowrap;">✈ Flight <select name="flight_route_id" style="max-width:240px;"><?= iti_options($popt['flight'], $p['flight_route_id'], '— no flight —') ?></select></label>
         <?php endif; ?>
         <input type="text" name="note" maxlength="200" placeholder="Note for the seller (optional)" style="width:200px;">
         <button type="submit" name="action" value="approve" class="btn btn-red btn-sm" title="Saved as the alias for every program, with the choice above (change it to correct the mapping)">✓ Approve</button>
