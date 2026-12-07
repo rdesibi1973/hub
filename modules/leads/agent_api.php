@@ -4707,6 +4707,12 @@ try {
         agent_out(['ok' => true] + $led);
     }
 
+    // Month by month per seller (kind=network: per network period): amount, approved, to approve, paid, open (cl_monthly_summary()).
+    case 'commissions_monthly': {
+        require_once __DIR__ . '/includes/commission_ledger_service.php';
+        agent_out(['ok' => true] + cl_monthly_summary($db, (string)($in['kind'] ?? 'seller'), (int)($in['months'] ?? 12)));
+    }
+
     // Beneficiaries (sellers / networks) with rule, cadence, basis, currency, fixed fee.
     case 'commission_beneficiaries': {
         require_once __DIR__ . '/includes/commission_ledger_service.php';
@@ -5023,7 +5029,7 @@ try {
             'sales_response_status', 'sales_response_dismiss', 'sales_response_seller_alerts', 'dropbox_conflicts', 'dropbox_conflicts_run',
             'predeparture_list', 'predeparture_email', 'predeparture_auto_status', 'predeparture_auto_run', 'predeparture_dismiss',
             'list_commercial_referrers', 'sales_report', 'commissions_report', 'set_commission_split', 'commission_backfill',
-            'commissions_ledger', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
+            'commissions_ledger', 'commissions_monthly', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
             'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
             'commission_seller_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',

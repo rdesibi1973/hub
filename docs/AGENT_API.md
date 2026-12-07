@@ -347,6 +347,13 @@ folder, customer, agency, confirmation_date, start_date, invoice_total, credit_n
 currency, base, rate, amount, manual_amount, allocated, open, status, pay_state, payable_from, period, cancelled, no_comm_on_penalty,
 parent_line_id, reasons[], review[], approved_by, approved_at, note`.
 
+#### `commissions_monthly` (GET)
+`kind` `seller` (default) | `network`, `months` (default 12, max 60) — the page's "Venditori — mese per mese" table
+(`cl_monthly_summary()`). → `{kind, periods[] (newest first, then `older` = earlier periods, only what is still open / to approve,
+and `waiting` = no deposit / travel yet), current, beneficiaries {id: {id, name, active}}, cells {period: {ben_id: {CUR: cell}}},
+period_totals {period: {CUR: cell}}, ben_totals {ben_id: {CUR: cell}}}`; cell = `{lines, amount, approved, to_approve, on_hold, paid,
+open (approved − paid), last_paid, review (lines to_review)}`. Period of a line = its `period`, else that of `payable_from`; rejected lines left out.
+
 #### `commission_beneficiaries` (GET) · `commission_beneficiary_save` (POST D)
 List with `rule` (`orangi|scale|agustin|manual|network`), `cadence`, `basis`, `pay_currency`, fixed fee, `balance`. Save: `id` (0 + `name`
 + `kind` = new) + any of `rule, cadence, basis, pay_currency, fixed_amount, fixed_currency, fixed_every (month|semester), fixed_label,

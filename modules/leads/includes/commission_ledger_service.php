@@ -1499,6 +1499,76 @@ function cl_ledger(PDO $db, string $period, $beneficiary = null, string $state =
 }
 
 /**
+ * Month by month (networks: their own period, e.g. 2026-Q4) per beneficiary of $kind (seller|network): what each period
+ * owes, how much of it is approved, paid, still to pay. Line period = its `period`, else the period of `payable_from`;
+ * none = 'waiting' (deposit / travel not reached yet). Periods older than the last $months months → 'older' (only the
+ * part still open or to approve). Rejected lines are left out. Amounts in the line's currency.
+ * Returns {kind, periods[] (newest first, then 'older', 'waiting'), current, beneficiaries {id: {id, name, active}},
+ *          cells {period: {ben_id: {CUR: cell}}}, period_totals {period: {CUR: cell}}, ben_totals {ben_id: {CUR: cell}}}
+ * where cell = {lines, amount, approved, to_approve, on_hold, paid, open, last_paid, review}.
+ */
+function cl_monthly_summary(PDO $db, string $kind = 'seller', int $months = 12): array {
+    cl_schema($db);
+    $kind = $kind === 'network' ? 'network' : 'seller';
+    $months = max(1, min(60, $months));
+    $st = $db->prepare("SELECT l.id, l.beneficiary_id, l.kind, l.currency, l.amount, l.status, l.period, l.payable_from, b.cadence,
+            (SELECT COALESCE(SUM(a.amount), 0) FROM commission_payment_alloc a JOIN commission_payments p ON p.id = a.payment_id
+              WHERE a.line_id = l.id AND p.cancelled_at IS NULL) AS alloc,
+            (SELECT MAX(p.paid_at) FROM commission_payment_alloc a JOIN commission_payments p ON p.id = a.payment_id
+              WHERE a.line_id = l.id AND p.cancelled_at IS NULL) AS last_paid
+        FROM commission_lines l JOIN commission_beneficiaries b ON b.id = l.beneficiary_id
+        WHERE b.kind = ? AND l.status <> 'rejected'");
+    $st->execute([$kind]);
+    $cutoff = date('Y-m-01', strtotime(date('Y-m-01') . ' -' . ($months - 1) . ' months'));
+    $blank = ['lines' => 0, 'amount' => 0.0, 'approved' => 0.0, 'to_approve' => 0.0, 'on_hold' => 0.0, 'paid' => 0.0, 'open' => 0.0, 'last_paid' => null, 'review' => 0];
+    $add = function (array &$c, array $l) {
+        $amt = (float)$l['amount']; $alloc = (float)$l['alloc'];
+        $c['lines']++;
+        $c['amount'] += $amt;
+        $c['paid'] += $alloc;
+        if ($l['status'] === 'approved') { $c['approved'] += $amt; $c['open'] += $amt - $alloc; }
+        elseif ($l['status'] === 'on_hold') $c['on_hold'] += $amt;
+        else { $c['to_approve'] += $amt; if ($l['status'] === 'to_review') $c['review']++; }
+        if ($l['last_paid'] && (!$c['last_paid'] || $l['last_paid'] > $c['last_paid'])) $c['last_paid'] = $l['last_paid'];
+    };
+    $cells = []; $pt = []; $bt = []; $keys = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $l) {
+        $p = $l['period'] ?: ($l['payable_from'] ? cl_period_of($l['payable_from'], $l['cadence'] === 'quarterly' ? 'quarterly' : 'monthly') : null);
+        if ($p === null) $p = 'waiting';
+        elseif (($r = cl_period_range($p)) && $r[1] < $cutoff) {
+            // Old periods: only what is still open or waiting for approval.
+            $settled = $l['status'] === 'approved' && abs((float)$l['amount'] - (float)$l['alloc']) < 0.01;
+            if ($settled) continue;
+            $p = 'older';
+        }
+        $b = (int)$l['beneficiary_id']; $cur = $l['currency'] ?: 'USD';
+        $keys[$p] = true;
+        if (!isset($cells[$p][$b][$cur])) $cells[$p][$b][$cur] = $blank;
+        if (!isset($pt[$p][$cur])) $pt[$p][$cur] = $blank;
+        if (!isset($bt[$b][$cur])) $bt[$b][$cur] = $blank;
+        $add($cells[$p][$b][$cur], $l); $add($pt[$p][$cur], $l); $add($bt[$b][$cur], $l);
+    }
+    $round = function (array &$tree) use (&$round) {
+        foreach ($tree as $k => &$v) {
+            if (is_array($v)) $round($v);
+            elseif (is_float($v)) $v = round($v, 2);
+        }
+    };
+    $round($cells); $round($pt); $round($bt);
+    $periods = array_keys(array_diff_key($keys, ['older' => 1, 'waiting' => 1]));
+    rsort($periods, SORT_STRING);
+    if (isset($keys['older'])) $periods[] = 'older';
+    if (isset($keys['waiting'])) $periods[] = 'waiting';
+    $bens = [];
+    foreach (cl_beneficiaries($db) as $b) {
+        if ($b['kind'] !== $kind || (!$b['active'] && !isset($bt[(int)$b['id']]))) continue;
+        $bens[(int)$b['id']] = ['id' => (int)$b['id'], 'name' => $b['name'], 'active' => (bool)$b['active']];
+    }
+    return ['kind' => $kind, 'periods' => $periods, 'current' => cl_period_of(date('Y-m-d'), $kind === 'network' ? 'quarterly' : 'monthly'),
+            'beneficiaries' => $bens, 'cells' => $cells, 'period_totals' => $pt, 'ben_totals' => $bt];
+}
+
+/**
  * Rows for the export of one beneficiary's ledger. $clean = the version for Promoservice / Lamprati (folder, client,
  * agency, departure, total, credit notes, base, rate, commission — no notes, no markup).
  */

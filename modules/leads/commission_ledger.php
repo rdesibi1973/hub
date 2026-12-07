@@ -1,6 +1,8 @@
 <?php
 /**
- * commission_ledger.php — Reports → 💰 Commissioni: the commissions ledger (sellers + networks), ADMIN ONLY.
+ * commission_ledger.php — 💰 Commissioni: the commissions ledger (sellers + networks), ADMIN ONLY.
+ * Opens on "Venditori — mese per mese" (view=month, cl_monthly_summary(): per month and seller amount, approved / to approve,
+ * paid, to pay; a cell links to the detail); view=network the same per network period; view=detail = the lines below.
  * Per beneficiary and period: da approvare, da pagare (this period + carried over), in attesa, pagato; Approve / Edit /
  * Hold / No commission / Note on each line, the penalty flag on cancellations, "Rinvia" on fixed fees, "Registra pagamento",
  * exports (internal / clean for Promoservice and Lamprati), rules and beneficiaries.
@@ -15,11 +17,15 @@ $db = db();
 cl_schema($db);
 
 $bens   = cl_beneficiaries($db);
+// Views: 'month' = sellers month by month (default), 'network' = networks by period, 'detail' = lines of one period.
+$view   = (string)($_GET['view'] ?? ((isset($_GET['period']) || isset($_GET['ben']) || $_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['format'])) ? 'detail' : 'month'));
+if (!in_array($view, ['month', 'network', 'detail'], true)) $view = 'month';
+$nMonths = in_array((int)($_GET['months'] ?? 12), [6, 12, 24], true) ? (int)($_GET['months'] ?? 12) : 12;
 $period = (string)($_GET['period'] ?? date('Y-m'));
 if (!cl_period_range($period)) $period = date('Y-m');
 $benSel = (int)($_GET['ben'] ?? 0);
 $self   = function (array $extra = []) use ($period, $benSel) {
-    return 'commission_ledger.php?' . http_build_query(array_merge(['period' => $period, 'ben' => $benSel ?: null], $extra));
+    return 'commission_ledger.php?' . http_build_query(array_merge(['view' => 'detail', 'period' => $period, 'ben' => $benSel ?: null], $extra));
 };
 
 // ── POST actions (PRG) ───────────────────────────────────────────
@@ -97,7 +103,8 @@ if (in_array($_GET['format'] ?? '', ['xlsx', 'xlsx_clean'], true)) {
     exit;
 }
 
-$led = cl_ledger($db, $period, $benSel ?: null);
+$led = $view === 'detail' ? cl_ledger($db, $period, $benSel ?: null) : null;
+$sum = $view === 'detail' ? null : cl_monthly_summary($db, $view === 'network' ? 'network' : 'seller', $nMonths);
 $open = (string)($_GET['open'] ?? '');
 $money = function ($v, $cur = '') { return ($v < 0 ? '−' : '') . number_format(abs((float)$v), 2) . ($cur !== '' && $cur !== 'USD' ? ' ' . $cur : ''); };
 $pct = function ($v) { return $v === null ? '—' : rtrim(rtrim(number_format((float)$v, 3, '.', ''), '0'), '.') . '%'; };
@@ -134,23 +141,126 @@ include 'includes/header.php';
 .cl-edit input{font-size:.72rem;padding:2px 4px}
 details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6px 0}
 @media (max-width:700px){.cl-t{display:block;overflow-x:auto}}
+.cl-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:2px solid #e5e7eb}
+.cl-tabs a{padding:7px 12px;font-size:.8rem;font-weight:600;color:var(--grey-dk);text-decoration:none;border-radius:8px 8px 0 0}
+.cl-tabs a.on{background:var(--white);color:var(--red);box-shadow:0 -1px 4px rgba(0,0,0,.06);border-bottom:2px solid var(--red);margin-bottom:-2px}
+.cl-tabs a:last-child{margin-left:auto;font-weight:400;font-size:.74rem}
+.cm-t td{min-width:120px}
+.cm-t td:first-child{min-width:110px}
+.cm-a{display:block;color:inherit;text-decoration:none}
+.cm-a:hover .cm-c{outline:2px solid #9bb7e0}
+.cm-c{border-radius:6px;padding:4px 7px;margin-bottom:2px;font-size:.72rem;line-height:1.35;border-left:4px solid transparent}
+.cm-c b{font-size:.86rem}
+.cm-todo{background:#FFF6E0;border-left-color:#E0A800}.cm-due{background:#FDECEC;border-left-color:#C62828}
+.cm-paid{background:#E8F5EB;border-left-color:#2E7D32}.cm-later{background:#EEF3FB;border-left-color:#5B8BD0}.cm-zero{background:#f4f4f4;border-left-color:#bbb;color:#777}
+.cm-legend .cm-c{display:inline-block;margin:0 2px;padding:1px 6px}
+.cm-todo-t{color:#8A5A00;font-weight:600}.cm-open{color:#C62828;font-weight:700}.cm-ok{color:#2E7D32;font-weight:600}.cm-later-t{color:#2F5E9E;font-weight:600}
+.cm-d{color:var(--grey-mid);font-size:.68rem;font-weight:400}
+.cm-sum td{background:#fafbfc;border-bottom:2px solid #e5e7eb}
+.cm-cur td:first-child{border-left:3px solid var(--red)}
 </style>
 
 <div class="page-header">
   <div>
-    <h2>Reports</h2>
-    <div class="sub">💰 Commissioni — <?= h($period) ?> (<?= h(date('d M Y', strtotime($led['from']))) ?> – <?= h(date('d M Y', strtotime($led['to']))) ?>) · solo admin</div>
+    <h2>💰 Commissioni</h2>
+    <div class="sub"><?php if ($view === 'detail'): ?>Dettaglio <?= h($period) ?> (<?= h(date('d M Y', strtotime($led['from']))) ?> – <?= h(date('d M Y', strtotime($led['to']))) ?>)<?php else: ?><?= $view === 'network' ? 'Network per periodo' : 'Venditori mese per mese' ?><?php endif; ?> · solo admin</div>
   </div>
 </div>
 
+<div class="cl-tabs">
+  <a href="commission_ledger.php" class="<?= $view === 'month' ? 'on' : '' ?>">📅 Venditori — mese per mese</a>
+  <a href="commission_ledger.php?view=network" class="<?= $view === 'network' ? 'on' : '' ?>">🤝 Network — per periodo</a>
+  <a href="<?= h($self()) ?>" class="<?= $view === 'detail' ? 'on' : '' ?>">📋 Dettaglio righe, approvazioni e pagamenti</a>
+  <a href="commissions.php" title="Promoservice / Lamprati / Elena: report per pratica dallo split congelato, referrer e backfill">Network: report per pratica ↗</a>
+</div>
+
+<?php if ($view !== 'detail'):
+  // Cell of the month table: one block per currency.
+  $cellHtml = function (array $byCur, string $href, bool $future) use ($money) {
+      $o = '';
+      foreach ($byCur as $cur => $c) {
+          $cls = abs($c['amount']) < 0.01 && $c['lines'] ? 'zero' : ($c['to_approve'] >= 0.01 || $c['on_hold'] >= 0.01 ? 'todo' : (abs($c['open']) >= 0.01 ? ($future ? 'later' : 'due') : 'paid'));
+          $o .= '<div class="cm-c cm-' . $cls . '"><b>' . $money($c['amount'], $cur) . '</b>';
+          if ($c['to_approve'] >= 0.01) $o .= '<div class="cm-todo-t">⏳ da approvare ' . $money($c['to_approve'], $cur) . ($c['review'] ? ' <span title="da verificare">⚠' . $c['review'] . '</span>' : '') . '</div>';
+          if ($c['on_hold'] >= 0.01) $o .= '<div class="cm-todo-t">⏸ sospese ' . $money($c['on_hold'], $cur) . '</div>';
+          if (abs($c['approved']) >= 0.01) $o .= '<div>✓ approvate ' . $money($c['approved'], $cur) . '</div>';
+          if (abs($c['paid']) >= 0.01) $o .= '<div>💸 pagate ' . $money($c['paid'], $cur) . ($c['last_paid'] ? ' <span class="cm-d">' . h(date('j M', strtotime($c['last_paid']))) . '</span>' : '') . '</div>';
+          if (abs($c['open']) >= 0.01) $o .= $future ? '<div class="cm-later-t">matura più avanti · ' . $money($c['open'], $cur) . '</div>'
+                         : '<div class="cm-open">da pagare ' . $money($c['open'], $cur) . '</div>';
+          elseif ($cls === 'paid') $o .= '<div class="cm-ok">✔ tutto pagato</div>';
+          elseif ($cls === 'zero') $o .= '<div class="cm-d">' . $c['lines'] . ' pratic' . ($c['lines'] > 1 ? 'he' : 'a') . ' a 0</div>';
+          $o .= '</div>';
+      }
+      return '<a class="cm-a" href="' . h($href) . '">' . $o . '</a>';
+  };
+  $plabel = function ($p) use ($sum) {
+      if ($p === 'waiting') return 'In attesa<div class="cm-d">deposito / viaggio non ancora</div>';
+      if ($p === 'older') return 'Precedenti<div class="cm-d">solo aperto / da approvare</div>';
+      $r = cl_period_range($p);
+      $lbl = preg_match('/^\d{4}-\d{2}$/', $p) ? ucfirst(date('F Y', strtotime($p . '-01'))) : $p;
+      return h($lbl) . ($p === $sum['current'] ? '<div class="cm-d">in corso</div>' : ($r && $r[0] > date('Y-m-d') ? '<div class="cm-d">futuro</div>' : ''));
+  };
+  $detailHref = function ($p, $bid = 0) {
+      $q = ['view' => 'detail', 'period' => in_array($p, ['waiting', 'older'], true) ? date('Y-m') : $p];
+      if ($bid) $q['ben'] = $bid;
+      return 'commission_ledger.php?' . http_build_query($q);
+  };
+  // Due now (approved, not paid, period up to the current one) and to approve, per beneficiary.
+  $dueNow = []; $toApp = [];
+  foreach ($sum['cells'] as $p => $byBen) {
+      $payable = $p === 'older' || ($p !== 'waiting' && ($r = cl_period_range($p)) && $r[0] <= date('Y-m-d'));
+      foreach ($byBen as $bid => $byCur) foreach ($byCur as $cur => $c) {
+          if ($payable) $dueNow[$bid][$cur] = ($dueNow[$bid][$cur] ?? 0) + $c['open'];
+          $toApp[$bid][$cur] = ($toApp[$bid][$cur] ?? 0) + $c['to_approve'];
+      }
+  }
+?>
 <div class="cl-card">
-  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-    <a href="reports.php?rtype=sales" class="btn btn-sm btn-outline">📊 Sales Report</a>
-    <a href="reports.php?rtype=travel" class="btn btn-sm btn-outline">✈️ Travel Period</a>
-    <a href="reports.php?rtype=team" class="btn btn-sm btn-outline">👥 Sales Team</a>
-    <a href="commission_ledger.php" class="btn btn-sm btn-red">💰 Commissioni</a>
+  <form method="GET" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.78rem;margin-bottom:8px">
+    <input type="hidden" name="view" value="<?= h($view) ?>">
+    <label>Ultimi <select name="months" onchange="this.form.submit()"><?php foreach ([6, 12, 24] as $n): ?><option value="<?= $n ?>" <?= $n === $nMonths ? 'selected' : '' ?>><?= $n ?></option><?php endforeach; ?></select> mesi</label>
+    <span class="cm-legend"><span class="cm-c cm-todo">da approvare</span> <span class="cm-c cm-due">approvate, da pagare</span> <span class="cm-c cm-paid">pagate</span> <span class="cm-c cm-later">matura più avanti</span> <span class="cm-c cm-zero">a 0</span></span>
+  </form>
+  <div style="font-size:.72rem;color:var(--grey-mid);margin-bottom:8px">
+    <?= $view === 'network' ? 'Ogni network nel suo periodo (trimestre / mese) secondo data di viaggio o deposito.' : 'Mese = mese del deposito (quando la commissione matura).' ?>
+    Clic su una casella = le righe di quel mese, con Approva / Modifica / Registra pagamento.
   </div>
+  <?php if (!$sum['beneficiaries']): ?><div style="color:var(--grey-mid)">Nessun beneficiario.</div><?php else: ?>
+  <div style="overflow-x:auto">
+  <table class="cl-t cm-t">
+    <thead><tr><th><?= $view === 'network' ? 'Periodo' : 'Mese' ?></th>
+      <?php foreach ($sum['beneficiaries'] as $b): ?><th><a href="<?= h($detailHref(date('Y-m'), $b['id'])) ?>"><?= h($b['name']) ?></a><?= $b['active'] ? '' : ' <span class="cm-d">(inattivo)</span>' ?></th><?php endforeach; ?>
+      <th>Totale</th></tr></thead>
+    <tbody>
+      <tr class="cm-sum"><td><b>Adesso</b><div class="cm-d">da pagare oggi · da approvare</div></td>
+        <?php $allDue = []; $allApp = [];
+        foreach ($sum['beneficiaries'] as $bid => $b): ?><td>
+          <?php $any = false; foreach (($dueNow[$bid] ?? []) as $cur => $v): if (abs($v) < 0.01) continue; $any = true; $allDue[$cur] = ($allDue[$cur] ?? 0) + $v; ?><div class="cm-open" style="font-size:.85rem"><?= $money($v, $cur) ?></div><?php endforeach; ?>
+          <?php foreach (($toApp[$bid] ?? []) as $cur => $v): if ($v < 0.01) continue; $any = true; $allApp[$cur] = ($allApp[$cur] ?? 0) + $v; ?><div class="cm-todo-t">⏳ <?= $money($v, $cur) ?></div><?php endforeach; ?>
+          <?= $any ? '' : '<span class="cm-ok">✔</span>' ?></td><?php endforeach; ?>
+        <td><?php foreach ($allDue as $cur => $v): ?><div class="cm-open" style="font-size:.85rem"><?= $money($v, $cur) ?></div><?php endforeach; ?>
+            <?php foreach ($allApp as $cur => $v): ?><div class="cm-todo-t">⏳ <?= $money($v, $cur) ?></div><?php endforeach; ?></td>
+      </tr>
+      <?php if (!$sum['periods']): ?><tr><td colspan="<?= count($sum['beneficiaries']) + 2 ?>" style="color:var(--grey-mid)">Nessuna commissione nel periodo.</td></tr><?php endif; ?>
+      <?php foreach ($sum['periods'] as $p):
+        $r = cl_period_range($p); $future = $p === 'waiting' || ($r && $r[0] > date('Y-m-d')); ?>
+      <tr<?= $p === $sum['current'] ? ' class="cm-cur"' : '' ?>>
+        <td style="white-space:nowrap"><a href="<?= h($detailHref($p)) ?>" style="color:inherit"><b><?= $plabel($p) ?></b></a></td>
+        <?php foreach ($sum['beneficiaries'] as $bid => $b): ?>
+          <td><?= isset($sum['cells'][$p][$bid]) ? $cellHtml($sum['cells'][$p][$bid], $detailHref($p, $bid), $future) : '<span class="cm-d">—</span>' ?></td>
+        <?php endforeach; ?>
+        <td><?= isset($sum['period_totals'][$p]) ? $cellHtml($sum['period_totals'][$p], $detailHref($p), $future) : '' ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
+  </div>
+  <?php endif; ?>
+</div>
+<?php else: ?>
+<div class="cl-card">
   <form method="GET" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;font-size:.8rem">
+    <input type="hidden" name="view" value="detail">
     <label>Periodo<br><select name="period" onchange="this.form.submit()" style="padding:5px 8px">
       <?php foreach ($periods as $p): ?><option value="<?= h($p) ?>" <?= $p === $period ? 'selected' : '' ?>><?= h($p) ?></option><?php endforeach; ?>
     </select></label>
@@ -307,6 +417,7 @@ details.cl-more summary{cursor:pointer;font-size:.8rem;font-weight:700;margin:6p
 <?php endforeach; ?>
 
 <?php if (!$led['beneficiaries']): ?><div class="cl-card" style="color:var(--grey-mid)">Nessuna riga.</div><?php endif; ?>
+<?php endif; // detail view ?>
 
 <details class="cl-card cl-more" <?= $open === 'setup' ? 'open' : '' ?>>
   <summary>Beneficiari, quote fisse e regole</summary>
