@@ -111,7 +111,8 @@ include 'includes/header.php';
   (not the <code>old/</code> sub-folders, the archive folders like <code>00_2025</code>, nor trips ended more than
   <?= DBXC_PAST_DAYS ?> days ago) with the original and its Dropbox version history, cell by cell:</p>
   <p><span class="dc-tag dc-auto">resolved</span> when the copy adds nothing, or when the copy and the original changed <i>different</i>
-  cells: the copy's cells are written into the original, checked, and the copy goes to the Dropbox trash (restorable from Deleted files).<br>
+  cells: the copy's cells are written into the original, checked, and the copy goes to the Dropbox trash (restorable from Deleted files). A copy left alone in the folder (original moved to
+  <code>old/</code> or deleted, no other Excel with the same number) is the Calc in use: it gets the original name back.<br>
   <span class="dc-tag dc-fix">to fix</span> when the <i>same</i> cells changed in both, or the file cannot be merged safely: the owner of the
   booking gets a memo and an email with the cells to look at.</p>
   <p class="dc-hint">Mode: <b><?= $rep['live'] ? 'live' : 'analysis only' ?></b><?= $rep['live'] ? '' : ' — the nightly run only shows what it would do (nothing moved, written, memoed or mailed) until DBX_CONFLICTS_LIVE is set in the server config' ?>.
@@ -156,7 +157,7 @@ foreach ($tables as [$title, $list, $isOpen]): ?>
     <tbody>
     <?php foreach ($list as $r):
         if (!$isOpen) {
-            $tag = $r['status'] === 'gone' ? ['dc-grey', 'fixed by hand'] : ['dc-auto', $r['action'] === 'merged' ? 'merged' : 'removed'];
+            $tag = $r['status'] === 'gone' ? ['dc-grey', 'fixed by hand'] : ['dc-auto', ['merged' => 'merged', 'renamed' => 'renamed'][$r['action']] ?? 'removed'];
         } elseif ($r['auto']) {
             $tag = ['dc-plan', $rep['live'] ? 'next run' : 'will be resolved'];
         } else {

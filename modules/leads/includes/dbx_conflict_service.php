@@ -15,7 +15,10 @@
  *                read back and must differ from O in those cells only, before and after the rev-checked upload) → trash
  *   conflict     the same cell changed differently in both, sheets added / removed, too many changes (rows moved),
  *                not an .xlsx, or the rewrite would change other cells                     → the owner fixes it by hand
- *   no_original / not_excel / no_history / error                                         → the owner
+ *   lone_copy    no original next to it (moved to old/ or deleted by hand) and no other Excel of the same program
+ *                number in the folder: the copy IS the Calc → renamed to the original name (rev-checked)
+ *   no_original  no original, but another Excel of the same program number is there (original renamed?)  → the owner
+ *   not_excel / no_history / error                                                       → the owner
  * Cells are compared as written (formula text, not its result), on every sheet. A = the revision of O saved before C
  * that is closest to C. The owner is the booking's CK owner (ck_owners_resolve(): the seller in the folder tag).
  *
@@ -50,6 +53,7 @@ const DBXC_OUTCOMES = [
     'old_version' => ['Older version of the original', true],
     'already_in'  => ['Its changes are already in the original', true],
     'merged'      => ['Changes merged into the original', true],
+    'lone_copy'   => ['Only copy left in the folder: renamed to the original name', true],
     'conflict'    => ['Needs a person: both files changed', false],
     'no_original' => ['Original file not found', false],
     'not_excel'   => ['Not an Excel file: compare by hand', false],
@@ -270,6 +274,30 @@ function dbxc_revisions(string $token, string $path, int $limit = 30): array {
 function dbxc_trash(string $token, string $path, string $rev): void {
     [$code, $data] = dbxc_api($token, 'files/delete_v2', ['path' => $path, 'parent_rev' => $rev]);
     if ($code !== 200) throw new RuntimeException("Dropbox delete failed (HTTP $code): " . ($data['error_summary'] ?? json_encode($data)));
+}
+
+/** Rename a file in place, only if it is still at $rev and the new name is free. → the new entry (dbxc_entry()). */
+function dbxc_rename(string $token, string $path, string $rev, string $newPath): array {
+    [$code, $data] = dbxc_api($token, 'files/get_metadata', ['path' => $path]);
+    if ($code !== 200) throw new RuntimeException("Dropbox get_metadata failed (HTTP $code): " . ($data['error_summary'] ?? json_encode($data)));
+    if ((string)($data['rev'] ?? '') !== $rev) throw new RuntimeException('The copy changed since it was read: not renamed.');
+    [$code, $data] = dbxc_api($token, 'files/move_v2', ['from_path' => $path, 'to_path' => $newPath, 'autorename' => false]);
+    if ($code !== 200) throw new RuntimeException("Dropbox rename failed (HTTP $code): " . ($data['error_summary'] ?? json_encode($data)));
+    return dbxc_entry($data['metadata'] ?? []);
+}
+
+/**
+ * Whether the folder still holds another Excel of the same program as the original name (same "01_" prefix; no
+ * prefix = any other Excel): then the original was probably renamed and a person compares. $siblings = names of the
+ * other files of the folder (conflicted copies excluded). Pure.
+ */
+function dbxc_has_sibling_calc(string $original, array $siblings): bool {
+    $num = preg_match('/^(\d{1,3})_/', $original, $m) ? $m[1] : null;
+    foreach ($siblings as $n) {
+        if (!preg_match('/\.(xlsx|xlsm|xls)$/i', $n) || strpos($n, '~$') === 0) continue;
+        if ($num === null || preg_match('/^0*' . (int)$num . '_/', $n)) return true;
+    }
+    return false;
 }
 
 /** Bytes of an earlier revision, or null when Dropbox no longer serves it (listed by list_revisions all the same). */
@@ -611,10 +639,27 @@ function dbxc_hint(array $d, ?string $cSaved): ?string {
 
 /**
  * Analyse a conflicted copy $c against its original $o (dbxc_entry(), null = not found) and, when $live, resolve it.
- * → ['outcome', 'action' => trashed|merged|null, 'o_rev', 'detail' => [...]]
+ * $siblings = names of the other files in the copy's folder (conflicted copies excluded), for a copy without original.
+ * → ['outcome', 'action' => trashed|merged|renamed|null, 'o_rev', 'detail' => [...]]
  */
-function dbxc_process(string $token, array $c, ?array $o, bool $live): array {
+function dbxc_process(string $token, array $c, ?array $o, bool $live, array $siblings = []): array {
     $r = ['outcome' => 'error', 'action' => null, 'o_rev' => $o['rev'] ?? null, 'detail' => []];
+    if (!$o) {
+        // The copy is alone (the original was moved to old/ or deleted): it is the Calc people work on → give it
+        // back the original name. Another Excel of the same program in the folder = the original was renamed: a person.
+        $orig = dbxc_parse_name($c['name'])['original'] ?? '';
+        if ($orig === '' || dbxc_has_sibling_calc($orig, $siblings)) {
+            $r['outcome'] = 'no_original';
+            return $r;
+        }
+        $r['outcome'] = 'lone_copy';
+        $r['detail'] = ['renamed_to' => $orig];
+        if ($live) {
+            dbxc_rename($token, $c['path'], $c['rev'], dirname($c['path']) . '/' . $orig);
+            $r['action'] = 'renamed';
+        }
+        return $r;
+    }
     $finish = function (string $outcome, array $detail = []) use (&$r, $token, $c, $live) {
         $r['outcome'] = $outcome;
         $r['detail'] = $detail + $r['detail'];
@@ -624,7 +669,6 @@ function dbxc_process(string $token, array $c, ?array $o, bool $live): array {
         }
         return $r;
     };
-    if (!$o) return $finish('no_original');
     if ($c['hash'] !== '' && $c['hash'] === $o['hash']) return $finish('identical');
 
     $ext = strtolower(pathinfo($o['name'], PATHINFO_EXTENSION));
@@ -747,13 +791,18 @@ function dbxc_run(PDO $db, array $opt = []): array {
         foreach ($rows as $r) if ($r['status'] === 'open') $dirs[dirname($r['path'])] = true;
         $files = dbxc_list_dirs($token, array_keys($dirs));
         $found = [];
+        $names = [];   // dir (lower) => names of its files that are not conflicted copies
+        foreach ($files as $lower => $f) {
+            if (!dbxc_parse_name($f['name'])) $names[dirname($lower)][] = $f['name'];
+        }
         foreach ($files as $lower => $f) {
             $p = dbxc_parse_name($f['name']);
             if (!$p || $f['id'] === '' || dbxc_skip_path($lower)) continue;
             $info = dbxc_folder_info($db, dbxc_folder($f['path']));
             if ($info['trip_end'] && $info['trip_end'] < $past) { $sum['past']++; continue; }
             $oLower = mb_strtolower(dirname($f['path']) . '/' . $p['original']);
-            $found[$f['id']] = ['c' => $f, 'o' => $files[$oLower] ?? null, 'info' => $info];
+            $found[$f['id']] = ['c' => $f, 'o' => $files[$oLower] ?? null, 'o_lower' => $oLower, 'info' => $info,
+                                'siblings' => $names[dirname($lower)] ?? []];
         }
         $sum['conflicts'] = count($found);
 
@@ -768,7 +817,8 @@ function dbxc_run(PDO $db, array $opt = []): array {
             if ($r) $seen->execute([$now, $r['id']]);
             $due = !$r || $r['status'] !== 'open' || $r['c_rev'] !== $x['c']['rev'] || $r['o_rev'] !== ($x['o']['rev'] ?? null)
                 || ($live && DBXC_OUTCOMES[$r['outcome']][1] && $r['action'] === null)
-                || ($r['outcome'] === 'error' && substr($r['checked_at'], 0, 10) < date('Y-m-d'));
+                || ($r['outcome'] === 'error' && substr($r['checked_at'], 0, 10) < date('Y-m-d'))
+                || in_array($r['outcome'], ['no_original', 'lone_copy'], true);   // cheap (no download): the folder may have changed
             if ($due) $pending[$h] = $x;
         }
         uasort($pending, fn($a, $b) => [$a['c']['path'], $a['c']['saved']] <=> [$b['c']['path'], $b['c']['saved']]);
@@ -787,14 +837,16 @@ function dbxc_run(PDO $db, array $opt = []): array {
         foreach ($pending as $h => $x) {
             $c = $x['c'];
             $o = $x['o'];
-            if (time() >= $until || ($o && isset($merged[$o['lower']]))) { $sum['left']++; continue; }
+            // (a copy renamed to the original name in this run: the other copies of that file are compared with it next run)
+            if (time() >= $until || isset($merged[$o['lower'] ?? $x['o_lower']])) { $sum['left']++; continue; }
             try {
-                $res = dbxc_process($token, $c, $o, $live);
+                $res = dbxc_process($token, $c, $o, $live, $x['siblings']);
             } catch (Throwable $e) {
                 $res = ['outcome' => 'error', 'action' => null, 'o_rev' => $o['rev'] ?? null, 'detail' => ['error' => mb_substr($e->getMessage(), 0, 500)]];
                 $sum['errors'][] = $c['path'] . ': ' . $e->getMessage();
             }
             if ($res['action'] === 'merged') $merged[$o['lower']] = true;
+            if ($res['action'] === 'renamed') $merged[$x['o_lower']] = true;
             $folder = dbxc_folder($c['path']);
             $info = $x['info'];
             $done = $res['action'] !== null;
@@ -806,11 +858,17 @@ function dbxc_run(PDO $db, array $opt = []): array {
             $sum['checked']++;
             $sum['outcomes'][$res['outcome']] = ($sum['outcomes'][$res['outcome']] ?? 0) + 1;
             if ($done && $info['request_id']) {
-                timeline_log((int)$info['request_id'], 'calc_update', $res['action'] === 'merged'
-                    ? 'Conflicted copy merged into ' . basename($o['path']) : 'Conflicted copy removed: ' . $c['name'],
-                    ['body' => $res['action'] === 'merged'
-                        ? 'Cells copied from the conflicted copy: ' . implode(', ', array_column($res['detail']['cells'], 'cell'))
-                        : DBXC_OUTCOMES[$res['outcome']][0] . '. The copy is in the Dropbox trash (Deleted files).']);
+                if ($res['action'] === 'renamed') {
+                    timeline_log((int)$info['request_id'], 'calc_update', 'Conflicted copy renamed to ' . $res['detail']['renamed_to'],
+                        ['body' => 'The original was no longer in the folder (moved to old/ or deleted): the copy "' . $c['name']
+                                   . '" was the only version left and got the original name back.']);
+                } else {
+                    timeline_log((int)$info['request_id'], 'calc_update', $res['action'] === 'merged'
+                        ? 'Conflicted copy merged into ' . basename($o['path']) : 'Conflicted copy removed: ' . $c['name'],
+                        ['body' => $res['action'] === 'merged'
+                            ? 'Cells copied from the conflicted copy: ' . implode(', ', array_column($res['detail']['cells'], 'cell'))
+                            : DBXC_OUTCOMES[$res['outcome']][0] . '. The copy is in the Dropbox trash (Deleted files).']);
+                }
             }
         }
         if ($sum['left'] === 0 && $notify) $sum['notified'] = dbxc_notify($db);
@@ -850,7 +908,7 @@ function dbxc_dropbox_url(string $path): string {
 
 /** Open copies the owners must fix (trips not ended long ago), grouped [owner_user_id][folder] => rows. */
 function dbxc_open_by_owner(PDO $db): array {
-    $st = $db->prepare("SELECT * FROM dbx_conflicts WHERE status = 'open' AND outcome NOT IN ('identical','old_version','already_in','merged')
+    $st = $db->prepare("SELECT * FROM dbx_conflicts WHERE status = 'open' AND outcome NOT IN ('identical','old_version','already_in','merged','lone_copy')
                           AND (trip_end IS NULL OR trip_end >= ?) ORDER BY folder, path");
     $st->execute([dbxc_past_date()]);
     $out = [];

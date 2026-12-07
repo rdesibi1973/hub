@@ -3267,9 +3267,12 @@ history, cell by cell (formula text, every sheet; revisions Dropbox no longer se
   in the original), `merged` (copy and original changed different cells: the copy's cells are written into the
   original, `.xlsx` only, at most 40 cells, copy saved in the last 30 days and emptying no cell the original has; the
   rewritten file must read back equal to the original plus those cells, before and after the rev-checked upload, else
-  nothing is uploaded).
+  nothing is uploaded). `lone_copy` (7 Dec 2026): no original next to the copy (moved to `old/` or deleted) and no
+  other Excel of the same program number (`01_…`) in the folder → the copy is renamed to the original name
+  (rev-checked, `action` renamed, `detail.renamed_to`), not trashed.
 - For a person: `conflict` (`reason`: same cells changed in both, sheets added / removed, copy empties cells, too many
-  cells, copy older than 30 days, not `.xlsx`, rewrite would change other cells), `no_original`, `not_excel`,
+  cells, copy older than 30 days, not `.xlsx`, rewrite would change other cells), `no_original` (only when another
+  Excel of the same program number is in the folder: original renamed?), `not_excel`,
   `no_history`, `error`. Trip end: CK tracker, else the folder name (`END16AUG2025`).
 - Owner = the booking's CK owner (`ck_owners_resolve()`, the seller in the folder tag; not matched → rdesibi). Live
   nights only: one memo per owner and booking on the Memo Board (`source` dropbox, `ext_key` dbxc:…, rewritten each

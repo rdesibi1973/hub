@@ -48,7 +48,7 @@ text into the original. Look at the row (column A label, the CHECKED / notes col
 | `conflict` · copy empties cells | the copy was probably made from an older version: are the emptied cells (deposit / balance rows, notes) still valid in the original? | keep the original, copy only the other changed cells |
 | `conflict` · copy > 30 days old | its changes are often already superseded: is any value in the copy still missing from the original? | usually keep the original |
 | `conflict` · not .xlsx (.xls) / rewrite / sheets / too many | compare the two files sheet by sheet (rows inserted? sheet renamed?) | case by case |
-| `no_original` | the original was renamed or moved: look in the same folder for the Calc with the same client (`_FIXED`, another number prefix, `old/`), compare with it | merge into that file, or rename the copy if it is the only good version |
+| `no_original` | another Excel with the same number prefix is in the folder (original renamed?): compare the copy with it (and with `old/`). A copy alone in its folder is `lone_copy`, renamed by the Hub | merge into that file, or rename the copy if it is the only good version |
 | `no_history` | no earlier version: compare copy and original directly, use the saved dates (`saved_at` vs the original's modified date) | keep the newer one, bring over what only the other has |
 | `not_excel` | Word / PDF / CSV: compare the text | case by case |
 | `error` | read `error` | tell Roberto |
