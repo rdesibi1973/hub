@@ -251,10 +251,17 @@ a.sr-tag:hover{outline:1px solid currentColor}
       <span class="sr-tag sr-warn">No scan yet</span>
     <?php elseif ($scan['status'] === 'ok'): ?>
       <span class="sr-tag sr-ok">Last scan <?= h($scan['last_good_scan']) ?></span>
-    <?php else: ?>
+    <?php elseif ($scan['status'] !== 'gmail_incomplete'): ?>
       <span class="sr-tag sr-bad"><?= $scan['status'] === 'stale' ? 'Scan stopped' : 'Scan failed' ?></span>
       <?= h($scan['last_run']['error'] ?? ('last good scan ' . ($scan['last_good_scan'] ?? '–'))) ?>
+    <?php else: ?>
+      <span class="sr-tag sr-ok">Last scan <?= h($scan['last_good_scan']) ?></span>
     <?php endif; ?>
+    <?php foreach (sr_gmail_problems((array)($scan['gmail'] ?? [])) as $gAddr => $gBox): ?>
+      <span class="sr-tag sr-bad" title="<?= h(($gBox['detail'] ?? '') . ($gBox['last_read_at'] ? ' — last read ' . $gBox['last_read_at'] : '')
+          . ($gBox['seller'] ? ' — ' . $gBox['seller'] . "'s replies from it may be missing: their waits are to verify, their daily mail is held" : '')) ?>">Gmail <?= h($gAddr) ?>:
+        <?= h(['skipped' => 'not read (no app password)', 'error' => 'read error', 'backlog' => 'still catching up', 'stale' => 'not read for ' . SR_GMAIL_STALE_H . 'h+', 'never' => 'never read'][$gBox['status']] ?? $gBox['status']) ?></span>
+    <?php endforeach; ?>
     <?php if (!$rep['live']): ?><span class="sr-tag sr-warn" title="Numbers still being checked; no daily alerts until SALES_RESPONSE_LIVE is set">STILL IN TEST PHASE</span><?php endif; ?>
   </span>
 </form>
@@ -367,6 +374,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
         <td><?= h($u['written_to'] ?? '') ?></td>
         <td title="Since <?= h($u['waiting_since']) ?>"><?= h($fh($u['hours_waiting'])) ?><span class="sr-prev">since <?= h($u['waiting_since']) ?></span></td>
         <td><?= h(implode(', ', array_filter([$u['in_ferie'] ? 'on leave' : '', $u['ambiguous'] ? 'uncertain match' : '',
+                                              !empty($u['to_verify']) ? 'to verify: ' . $u['to_verify'] . ' not up to date' : '',
                                               isset($reminded[$k]) ? 'reminded ' . $reminded[$k] : '']))) ?></td>
         <?php if ($canMark): ?><td><button type="submit" name="dismiss" value="<?= h($k) ?>" class="btn btn-sm sr-dismiss" onclick="return srDismiss()"
           title="The client's last mail needs no answer (thanks, closing): take it out of the list, the alerts and the KPIs. It comes back if the client writes again.">No reply needed</button></td><?php endif; ?>

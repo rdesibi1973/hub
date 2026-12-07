@@ -3208,11 +3208,19 @@ mapping_error, week, prev (the 4 weeks before, pooled), total, weeks {monday: me
 `{due, answered_24h, pct_24h, late, median_h, p90_h, answered, off_due, off_answered_24h, pct_off_24h, new_leads,
 new_leads_median_h, office_n, office_median_h, client_msgs, sent_msgs, on_leave_excluded}`; `unanswered[] {seller, request_id, folder, customer,
 client, subject (of the last client mail), first_client_at (null: no client mail), waiting_since (seller's clock), no_client_mail,
-last_client_at, client_msgs, hours_waiting (since waiting_since), written_to ("info@, alessia@"), in_ferie, ambiguous, url, key}`,
+last_client_at, client_msgs, hours_waiting (since waiting_since), written_to ("info@, alessia@"), in_ferie, ambiguous, url, key,
+to_verify (the seller's office Gmail when it is not up to date, else null)}`,
 `dismissed[]` (waits marked "no reply needed", same fields + `dismissed_at, dismissed_by, note`),
 `new_leads[]` (with `written_to`, `assigned_at`, `office_hours`, `hours` = seller time),
-`silent[]` (our mail last, client silent 7+ days, not Booked), `last_scan {status (ok|stale|scan_failed|never_run), …}`,
-`limits[]`, `footer`.
+`silent[]` (our mail last, client silent 7+ days, not Booked), `last_scan {status (ok|stale|scan_failed|never_run|gmail_incomplete), …,
+gmail {address: {status (ok|skipped|error|backlog|stale|never), detail, seller, last_read_at, last_uid, last_mail_utc, indexed}}}`,
+`limits[]` (first a line per office Gmail not up to date), `footer`.
+Office Gmail (7 Dec 2026, `sr_gmail_status()`): each scan records `ok` / `skipped` (app password constant not set) / `error` /
+`backlog` (more than `SR_GMAIL_MAX` headers left) per box; `stale` = not read for 26 h. A box not up to date no longer fails the
+run: `last_scan.status` = `gmail_incomplete`, Roberto gets "[Sales Response] Gmail non letta" (once a day), the waits of
+its seller (`SR_GMAIL_SELLER`: dany.savexp@ → Daniela, savannah.explorers@ → Roberto) are `to_verify` and that seller's
+daily mail is held. Linking (`sr_link_one()`): when several requests share the counterpart (a network such as Promoservice
+forwarding from info@promoservice.net), an outside address of the mail (To / Cc too) that belongs to one request only decides.
 Reminders: the Hub page (unanswered list, filter by seller, tick the mails) mails the seller the list from the Hub,
 reply-to `SALES_RESPONSE_TO`, logged in `sales_response_reminder` (shown as "reminded <date>"); logic `sr_send_reminder()`
 (`$confirm` false = preview), no Agent API action (the automatic daily version: `sales_response_seller_alerts`).
@@ -3239,7 +3247,7 @@ CLI `sales_response_scan.php --sellers` / `--sellers-test` (with `--print` to se
 mail `sr_reminder_email(…, 'daily')` (the page reminder uses the same layout).
 Params: `names` (array, only these sellers), `test` (every mail to `SALES_RESPONSE_TO`, subject "TEST for <name>", not
 logged, leave ignored), `confirm`.
-→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, older, skipped (nothing waiting | on leave today | …), subject, text, sent}}`.
+→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, older, skipped (nothing waiting | on leave today | held: Gmail … not up to date | …), subject, text, sent}}`.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=sales_response_status"

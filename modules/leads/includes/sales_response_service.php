@@ -35,6 +35,10 @@ const SR_OWN_ADDRESSES = ['savannah.explorers@gmail.com', 'dany.savexp@gmail.com
 // from them. address => constant holding its app password (includes/config.php); not defined = skipped, shown in the scan.
 const SR_GMAIL_BOXES   = ['savannah.explorers@gmail.com' => 'GMAIL_APP_PASSWORD', 'dany.savexp@gmail.com' => 'DANY_GMAIL_APP_PASSWORD'];
 const SR_GMAIL_MAX     = 3000;   // headers read per Gmail account and run (the first 90-day read takes a few runs)
+// Whose replies go out from each office Gmail: while that Gmail is not up to date (skipped / error / backlog / stale,
+// sr_gmail_status()) the seller's waits are "to verify" and their daily mail is held (7 Dec 2026).
+const SR_GMAIL_SELLER  = ['savannah.explorers@gmail.com' => 'Roberto', 'dany.savexp@gmail.com' => 'Daniela'];
+const SR_GMAIL_STALE_H = 26;     // a Gmail not read for this long is "stale" even if the runs say ok
 // Shared mailboxes read too (change request 19 Oct 2026): most direct leads arrive on info@ and are assigned in the Hub.
 // A linked client mail received there is a client message for the seller of the request; a reply sent from there counts
 // as "Savannah answered". Unlinked mail on them (spam, suppliers, newsletters, staff) is never counted nor listed.
@@ -131,8 +135,16 @@ function sr_schema(PDO $db): void {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $db->exec("CREATE TABLE IF NOT EXISTS sales_response_run (
         id INT AUTO_INCREMENT PRIMARY KEY, ran_at DATETIME NOT NULL, ok TINYINT(1) NOT NULL, error TEXT NULL,
-        counts_json TEXT NULL, mailed VARCHAR(20) NULL, KEY idx_srr_ran (ran_at)
+        counts_json TEXT NULL, mailed VARCHAR(60) NULL, KEY idx_srr_ran (ran_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // mailed was VARCHAR(20): "gmail+daily+weekly+sellers" did not fit (7 Dec 2026).
+    try {
+        $len = (int)$db->query("SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                                AND TABLE_NAME = 'sales_response_run' AND COLUMN_NAME = 'mailed'")->fetchColumn();
+        if ($len && $len < 60) $db->exec("ALTER TABLE sales_response_run MODIFY mailed VARCHAR(60) NULL");
+    } catch (Throwable $e) {
+        error_log('Sales Response: widening sales_response_run.mailed failed: ' . $e->getMessage());
+    }
     $db->exec("CREATE TABLE IF NOT EXISTS sales_response_reminder (
         id INT AUTO_INCREMENT PRIMARY KEY, sent_at DATETIME NOT NULL, agent_id INT NOT NULL, mailbox VARCHAR(120) NOT NULL,
         n INT NOT NULL, items_json TEXT NOT NULL, sent_by VARCHAR(60) NOT NULL, KEY idx_srm_sent (sent_at)
@@ -390,7 +402,8 @@ function sr_scan(PDO $db, int $backfillDays = SR_BACKFILL_DAYS, int $gmailMax = 
             $out[] = ['mailbox' => $mb, 'folder' => $fname, 'read' => $read, 'new' => $new];
         }
     }
-    // Office Gmail accounts: an error there does not stop the Maildirs; sr_run() reports it after linking.
+    // Office Gmail accounts: an error there does not stop the Maildirs nor the run; sr_run() records each box's state
+    // (sr_gmail_scan_result()) and reports it (last_scan.gmail, limits, "Gmail non letta" mail, seller mail held).
     foreach (SR_GMAIL_BOXES as $addr => $const) {
         if (!defined($const) || (string)constant($const) === '') {
             $out[] = ['mailbox' => $addr, 'folder' => 'Gmail', 'read' => 0, 'new' => 0, 'skipped' => $const . ' not set'];
@@ -504,7 +517,8 @@ function sr_scan_gmail(PDO $db, string $addr, string $pass, int $floorTs, int $m
             // Saved after every batch: a run cut short goes on from here next time.
             if ($top > 0) $up->execute([$addr, $folder, $top, $read, $now]);
         }
-        if ($last === false && $top === 0) $up->execute([$addr, $folder, 0, 0, $now]);   // nothing since the floor: start on UIDs
+        // Always saved, also with nothing new: updated_at = last good read (sr_gmail_status() "stale"); nothing since the floor = start on UIDs.
+        $up->execute([$addr, $folder, $top, $read, $now]);
         try { sr_imap_cmd($fp, 'z', 'LOGOUT'); } catch (Throwable $e) { /* closing anyway */ }
         return ['mailbox' => $addr, 'folder' => 'Gmail', 'read' => $read, 'new' => $new, 'pending' => count($uids) === $max];
     } finally {
@@ -614,11 +628,31 @@ function sr_pick(array $ids, array $reqs): int {
 }
 
 /**
+ * The one request that an outside address of the mail (From, To, Cc) points to alone — its request / agency address
+ * or company domain matches that request and no other alive one — or null if no address does, or they point to
+ * different requests.
+ */
+function sr_specific_request(array $m, array $byAddr, array $byDom, callable $alive): ?int {
+    $addrs = array_merge([(string)$m['from_addr']], explode(',', (string)$m['to_addrs']));
+    $found = [];
+    foreach (array_unique($addrs) as $a) {
+        if ($a === '' || sr_is_own($a)) continue;
+        $ids = array_keys($byAddr[$a] ?? []);
+        $d = sr_domain($a);
+        if ($d !== '' && !sr_is_free($d)) $ids = array_merge($ids, array_keys($byDom[$d] ?? []));
+        $ids = array_values(array_unique(array_filter($ids, $alive)));
+        if (count($ids) === 1) $found[$ids[0]] = true;
+    }
+    return count($found) === 1 ? (int)array_key_first($found) : null;
+}
+
+/**
  * Link of one message: [request_id|null, rule|null, ambiguous]. Order:
  *  1. thread — In-Reply-To is a mail already linked (outgoing forwards "Fwd:/I:/TR:" excluded);
  *  2. address — the counterpart (From for client mail, outside To/Cc for ours) is the request email or an
  *     agency / agency contact address (or same company domain). Several candidates → References to a linked
- *     mail, then the folder name in the subject, else the most recent open request, flagged ambiguous;
+ *     mail, then the folder name in the subject, then an outside address of the mail (To / Cc too) that belongs
+ *     to one request only (sr_specific_request()), else the most recent open request, flagged ambiguous;
  *  3. subject — folder name "Name(Agency-Agent)" in the subject, only for a free-mail counterpart (a client
  *     writing from another personal address; a supplier writing about the booking must not count as the client).
  * A request must exist ≤ 14 days after the mail (it is often created the day after the first client mail).
@@ -665,6 +699,12 @@ function sr_link_one(array $m, array $reqs, array $byAddr, array $byDom, array $
             return $reqs[$id]['code'] !== '' && strpos($subj, $reqs[$id]['code']) !== false;
         }));
         if (count($bySub) === 1) return [$bySub[0], 'subject', 0];
+        // Several requests share the counterpart — a network forwarding its agencies' requests from one address
+        // (info@promoservice.net, Cc the agency): an outside address of the mail that belongs to one request only
+        // (its address or company domain) decides. Request 3604, 7 Dec 2026: its agency was in To, the mail went to
+        // another Promoservice request and the seller's replies with it.
+        $one = sr_specific_request($m, $byAddr, $byDom, $alive);
+        if ($one !== null) return [$one, 'address', 0];
         return [sr_pick($bySub ?: $cand, $reqs), 'address', 1];
     }
 
@@ -918,6 +958,10 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
     $leave = sr_leave_days($db, $sellers);
     $marked = sr_dismissed_map($db);
     $scopeTs = $now - SR_SCOPE_DAYS * 86400;
+    // Seller name => office Gmail not up to date: their replies from it may be missing, so their waits are "to verify".
+    $lastScan = sr_last_run($db);
+    $gmailBad = [];
+    foreach (sr_gmail_problems((array)($lastScan['gmail'] ?? [])) as $addr => $b) if ($b['seller']) $gmailBad[$b['seller']] = $addr;
 
     $perReq = [];
     $since = min($fromTs, $scopeTs) - 30 * 86400;
@@ -988,7 +1032,8 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
                 $unanswered[] = $base + $times + ['key' => $key, 'client' => $e['client'], 'subject' => $e['subject'],
                                          'last_client_at' => $e['last'] ? date('Y-m-d H:i', $e['last']) : null, 'client_msgs' => $e['n'],
                                          'hours_waiting' => round(($now - $e['start']) / 3600, 1), 'written_to' => sr_boxes_label($e['boxes']),
-                                         'in_ferie' => $onLeave || isset($leave[$aid][$today]), 'ambiguous' => (bool)$e['ambiguous']];
+                                         'in_ferie' => $onLeave || isset($leave[$aid][$today]), 'ambiguous' => (bool)$e['ambiguous'],
+                                         'to_verify' => $gmailBad[$byAgent[$aid]['name']] ?? null];
             }
         }
         $lastMsg = end($msgs);
@@ -1031,7 +1076,7 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
     return ['ok' => true, 'week' => ['start' => $period['from'], 'end' => $period['to']], 'period' => $period, 'previous_weeks' => $nPrev,
             'generated_at' => date('Y-m-d H:i:s', $now), 'threshold_hours' => SR_THRESHOLD_H, 'timezone' => 'Africa/Dar_es_Salaam',
             'live' => sr_cfg()['live'], 'leave_excluded' => $excludeLeave, 'channel' => $channel ?: 'all', 'sellers' => $rows, 'unanswered' => $unanswered, 'dismissed' => $dismissed, 'new_leads' => $newLeads, 'silent' => $silent,
-            'last_scan' => sr_last_run($db), 'limits' => SR_LIMITS, 'footer' => SR_FOOTER];
+            'last_scan' => $lastScan, 'limits' => array_merge(sr_gmail_problem_lines((array)($lastScan['gmail'] ?? [])), SR_LIMITS), 'footer' => SR_FOOTER];
 }
 
 // ── Reminders to a seller ────────────────────────────────────────────────────
@@ -1235,7 +1280,8 @@ function sr_seller_alerts_live(): bool {
 
 /**
  * Daily mail to each seller of sr_seller_alert_names() with their own waits > SR_THRESHOLD_H (same list as the page),
- * sr_reminder_email() kind daily: nothing to report → no mail; on leave today (leave_entries) → no mail.
+ * sr_reminder_email() kind daily: nothing to report → no mail; on leave today (leave_entries) → no mail; the seller's
+ * office Gmail not up to date (SR_GMAIL_SELLER, sr_gmail_status()) → no mail ("held"), Roberto gets the Gmail mail.
  * Options: confirm (send; false = preview), test (every mail to SALES_RESPONSE_TO instead, subject "TEST for <name>",
  * not logged, leave ignored), names (only these sellers). Sent mails are logged in sales_response_reminder
  * (sent_by 'auto': the page shows "reminded <date>").
@@ -1265,6 +1311,9 @@ function sr_seller_alerts(PDO $db, array $o = []): array {
         $row['older'] = count($all) - count($items);
         if (!$items) { $out[] = ['skipped' => 'nothing waiting' . ($row['older'] ? ' in the last ' . SR_SELLER_MAX_DAYS . ' days' : '')] + $row; continue; }
         if (!$test && isset($leave[$s['agent_id']][$today])) { $out[] = ['skipped' => 'on leave today'] + $row; continue; }
+        // The seller's office Gmail is not up to date: their replies from it are not seen, the list may be false (7 Dec 2026).
+        $unread = array_values(array_unique(array_filter(array_column($items, 'to_verify'))));
+        if ($unread && !$test) { $out[] = ['skipped' => 'held: Gmail ' . implode(', ', $unread) . ' not up to date, waits to verify'] + $row; continue; }
         [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily', $row['older']);
         if ($test) $subject = '[TEST for ' . $s['name'] . '] ' . $subject;
         $row['subject'] = $subject;
@@ -1291,19 +1340,106 @@ function sr_seller_alerts(PDO $db, array $o = []): array {
 // ── Runs ─────────────────────────────────────────────────────────────────────
 
 function sr_log_run(PDO $db, bool $ok, ?string $error, ?array $counts, string $mailed): void {
-    $db->prepare("INSERT INTO sales_response_run (ran_at, ok, error, counts_json, mailed) VALUES (?,?,?,?,?)")
-       ->execute([date('Y-m-d H:i:s'), $ok ? 1 : 0, $error, $counts === null ? null : json_encode($counts, JSON_UNESCAPED_SLASHES), substr($mailed, 0, 20)]);
+    $args = [date('Y-m-d H:i:s'), $ok ? 1 : 0, $error, $counts === null ? null : json_encode($counts, JSON_UNESCAPED_SLASHES), substr($mailed, 0, 60)];
+    $st = $db->prepare("INSERT INTO sales_response_run (ran_at, ok, error, counts_json, mailed) VALUES (?,?,?,?,?)");
+    try {
+        $st->execute($args);
+    } catch (PDOException $e) {
+        $args[4] = substr($mailed, 0, 20);          // column not widened yet (sr_schema())
+        $st->execute($args);
+    }
 }
 
-/** Last run + last good run (for the page / API "is it working?"). */
+/**
+ * Per-Gmail result of one scan (sr_scan() rows): address => [status ok|skipped|error|backlog, read, new, detail].
+ * Stored in the run's counts_json as "gmail".
+ */
+function sr_gmail_scan_result(array $scan): array {
+    $out = [];
+    foreach ($scan as $f) {
+        if ($f['folder'] !== 'Gmail' || !isset(SR_GMAIL_BOXES[$f['mailbox']])) continue;
+        $status = !empty($f['error']) ? 'error' : (!empty($f['skipped']) ? 'skipped' : (!empty($f['pending']) ? 'backlog' : 'ok'));
+        $out[$f['mailbox']] = ['status' => $status, 'read' => (int)$f['read'], 'new' => (int)$f['new'],
+                               'detail' => $f['error'] ?? $f['skipped'] ?? ($status === 'backlog' ? 'more than ' . SR_GMAIL_MAX . ' headers to read, goes on next run' : null)];
+    }
+    return $out;
+}
+
+/**
+ * State of each office Gmail (SR_GMAIL_BOXES), so a box that is not read is never shown as "ok":
+ * address => [status ok|skipped|error|backlog|stale|never, detail, seller, last_read_at, last_uid, last_mail_utc, indexed].
+ * From the last scanning run (counts_json "gmail"; older runs: gmail_skipped / gmail_pending) + sales_response_scan_state.
+ * stale = no good read for SR_GMAIL_STALE_H hours. $fresh: sr_run() passes the result of the run in progress (kept for
+ * the rest of the process: the seller mails of that run use it).
+ */
+function sr_gmail_status(PDO $db, ?array $fresh = null): array {
+    static $current = null;
+    if ($fresh !== null) $current = $fresh;
+    $g = $current;
+    if ($g === null) {
+        $c = $db->query("SELECT counts_json FROM sales_response_run WHERE ok = 1 AND counts_json IS NOT NULL ORDER BY id DESC LIMIT 1")->fetchColumn();
+        $c = $c ? (array)json_decode((string)$c, true) : [];
+        $g = (array)($c['gmail'] ?? []);
+        foreach (SR_GMAIL_BOXES as $addr => $const) {              // runs before 7 Dec 2026
+            if (isset($g[$addr]) || !$c) continue;
+            $g[$addr] = ['status' => 'ok', 'detail' => null];
+            foreach ((array)($c['gmail_skipped'] ?? []) as $s) {
+                if (strpos($s, $addr . ': ') === 0) $g[$addr] = ['status' => 'skipped', 'detail' => substr($s, strlen($addr) + 2)];
+            }
+            if (in_array($addr, (array)($c['gmail_pending'] ?? []), true)) $g[$addr] = ['status' => 'backlog', 'detail' => null];
+        }
+    }
+    $out = [];
+    foreach (SR_GMAIL_BOXES as $addr => $const) {
+        $st = $db->prepare("SELECT last_mtime, updated_at FROM sales_response_scan_state WHERE mailbox = ? AND folder LIKE 'All Mail#%' ORDER BY updated_at DESC LIMIT 1");
+        $st->execute([$addr]);
+        $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        $st = $db->prepare("SELECT COUNT(*), MAX(date_utc) FROM mail_headers_index WHERE mailbox = ?");
+        $st->execute([$addr]);
+        [$n, $lastMail] = $st->fetch(PDO::FETCH_NUM);
+        $status = $g[$addr]['status'] ?? 'never';
+        $detail = $g[$addr]['detail'] ?? null;
+        if ($status === 'ok' && !$row) $status = 'never';
+        if ($status === 'ok' && time() - strtotime($row['updated_at']) > SR_GMAIL_STALE_H * 3600) {
+            $status = 'stale';
+            $detail = 'not read since ' . substr($row['updated_at'], 0, 16);
+        }
+        $out[$addr] = ['status' => $status, 'detail' => $detail, 'seller' => SR_GMAIL_SELLER[$addr] ?? null,
+                       'last_read_at' => $row ? substr($row['updated_at'], 0, 16) : null, 'last_uid' => $row ? (int)$row['last_mtime'] : null,
+                       'last_mail_utc' => $lastMail ?: null, 'indexed' => (int)$n];
+    }
+    return $out;
+}
+
+/** The Gmail boxes of sr_gmail_status() that are not up to date: address => state. */
+function sr_gmail_problems(array $gmail): array {
+    return array_filter($gmail, function ($b) { return $b['status'] !== 'ok'; });
+}
+
+/** One line per Gmail not up to date (Italian, for Roberto's mails / the report's limits). */
+function sr_gmail_problem_lines(array $gmail): array {
+    $label = ['skipped' => 'non letta (password app non impostata in includes/config.php)', 'error' => 'errore di lettura',
+              'backlog' => 'lettura arretrata in corso', 'stale' => 'non letta da più di ' . SR_GMAIL_STALE_H . ' ore', 'never' => 'mai letta'];
+    $out = [];
+    foreach (sr_gmail_problems($gmail) as $addr => $b) {
+        $out[] = 'ATTENZIONE: la Gmail ' . $addr . ' non è aggiornata — ' . ($label[$b['status']] ?? $b['status'])
+               . ($b['detail'] ? ' (' . $b['detail'] . ')' : '') . '.'
+               . ($b['seller'] ? ' Le risposte di ' . $b['seller'] . ' da lì possono mancare: le sue attese sono da verificare e la sua mail giornaliera è sospesa.' : '');
+    }
+    return $out;
+}
+
+/** Last run + last good run (for the page / API "is it working?"), with the state of each office Gmail. */
 function sr_last_run(PDO $db): array {
     $last = $db->query("SELECT ran_at, ok, error, mailed FROM sales_response_run ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     if (!$last) return ['status' => 'never_run', 'message' => 'modules/leads/sales_response_scan.php has not run on the server yet.'];
     $good = $db->query("SELECT ran_at FROM sales_response_run WHERE ok = 1 ORDER BY id DESC LIMIT 1")->fetchColumn();
     $ageH = $good ? round((time() - strtotime($good)) / 3600, 1) : null;
-    return ['status' => !$last['ok'] ? 'scan_failed' : ($ageH !== null && $ageH > 26 ? 'stale' : 'ok'),
+    $gmail = sr_gmail_status($db);
+    $status = !$last['ok'] ? 'scan_failed' : ($ageH !== null && $ageH > 26 ? 'stale' : (sr_gmail_problems($gmail) ? 'gmail_incomplete' : 'ok'));
+    return ['status' => $status,
             'last_run' => ['at' => $last['ran_at'], 'ok' => (bool)$last['ok'], 'error' => $last['error'], 'mailed' => $last['mailed']],
-            'last_good_scan' => $good ?: null, 'hours_ago' => $ageH];
+            'last_good_scan' => $good ?: null, 'hours_ago' => $ageH, 'gmail' => $gmail];
 }
 
 /** Has a mail of this kind already gone out today (EAT)? */
@@ -1356,13 +1492,11 @@ function sr_run(PDO $db, array $o = []): array {
             $purged = sr_purge($db);
             $counts = ['files_read' => array_sum(array_column($scan, 'read')), 'new_rows' => array_sum(array_column($scan, 'new')),
                        'folders' => count($scan), 'purged' => $purged] + $link;
-            foreach ($scan as $f) {
-                if (!empty($f['skipped'])) $counts['gmail_skipped'][] = $f['mailbox'] . ': ' . $f['skipped'];
-                if (!empty($f['pending'])) $counts['gmail_pending'][] = $f['mailbox'];
-            }
-            // A Gmail account that fails is a failed run (SCAN FAILED mail), after the rest is indexed and linked.
-            $gErr = array_filter(array_map(function ($f) { return empty($f['error']) ? null : $f['mailbox'] . ': ' . $f['error']; }, $scan));
-            if ($gErr) throw new RuntimeException(implode('; ', $gErr));
+            // Each office Gmail: ok / skipped / error / backlog, in the run log and in last_scan.gmail. A Gmail that is not
+            // up to date no longer fails the whole run (7 Dec 2026): the other sellers' mails go out, that Gmail's seller is
+            // held (sr_seller_alerts()), Roberto gets the "Gmail not read" mail below, the page / API show it.
+            $counts['gmail'] = sr_gmail_scan_result($scan);
+            sr_gmail_status($db, $counts['gmail']);
         }
 
         $cron = !empty($o['cron']);
@@ -1391,6 +1525,11 @@ function sr_run(PDO $db, array $o = []): array {
             }
             if ($sa['failed']) $failed = true;
             if ($sa['sent'] || $print) $mailed[] = 'sellers';
+        }
+        // An office Gmail not up to date: mail to Roberto, at most once a day.
+        if (empty($o['no_scan']) && ($gBad = sr_gmail_problems(sr_gmail_status($db))) && !sr_mailed_today($db, 'gmail')) {
+            if (sr_send(sr_email('gmail', null, ['date' => $today, 'gmail' => $gBad]), $print, $out)) $mailed[] = 'gmail';
+            else $failed = true;
         }
         $mailedStr = $failed ? 'mail_failed' : ($mailed ? implode('+', $mailed) : 'none');
         if (!$print) sr_log_run($db, true, null, $counts ?: null, $mailedStr);
@@ -1455,8 +1594,8 @@ function sr_metric_cols(string $lang = 'it'): array {
 }
 
 /**
- * Build an email. $type: daily | weekly | first | failed. $rep = sr_report(); $x: error, scan (per-folder counts),
- * date. Returns [subject, html, text]. Labels in Italian.
+ * Build an email. $type: daily | weekly | first | failed | gmail (office Gmail not up to date). $rep = sr_report();
+ * $x: error, scan (per-folder counts), gmail (sr_gmail_problems()), date. Returns [subject, html, text]. Labels in Italian.
  */
 function sr_email(string $type, ?array $rep, array $x = []): array {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
@@ -1492,7 +1631,8 @@ function sr_email(string $type, ?array $rep, array $x = []): array {
                        $u['no_client_mail'] ? 'nessuna (web form / telefono)' : $u['last_client_at'] . ($u['client_msgs'] > 1 ? ' (' . $u['client_msgs'] . ' mail)' : ''),
                        sr_fmt_h($u['hours_waiting']) . ' (dal ' . $u['waiting_since'] . ')',
                        $u['written_to'] ?? '',
-                       ($u['in_ferie'] ? 'in ferie' : '') . ($u['ambiguous'] ? ($u['in_ferie'] ? ', ' : '') . 'abbinamento incerto' : '')];
+                       implode(', ', array_filter([$u['in_ferie'] ? 'in ferie' : '', $u['ambiguous'] ? 'abbinamento incerto' : '',
+                                                   !empty($u['to_verify']) ? 'da verificare (' . $u['to_verify'] . ' non aggiornata)' : '']))];
             $raw[$i][1] = $reqCell($u);
         }
         $table(['Venditore', 'Richiesta', 'Cliente', 'Ultima mail cliente', 'In attesa da', 'Scritto a', 'Note'], $rows, $raw);
@@ -1513,7 +1653,28 @@ function sr_email(string $type, ?array $rep, array $x = []): array {
         }
     };
 
-    if ($type === 'failed') {
+    // An office Gmail not up to date: said first in every report (sr_gmail_status()).
+    $gLines = $type === 'gmail' ? sr_gmail_problem_lines((array)($x['gmail'] ?? []))
+            : ($rep ? sr_gmail_problem_lines((array)($rep['last_scan']['gmail'] ?? [])) : []);
+    if ($type !== 'gmail') {
+        foreach ($gLines as $l) {
+            $html .= '<p style="background:#fde2e1;padding:8px;">' . $h($l) . '</p>';
+            $txt .= $l . "\n";
+        }
+    }
+    if ($type === 'gmail') {
+        $subject = '[Sales Response] Gmail non letta ' . $date;
+        $html .= '<p>Una Gmail dell\'ufficio non è aggiornata: le risposte inviate da lì non sono viste, quindi alcune attese del venditore '
+               . 'possono essere false. Finché non è aggiornata la sua mail giornaliera è sospesa.</p><ul>';
+        foreach ($gLines as $l) $html .= '<li>' . $h($l) . '</li>';
+        $html .= '</ul><p>Password app scaduta o mancante: crearne una nuova sull\'account Google (Sicurezza → Password per le app) e metterla in '
+               . '<code>includes/config.php</code> sul server (costante in <code>SR_GMAIL_BOXES</code>). Verifica: '
+               . '<code>php ~/public_html/hub/modules/leads/sales_response_scan.php --check</code></p>';
+        $txt .= "Una Gmail dell'ufficio non è aggiornata: le risposte inviate da lì non sono viste, quindi alcune attese del venditore possono essere false. "
+              . "Finché non è aggiornata la sua mail giornaliera è sospesa.\n\n- " . implode("\n- ", $gLines)
+              . "\n\nPassword app scaduta o mancante: crearne una nuova sull'account Google e metterla in includes/config.php sul server. "
+              . "Verifica: php ~/public_html/hub/modules/leads/sales_response_scan.php --check\n";
+    } elseif ($type === 'failed') {
         $subject = '[Sales Response] SCAN FAILED ' . $date;
         $html .= '<p>La scansione dei tempi di risposta <b>non</b> è andata a buon fine: i dati non sono aggiornati.</p>'
                . '<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;">' . $h($x['error'] ?? '') . '</pre>'
@@ -1588,7 +1749,7 @@ function sr_email(string $type, ?array $rep, array $x = []): array {
         $table(['Venditore', 'Richiesta', 'Stato', 'Nostra ultima mail', 'Da'], $rows, $raw);
         if ($first || !$live) $mapping();
     }
-    if ($type !== 'failed') {
+    if ($type !== 'failed' && $type !== 'gmail') {
         $html .= '<p style="color:#555;font-size:12px;margin-top:16px;"><b>' . $h(SR_FOOTER) . '</b> ' . $h(implode(' ', SR_LIMITS))
                . ' Soglia ' . SR_THRESHOLD_H . ' ore di calendario; sera = 18:00–08:00 EAT.</p>';
         $txt .= "\n" . SR_FOOTER . ' ' . implode(' ', SR_LIMITS) . "\n";

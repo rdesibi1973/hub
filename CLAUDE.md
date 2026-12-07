@@ -117,6 +117,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `includes/sales_response_service.php`, shared with the Agent API `sales_response_status`): seller reply times from
   Maildir **headers only** — never store or show mail bodies. **Daily seller mail** (5 Dec 2026, trial; `sr_seller_alerts()`, Agent API
   `sales_response_seller_alerts`): 07:00 EAT to Asia / Agustin / Nuru / Anderson / Daniela (`SR_SELLER_ALERTS`) with their own waits
+  (held while the seller's office Gmail is not up to date — `sr_gmail_status()`, `last_scan.gmail`, 7 Dec 2026; a Gmail problem never
+  shows as "ok" and no longer fails the run)
   of the last 30 days (`SR_SELLER_MAX_DAYS`; older ones only counted),
   links to `sales_response.php?mark=<key>` where the seller marks "no reply needed" (own waits, reason required). Off until
   `SALES_RESPONSE_SELLER_LIVE`, which goes on only after the staff notice.
