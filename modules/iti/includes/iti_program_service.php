@@ -628,11 +628,12 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
     }
     if ($variant !== null) {
         if (iti_terms_has_override($db, $id)) throw new ItiTermsConflictException('Program ' . $id . ' has its own dedicated T&C: remove it first (iti_terms_override with "remove": true)');
-        if ($variant === 'auto') {   // the linked request's: its agency's own version first (agencies.iti_terms_id)
-            $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0));
+        $country = iti_terms_program_country($db, $id);   // a Kenya programme: the KENYA version first
+        if ($variant === 'auto') {   // the linked request's: the country's version, else its agency's own version (agencies.iti_terms_id)
+            $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0), $country);
             $want = $fr['variant']; $tr = $fr['row'];
         } else {
-            $want = $variant; $tr = iti_terms_row_for_variant($db, $want);
+            $want = $variant; $tr = iti_terms_row_for_variant($db, $want, $country);
         }
         if ($want === null) throw new InvalidArgumentException('terms_variant auto: the program has no linked request with a folder — use direct or agency');
         if (!$tr) throw new InvalidArgumentException('No active standard T&C named for "' . $want . '" (Hub → ITI Settings → T&C)');
@@ -662,6 +663,11 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
         foreach ($hdrChanges as $k => $c) { $sets[] = '`' . $k . '` = ?'; $args[] = $c['to']; }
         $args[] = $id;
         $db->prepare('UPDATE iti_programs SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($args);
+    }
+    // A new country (Kenya trip, 8 Dec 2026): the T&C follow it ("STANDARD AGENTS KENYA"), unless chosen in this call / dedicated.
+    if ($go && isset($changes['country']) && $variant === null && $termsId === null && !empty($p['lead_request_id'])) {
+        $ta = iti_terms_apply($db, $id);
+        if ($ta && $ta['changed']) $changes['terms_id'] = ['from' => $p['terms_id'] !== null ? (int)$p['terms_id'] : null, 'to' => $ta['terms_id'], 'name' => $ta['name'], 'why' => 'country'];
     }
     if ($trekSwap) {
         $inc = iti_trek_sync_inclusions($db, $id, $go, $changes['safari_type']['to']);   // dry run: what it would do with the new type
@@ -719,7 +725,7 @@ function iti_ps_delete_draft(PDO $db, int $id, bool $go): array {
 function iti_ps_terms_out(PDO $db, array $p): array {
     $r = iti_terms_resolve($db, $p);
     $rid = (int)($p['lead_request_id'] ?? 0);
-    $exp = iti_terms_for_request($db, $rid);
+    $exp = iti_terms_for_request($db, $rid, iti_terms_program_country($db, (int)($p['id'] ?? 0)));
     return ['variant' => $r['variant'], 'terms_id' => $r['row'] ? (int)$r['row']['id'] : null,
             'name' => $r['row']['name'] ?? null, 'source' => $r['source'],
             'deposit_pct' => $r['row'] ? iti_terms_deposit_pct((string)($r['row']['content_en'] ?? '')) : null,

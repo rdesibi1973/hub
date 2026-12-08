@@ -1658,8 +1658,14 @@ Set on `iti_create_personal`, `iti_final_from_calc`, `iti_import_program`, a new
 "Create from sample" buttons; never over a program's dedicated T&C. The default of a variant is the latest active version whose name
 starts with "STANDARD" (then any other name with DIRECT / AGENT in it); a version set on an agency is never another agency's default.
 `terms` in `iti_program` / `iti_create_personal` / `iti_update_program`: `{variant (direct | agency | custom), terms_id, name, source
-(program | agency | request | default), deposit_pct, request_variant, expected {terms_id, name, source}}` — `expected` = what the
+(program | agency | country | request | default), deposit_pct, request_variant, expected {terms_id, name, source}}` — `expected` = what the
 linked request's agency / channel gives: a `terms_id` different from `expected.terms_id` (and not `custom`) is worth checking.
+
+**Country versions (8 Dec 2026).** A standard version whose name names a country ("STANDARD AGENTS KENYA", "STANDARD DIRECT KENYA":
+no Arusha Medivac paragraph) is picked only for a program of that one country (`iti_programs.country` / its days' destinations, as the
+documents' "Safari privato in Kenya"; `TZ+KE` = mixed → the Tanzania version) — before the agency's own version too (`source`
+`country`). Never the default of its variant for other programs. `iti_update_program` `country` on a program linked to a request
+re-applies its T&C (`changes.terms_id.why` = `country`); after days are rewritten, `terms_variant: auto` does it.
 
 #### `iti_terms_list` (GET)
 `active_only?` (default 1), `with_content?` (0 / 1), `lang?` (with `with_content`: only that language) → `terms[]` `{id, name,

@@ -10,6 +10,8 @@
  * With no T&C chosen, the document picks it from the linked request the same way.
  * An agency may have its own standard version (agencies.iti_terms_id, 30 Nov 2026: Yeadimtravel 20 %
  * deposit): its requests get that one instead of the agency variant's (iti_terms_for_request()).
+ * Country versions (8 Dec 2026): "STANDARD AGENTS KENYA" / "STANDARD DIRECT KENYA" (no Arusha Medivac) for a programme
+ * in Kenya only (iti_terms_program_country()), before the agency's own version; never picked for any other programme.
  * Override / standard texts are edited through iti_terms_override_save() / iti_terms_save_standard().
  *
  * Used by iti_doc.php, iti_program_service.php (Agent API), programs.php, program_edit.php,
@@ -22,6 +24,16 @@
 function iti_terms_variant_from_folder(string $folder): ?string {
     if (!preg_match('/\(([^)]*)\)/', $folder, $m)) return null;
     return preg_match('/-\s*drct\s*$/i', $m[1]) ? 'direct' : 'agency';
+}
+
+/**
+ * Country of a standard T&C version from its name (8 Dec 2026): "STANDARD AGENTS KENYA" → 'KE' (ISO2 as
+ * iti_programs.country), null = the Tanzania texts (Arusha Medivac, court of Arusha) used everywhere else.
+ */
+function iti_terms_country_of_name(string $name): ?string {
+    $map = array('KE' => 'kenya|kenia', 'UG' => 'uganda', 'RW' => 'rwanda', 'MG' => 'madagascar');
+    foreach ($map as $code => $re) if (preg_match('/\b(' . $re . ')\b/i', $name)) return $code;
+    return null;
 }
 
 /** Variant of a standard T&C version from its name: DIRECT / diretti → direct, AGENT / agenzie → agency, else null. */
@@ -107,19 +119,44 @@ function iti_terms_variant_for_request(PDO $db, int $requestId): ?string {
  * agency's own T&C (agencies.iti_terms_id, e.g. "YEADIMTRAVEL AGENTS") is never the default of its
  * variant, unless it is the only one; a name starting with "STANDARD" wins over other names (a new
  * agency version is not the default for every agency before it is set on its agency).
+ * $country (iti_program_country(): 'KE', 'TZ', 'TZ+KE'…): a version named for that one country
+ * ("STANDARD AGENTS KENYA", iti_terms_country_of_name()) wins; a country version is never picked
+ * for another country or a mixed programme.
  */
-function iti_terms_row_for_variant(PDO $db, string $variant) {
+function iti_terms_row_for_variant(PDO $db, string $variant, string $country = '') {
     $rows = $db->query('SELECT * FROM iti_terms_conditions WHERE is_active = 1 AND (program_id IS NULL OR program_id = 0)
                         ORDER BY effective_date DESC, id DESC')->fetchAll(PDO::FETCH_ASSOC);
     $agencyOwn = iti_terms_agency_ids($db);
-    $best = array();   // rank => first row (latest): 0 STANDARD…, 1 other name, 2 an agency's own
+    $best = array();   // rank => first row (latest): -1 the country's, 0 STANDARD…, 1 other name, 2 an agency's own
     foreach ($rows as $r) {
         if (iti_terms_variant_of_name((string)$r['name']) !== $variant) continue;
-        $rank = isset($agencyOwn[(int)$r['id']]) ? 2 : (preg_match('/^\s*standard\b/i', (string)$r['name']) ? 0 : 1);
+        $c = iti_terms_country_of_name((string)$r['name']);
+        if ($c !== null && $c !== $country) continue;
+        $rank = $c !== null ? -1 : (isset($agencyOwn[(int)$r['id']]) ? 2 : (preg_match('/^\s*standard\b/i', (string)$r['name']) ? 0 : 1));
         if (!isset($best[$rank])) $best[$rank] = $r;
     }
     ksort($best);
     return $best ? reset($best) : null;
+}
+
+/** Country of programme $pid (iti_program_country(): its column, else its days' destinations / lodges' areas), '' when not found. */
+function iti_terms_program_country(PDO $db, int $pid): string {
+    if ($pid <= 0) return '';
+    if (!function_exists('iti_program_country')) require_once __DIR__ . '/iti_functions.php';
+    $st = $db->prepare('SELECT * FROM iti_programs WHERE id = ?');
+    $st->execute(array($pid));
+    $p = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$p) return '';
+    $dests = array();
+    try {
+        $st = $db->prepare('SELECT DISTINCT d.* FROM iti_program_days pd
+                            JOIN iti_destinations d ON d.id = pd.destination_id
+                              OR d.id = (SELECT l.destination_id FROM iti_lodges l WHERE l.id = pd.end_lodge_id)
+                            WHERE pd.program_id = ?');
+        $st->execute(array($pid));
+        $dests = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) { error_log('iti_terms_program_country: ' . $e->getMessage()); }
+    return iti_program_country($p, $dests);
 }
 
 // ── T&C per agency (agencies.iti_terms_id, 30 Nov 2026) ──────────────────────
@@ -226,13 +263,18 @@ function iti_terms_set_agency(PDO $db, int $agencyId, ?int $termsId, bool $dryRu
 /**
  * The standard T&C a request's programmes get: the agency's own version (source 'agency') for an
  * agency request whose agency has one, else the variant's standard version (source 'request').
- * Returns ['row' => ?array, 'variant' => ?string, 'source' => 'agency' | 'request' | null].
+ * Returns ['row' => ?array, 'variant' => ?string, 'source' => 'agency' | 'country' | 'request' | null].
+ * $country = the programme's (iti_terms_program_country()): a version for that country ("STANDARD AGENTS
+ * KENYA") comes first, before the agency's own version too (those are written for Tanzania).
  */
-function iti_terms_for_request(PDO $db, int $requestId): array {
+function iti_terms_for_request(PDO $db, int $requestId, string $country = ''): array {
     $v = iti_terms_variant_for_request($db, $requestId);
     if ($v === null) return array('row' => null, 'variant' => null, 'source' => null);
+    if ($country !== '' && ($cr = iti_terms_row_for_variant($db, $v, $country)) && iti_terms_country_of_name((string)$cr['name']) !== null) {
+        return array('row' => $cr, 'variant' => $v, 'source' => 'country');
+    }
     if ($v === 'agency' && ($ar = iti_terms_agency_row_for_request($db, $requestId))) return array('row' => $ar, 'variant' => $v, 'source' => 'agency');
-    $row = iti_terms_row_for_variant($db, $v);
+    $row = iti_terms_row_for_variant($db, $v, $country);
     return array('row' => $row, 'variant' => $v, 'source' => $row ? 'request' : null);
 }
 
@@ -253,11 +295,12 @@ function iti_terms_apply(PDO $db, int $pid, ?string $variant = null, bool $go = 
     $st->execute(array($pid));
     $p = $st->fetch(PDO::FETCH_ASSOC);
     if (!$p || (!$ignoreOverride && iti_terms_has_override($db, $pid))) return null;
-    if ($variant === null) {   // from the linked request: its agency's own T&C first (agencies.iti_terms_id)
-        $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0));
+    $country = iti_terms_program_country($db, $pid);   // a Kenya programme: the KENYA version (8 Dec 2026)
+    if ($variant === null) {   // from the linked request: the country's version, else its agency's own T&C (agencies.iti_terms_id)
+        $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0), $country);
         $tr = $fr['row']; $variant = $fr['variant']; $source = $fr['source'];
     } else {
-        $tr = iti_terms_row_for_variant($db, $variant); $source = 'given';
+        $tr = iti_terms_row_for_variant($db, $variant, $country); $source = 'given';
     }
     if ($variant === null || !$tr) return null;
     $changed = (int)$p['terms_id'] !== (int)$tr['id'];
@@ -284,14 +327,21 @@ function iti_terms_resolve(PDO $db, array $p): array {
         }
     }
     if (!$tr) {
-        $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0));
+        $fr = iti_terms_for_request($db, (int)($p['lead_request_id'] ?? 0), iti_terms_program_country($db, (int)($p['id'] ?? 0)));
         if ($fr['row']) { $tr = $fr['row']; $source = $fr['source']; }
     }
-    if (!$tr) {
+    if (!$tr) {   // the latest active standard version — not a country version ("… KENYA") for another country
         try {
-            $tr = $db->query('SELECT * FROM iti_terms_conditions WHERE is_active = 1 AND (program_id IS NULL OR program_id = 0) ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC) ?: null;
+            $all = $db->query('SELECT * FROM iti_terms_conditions WHERE is_active = 1 AND (program_id IS NULL OR program_id = 0) ORDER BY id DESC')->fetchAll(PDO::FETCH_ASSOC);
         } catch (PDOException $e) {   // older schema without program_id
-            $tr = $db->query('SELECT * FROM iti_terms_conditions WHERE is_active = 1 ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC) ?: null;
+            $all = $db->query('SELECT * FROM iti_terms_conditions WHERE is_active = 1 ORDER BY id DESC')->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $country = iti_terms_program_country($db, (int)($p['id'] ?? 0));
+        foreach ($all as $r) {
+            $c = iti_terms_country_of_name((string)$r['name']);
+            if ($c !== null && $c !== $country) continue;
+            $tr = $r;
+            break;
         }
     }
     $variant = null;

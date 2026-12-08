@@ -192,6 +192,9 @@ heartbeats / close; §2 and §3 are replaced by this, §4 changes as below.
    its contacts anywhere in the client program. Program title / subtitle: the parks and areas of the partner's program.
    Inclusions / exclusions of the partner's program that differ from the sample's (e.g. Kenya ETA, Kenya insurance, open-top
    Land Cruiser, Italian-speaking guide) → write them in `warnings` for the seller to check on the program.
+   **T&C**: once the days are written, `iti_update_program` `{"country": "KE"}` (the partner's country) and then
+   `{"terms_variant": "auto"}` → the country's version ("STANDARD AGENTS KENYA" / "STANDARD DIRECT KENYA": no Arusha Medivac).
+   The program's `terms.name` must name the country; no such version → `warnings` ("T&C are the Tanzania ones").
 5. `result`: as §5; `lodge_costs[]` empty; `summary` says the partner's price used (file, net total), the markup and each Calc fix.
 
 ## 5. Close

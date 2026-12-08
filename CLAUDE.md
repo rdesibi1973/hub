@@ -75,7 +75,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   a new path that books a request calls `iti_conf_auto()`.
 - **Program T&C** (logic `modules/iti/includes/iti_terms.php`; 30 Nov 2026): standard versions (STANDARD DIRECT / AGENTS) + an agency's
   own (`agencies.iti_terms_id`, migration 091, e.g. YEADIMTRAVEL AGENTS 20 % deposit) chosen by `iti_terms_for_request()`; a new path
-  that creates / links a client program calls `iti_terms_apply()`. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
+  that creates / links a client program calls `iti_terms_apply()`. Country versions (8 Dec 2026): a name with KENYA (`iti_terms_country_of_name()`)
+  is used only for a program of that country (`iti_terms_program_country()`), also before the agency's own; never the default elsewhere. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
   (editor box + Agent API `iti_terms_override`); Agent API `iti_terms_list`, `iti_terms_save`, `iti_update_program terms_id`.
 - `modules/iti/` — itinerary builder. `includes/` (root) — config (server-only), auth, db, mail.
   **Shared ITI data** (logic `modules/iti/includes/iti_shared_service.php`, since 16 Nov 2026): aliases, lodges, activities,
