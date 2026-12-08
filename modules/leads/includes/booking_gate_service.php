@@ -331,7 +331,7 @@ function bg_split_stays(array $svcs): array {
  * services of his own (sea in Zanzibar…) is blocked on his services, not on another participant's. A RECAP service found
  * in some client sheets but not in all of them — or whose Calc label names a participant ("Zanzibar (Bonfante)") — belongs
  * to those participants; a service in every sheet, or in none (texts differ), is the group's and blocks everybody as before.
- * One client sheet only, or a sheet that cannot be read: no scoping.
+ * One client sheet only: only the label rule (8 Dec 2026). A sheet that cannot be read: no scoping.
  * → ['member_sheet' => [request id => sheet], 'svc_sheets' => [service index => [sheet, …]], 'sheet_pax' => [sheet => paying pax]]
  * (kept in the run snapshot; a service of some participants is checked against their pax — FlavioMarioni, 27 Nov 2026).
  */
@@ -348,7 +348,11 @@ function bg_member_scope(PDO $db, array $bc, array $r): array {
         try {
             $sheets = sc_xlsx_sheets($tmp);
             $clients = calc_group_client_sheets($sheets);
-            if (count($clients) < 2) return $out;
+            if (!$clients) return $out;
+            // One client sheet only (AdolfoPiazza GRP0209, 8 Dec 2026: RECAP 6 pax, only "2PAX Adolfo Piazza" joined so far):
+            // "in some sheets but not all" cannot apply, but a RECAP label naming that participant ("Arusha Explorers HB
+            // (Piazza)" on the night after the group leaves) is still his service, checked against his pax.
+            $single = count($clients) === 1;
             $keys = [];
             foreach ($clients as $sh) {
                 $sc = calc_read_file($tmp, $sh);
@@ -368,12 +372,12 @@ function bg_member_scope(PDO $db, array $bc, array $r): array {
             }
             foreach ($bc['services'] as $i => $s) {
                 $k = bg_svc_key($s);
-                $in = array_values(array_filter($clients, fn($sh) => isset($keys[$sh][$k])));
+                $in = $single ? [] : array_values(array_filter($clients, fn($sh) => isset($keys[$sh][$k])));
                 if (!$in && preg_match_all('/\(([^)]*)\)/', ($s['route'] ?? '') . ' ' . ($s['name'] ?? '') . ' ' . ($s['text'] ?? ''), $mm)) {
                     $label = bg_name_words(implode(' ', $mm[1]));
                     foreach ($words as $sh => $w) if ($w && array_intersect($w, $label)) $in[] = $sh;
                 }
-                if ($in && count($in) < count($clients)) $out['svc_sheets'][$i] = array_values(array_unique($in));
+                if ($in && ($single || count($in) < count($clients))) $out['svc_sheets'][$i] = array_values(array_unique($in));
                 // A split RECAP stay (bg_split_stays()) has no cost of its own: the sum of its participants' sheets (column J).
                 if (!empty($s['split_from']) && $in) {
                     $c = 0.0; $known = true;
