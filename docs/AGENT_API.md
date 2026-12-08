@@ -664,6 +664,8 @@ Dropbox through the Hub's token, for the cloud worker only — two places:
 - `area: "calc"`, `job_id*` of a job in status `working`: `op: "list"` → the `*Calc*.xlsx` of its request folder; `op: "get"`, `name`
   → `file` as above; `op: "put"`, `name`, `rev*` (of the get), `content_b64*` → overwrites that existing Calc only if still at `rev`
   (409 otherwise: get again). Dry run → `would_put`; `"confirm": true` → `saved {path, size, rev}`.
+- `area: "partner"` (8 Dec 2026, read only), `job_id*` of a `working` partner job: `op: "list"` → `files[] {name, kind program|price}`
+  (the seller's uploads, `spec.partner.program_doc` / `price_doc`); `op: "get"`, `name` = one of them → `file` as above.
 Files up to 20 MB. The audit log keeps names and sizes, never the content.
 
 #### `ai_program_claim` (POST)
@@ -676,6 +678,11 @@ already made in the request folder — the worker starts from it, no `copy_progr
 `lodge_changes[]` {day, lodge {id|null, name}}, `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge},
 `activities[]` {day, activity {id|null, name}, where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight,
 transfer}|null, `notes`. Day numbers = the template's day rows (row 17 = day 1), before removals / additions.
+`partner` (8 Dec 2026) {destination (Kenya…), name (BTG…), program_doc, price_doc|null (paths relative to the request folder, both
+in `partner/`; the price = the partner's mail — .eml / .msg / PDF, or a .txt of the text the seller pasted — or an invoice),
+calc_uploaded (original name of the Calc the seller uploaded, saved as `base_calc`)|null} or null: a trip run by one partner —
+`program` is '', no lodge / day / activity / beach changes; `context.partner_files` {program, price} = full Dropbox paths,
+`context.partner_min_markup` (0.18: price to the client ≥ partner's net × 1.18, total and per person — skill §P).
 
 #### `ai_program_update` (POST D)
 `job_id*`, `status*`: `working` (heartbeat, `note?`, `phase?` = `read` | `calc` | `program` | `texts` — the step bar on

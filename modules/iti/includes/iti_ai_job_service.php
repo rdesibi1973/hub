@@ -16,6 +16,11 @@
  * in iti_lodge_costs with its source (proposed); the seller's validation confirms the costs of that job, and
  * the worker reuses confirmed costs next time (still naming the source). Roberto can approve / reject any row.
  *
+ * Partner trips (8 Dec 2026; Kenya with BTG): one local partner does every service. The seller uploads the Calc, the
+ * partner's program and the partner's price — BTG writes it in the mail, not in the program nor the invoice: a mail file or
+ * the mail text pasted, or an invoice (spec.partner, aij_partner_*): no template days / lodge changes; the worker writes
+ * the days from the partner's program and the cost from the price.
+ *
  * Shared by modules/iti/program_ai.php (form, status, answer, validate) and the Agent API (ai_program_*,
  * lodge_costs, lodge_cost_propose). Statuses: queued → working → needs_info / done → validated; failed; cancelled.
  */
@@ -39,6 +44,14 @@ const AIJ_ROOM_TYPES = ['double' => 'Double', 'twin' => 'Twin', 'triple' => 'Tri
 const AIJ_COST_BASIS = ['pppn' => 'per person per night (sharing)', 'room' => 'per room per night', 'pp_stay' => 'per person per stay', 'other' => 'other (see extras)'];
 const AIJ_COST_STATUS = ['proposed', 'confirmed', 'approved', 'rejected'];
 const AIJ_PAGE_URL   = 'https://hub.savannahexplorers.com/modules/iti/program_ai.php';
+// Partner trips: where the uploads go in the request folder, what is accepted.
+const AIJ_PARTNER_DIR      = 'partner';    // the partner's program and price (mail / invoice) — a price mail is not an invoice: not in invoices/
+const AIJ_PARTNER_DOC_EXT  = ['pdf', 'docx', 'doc'];
+const AIJ_PARTNER_PRICE_EXT = ['eml', 'msg', 'txt', 'pdf', 'docx', 'doc', 'xlsx', 'jpg', 'jpeg', 'png'];
+const AIJ_PARTNER_TEXT_MAX = 20000;        // pasted mail text, characters
+const AIJ_PARTNER_MIN_MARKUP = 0.18;       // price to the client ≥ partner's net cost × 1.18 (Roberto, 8 Dec 2026), checked by the worker
+const AIJ_PARTNER_MAX      = 20 * 1024 * 1024;
+const AIJ_PARTNER_DESTS    = ['Kenya', 'Uganda', 'Rwanda'];
 
 // ── Schema ───────────────────────────────────────────────────────────────────
 
@@ -245,13 +258,17 @@ function aij_ref(PDO $db, string $table, $id, $text): array {
  */
 function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0, ?array $folderCalcs = null): array {
     $e = [];
+    $partner = ($in['kind'] ?? '') === 'partner';
+    // The partner's program decides the days: the template-day fields (hidden on the page, still posted) are not read.
+    if ($partner) unset($in['lodge_day'], $in['remove_days'], $in['add_after'], $in['act_day'], $in['beach_on']);
     $base = basename(aij_str($in['base_calc'] ?? '', 200));
     if ($base !== '') {
         if (!preg_match('/_calc[^\\/]*\.xlsx$/i', $base)) { $e[] = 'The Calc to start from is not a Calc file.'; $base = ''; }
         elseif ($folderCalcs !== null && !in_array(strtolower($base), array_map('strtolower', $folderCalcs), true)) $e[] = 'The Calc "' . $base . '" is no longer in the folder: reload the page.';
     }
     $program = aij_str($in['program'] ?? '', 60);
-    if ($base !== '') { if (!aij_program_ok($program)) $program = aij_program_from_name($base); }
+    if ($partner) $program = '';   // the seller's own Calc (uploaded or in the folder): no template
+    elseif ($base !== '') { if (!aij_program_ok($program)) $program = aij_program_from_name($base); }
     elseif ($program === '' || !aij_program_ok($program)) $e[] = 'Choose the Calc template.';
     $date = (string)($in['start_date'] ?? '');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $e[] = 'Start date is required.'; $date = ''; }
@@ -333,19 +350,159 @@ function aij_spec_from_input(PDO $db, array $in, int $dayCount = 0, ?array $fold
         if (!$own && $ref['name'] === '') $e[] = 'Beach extension: choose the hotel, or tick "own arrangement".';
     }
 
+    $partnerSpec = null;
+    if ($partner) {
+        $dest = aij_str($in['partner_dest'] ?? '', 60);
+        $name = aij_str($in['partner_name'] ?? '', 80);
+        if ($dest === '') $e[] = 'Partner trip: which country (Kenya…)?';
+        if ($name === '') $e[] = 'Partner trip: the partner\'s name (e.g. BTG).';
+        $partnerSpec = ['destination' => $dest, 'name' => $name, 'program_doc' => null, 'price_doc' => null, 'calc_uploaded' => null,
+                        // the partner's price mail pasted on the form: saved as a .txt by aij_partner_store(), then dropped from the spec
+                        'price_text' => mb_substr(trim(str_replace("\r\n", "\n", (string)($in['partner_price_text'] ?? ''))), 0, AIJ_PARTNER_TEXT_MAX)];
+    }
+
     $spec = [
         'program' => $program, 'base_calc' => $base !== '' ? $base : null, 'start_date' => $date, 'dates_indicative' => !empty($in['dates_indicative']), 'lang' => $lang,
         'pax' => $pax, 'rooms' => $rooms, 'lodge_changes' => $lodges, 'remove_days' => $remove, 'add_nights' => $add,
         'activities' => $acts, 'beach' => $beach, 'notes' => mb_substr(trim((string)($in['notes'] ?? '')), 0, 3000),
+        'partner' => $partnerSpec,
     ];
     return ['spec' => $spec, 'errors' => array_values(array_unique($e))];
+}
+
+// ── Partner trips (Kenya: one partner does every service) ───────────────────
+
+/**
+ * The uploads of a partner request, checked (no Dropbox yet): $files = $_FILES with the fields partner_calc, partner_program,
+ * partner_price. → ['files' => [kind => {name, tmp, size, ext}], 'errors' => string[]]. The Calc is required unless the spec
+ * starts from a Calc already in the folder; the program is required; the price (the partner's mail as .eml / .msg / PDF, or
+ * an invoice; or the mail text pasted, spec.partner.price_text) is optional: without it the cost is the Calc's.
+ * The Calc must be readable as a Calc (aij_calc_days_from_bytes()).
+ */
+function aij_partner_uploads(array $files, array $spec): array {
+    $out = []; $e = [];
+    $want = ['partner_calc' => ['calc', ['xlsx']], 'partner_program' => ['program', AIJ_PARTNER_DOC_EXT], 'partner_price' => ['price', AIJ_PARTNER_PRICE_EXT]];
+    $label = ['calc' => 'the Calc', 'program' => 'the partner\'s program', 'price' => 'the partner\'s price (mail / invoice)'];
+    foreach ($want as $field => [$kind, $exts]) {
+        $f = $files[$field] ?? null;
+        $err = is_array($f) ? (int)($f['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+        if ($err === UPLOAD_ERR_NO_FILE) continue;
+        if (in_array($err, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) { $e[] = ucfirst($label[$kind]) . ': file too large for the Hub — save it smaller, or put it in the folder by hand and say so in "Anything else".'; continue; }
+        if ($err !== UPLOAD_ERR_OK || !is_uploaded_file((string)$f['tmp_name'])) { $e[] = ucfirst($label[$kind]) . ': upload failed (error ' . $err . '), choose the file again.'; continue; }
+        $name = aij_partner_safe_name((string)$f['name']);
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!in_array($ext, $exts, true)) { $e[] = ucfirst($label[$kind]) . ': only ' . implode(', ', $exts) . ' files (this one is "' . $name . '").'; continue; }
+        if ((int)$f['size'] > AIJ_PARTNER_MAX) { $e[] = ucfirst($label[$kind]) . ': larger than ' . (AIJ_PARTNER_MAX >> 20) . ' MB.'; continue; }
+        $out[$kind] = ['name' => $name, 'tmp' => (string)$f['tmp_name'], 'size' => (int)$f['size'], 'ext' => $ext];
+    }
+    if (empty($out['calc']) && empty($spec['base_calc'])) $e[] = 'Partner trip: upload the Calc (Excel), or choose the Calc already in the folder.';
+    if (empty($out['program'])) $e[] = 'Partner trip: upload the partner\'s program (PDF / Word): the days are written from it.';
+    if (!empty($out['calc'])) {
+        $bytes = (string)file_get_contents($out['calc']['tmp']);
+        if (substr($bytes, 0, 2) !== 'PK') $e[] = 'The Calc is not an .xlsx file.';
+        else {
+            require_once __DIR__ . '/../../leads/includes/safari_check.php';
+            require_once __DIR__ . '/../../leads/includes/calc_service.php';
+            try {
+                $d = aij_calc_days_from_bytes($bytes);
+                if (!$d['days']) $e[] = 'The Calc has no day rows under DATE: is it the right file?';
+            } catch (Throwable $ex) {
+                $e[] = 'The Calc cannot be read: ' . $ex->getMessage();
+            }
+        }
+    }
+    return ['files' => $out, 'errors' => $e];
+}
+
+/** A file name safe for Dropbox: no path, no control / reserved characters, at most 150 characters. */
+function aij_partner_safe_name(string $name): string {
+    $name = basename(str_replace('\\', '/', $name));
+    $name = preg_replace('/[\x00-\x1f<>:"\/\\\\|?*]+/u', ' ', $name);
+    $name = trim(preg_replace('/\s+/u', ' ', $name), " .");
+    if (mb_strlen($name) > 150) {
+        $ext = pathinfo($name, PATHINFO_EXTENSION);
+        $name = rtrim(mb_substr(pathinfo($name, PATHINFO_FILENAME), 0, 140)) . ($ext !== '' ? '.' . $ext : '');
+    }
+    return $name !== '' ? $name : 'file';
+}
+
+/** Uploads $bytes as $dir/$name without overwriting: "name (2).ext", "(3)"… when taken. → the name used. */
+function aij_partner_put(string $token, string $dir, string $name, string $bytes): string {
+    $stem = pathinfo($name, PATHINFO_FILENAME);
+    $ext  = pathinfo($name, PATHINFO_EXTENSION);
+    for ($i = 1; $i <= 9; $i++) {
+        $try = $i === 1 ? $name : $stem . ' (' . $i . ')' . ($ext !== '' ? '.' . $ext : '');
+        try {
+            dropbox_upload_text($token, $dir . '/' . $try, $bytes, 'add');
+            return $try;
+        } catch (RuntimeException $ex) {
+            if (strpos($ex->getMessage(), 'HTTP 409') === false) throw $ex;   // 409 = name taken: next one
+        }
+    }
+    throw new RuntimeException('Dropbox: "' . $name . '" and its numbered copies are all taken in ' . $dir . '.');
+}
+
+/**
+ * Puts the checked uploads (aij_partner_uploads()) in the request folder and returns the spec with their names:
+ * the Calc as "NN_<Customer>_<Country>_Calc.xlsx" (next free number, never over another file) → spec.base_calc;
+ * the program and the price in partner/ — a pasted price mail as "<Partner> price mail <date>.txt" (paths relative to the
+ * request folder in spec.partner; price_text is dropped once saved).
+ * Throws on a Dropbox error; what was already saved is in the message.
+ */
+function aij_partner_store(PDO $db, int $rid, array $spec, array $files): array {
+    require_once __DIR__ . '/../../leads/dropbox_constants.php';
+    require_once __DIR__ . '/../../leads/dropbox_helper.php';
+    require_once __DIR__ . '/../../leads/includes/booking_service.php';
+    require_once __DIR__ . '/../../leads/includes/folder_link_service.php';
+    $st = $db->prepare('SELECT * FROM requests WHERE id = ?');
+    $st->execute([$rid]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r || trim((string)$r['practice_code']) === '') throw new RuntimeException('This request has no Dropbox folder yet.');
+    $token = dropbox_get_access_token();
+    try { $r = folder_heal($db, $token, $r); } catch (Throwable $e) { /* stored path */ }
+    $dir = rtrim(req_folder_path($r), '/');
+    $saved = [];
+    try {
+        if (!empty($files['calc'])) {
+            $country = preg_replace('/[^A-Za-z0-9]+/', '', (string)$spec['partner']['destination']) ?: 'Partner';
+            $name = bs_program_file_name(bs_next_prognum($token, $dir), basename($dir), $country . '_Calc.xlsx');
+            dropbox_upload_text($token, $dir . '/' . $name, (string)file_get_contents($files['calc']['tmp']), 'add');
+            $saved[] = $name;
+            $spec['base_calc'] = $name;
+            $spec['partner']['calc_uploaded'] = $files['calc']['name'];
+        }
+        if (!empty($files['program'])) {
+            $n = aij_partner_put($token, $dir . '/' . AIJ_PARTNER_DIR, $files['program']['name'], (string)file_get_contents($files['program']['tmp']));
+            $saved[] = $spec['partner']['program_doc'] = AIJ_PARTNER_DIR . '/' . $n;
+        }
+        if (!empty($files['price'])) {
+            $n = aij_partner_put($token, $dir . '/' . AIJ_PARTNER_DIR, $files['price']['name'], (string)file_get_contents($files['price']['tmp']));
+            $saved[] = $spec['partner']['price_doc'] = AIJ_PARTNER_DIR . '/' . $n;
+        } elseif (($spec['partner']['price_text'] ?? '') !== '') {
+            $n = aij_partner_put($token, $dir . '/' . AIJ_PARTNER_DIR,
+                aij_partner_safe_name($spec['partner']['name'] . ' price mail ' . date('Y-m-d') . '.txt'), $spec['partner']['price_text'] . "\n");
+            $saved[] = $spec['partner']['price_doc'] = AIJ_PARTNER_DIR . '/' . $n;
+        }
+        unset($spec['partner']['price_text']);
+    } catch (Throwable $e) {
+        throw new RuntimeException('Saving the files in Dropbox failed: ' . $e->getMessage()
+            . ($saved ? ' — already saved in the folder: ' . implode(', ', $saved) . '.' : ''));
+    }
+    return $spec;
 }
 
 /** The spec in plain lines (page, mails, worker prompt). */
 function aij_spec_lines(array $s): array {
     $l = [];
-    if (!empty($s['base_calc'])) $l[] = 'Start from the Calc already in the folder: ' . $s['base_calc'] . ($s['program'] !== '' ? ' (template ' . $s['program'] . ')' : '') . ' — day numbers = its days';
-    else $l[] = 'Calc template: ' . $s['program'];
+    if ($p = ($s['partner'] ?? null)) {
+        $l[] = 'Partner trip — ' . $p['destination'] . ', every service by ' . $p['name'] . ': days written from the partner\'s program'
+             . (!empty($p['program_doc']) ? ' (' . $p['program_doc'] . ')' : '');
+        $l[] = !empty($p['price_doc']) ? 'Partner\'s price: ' . $p['price_doc'] . ' — the cost of the Calc comes from it'
+                                       : 'No partner\'s price attached: the cost is the one in the Calc';
+        if (!empty($p['calc_uploaded'])) $l[] = 'Calc uploaded by the seller ("' . $p['calc_uploaded'] . '"), saved as ' . $s['base_calc'];
+    }
+    if (!empty($s['base_calc']) && empty($s['partner']['calc_uploaded'])) $l[] = 'Start from the Calc already in the folder: ' . $s['base_calc'] . ($s['program'] !== '' ? ' (template ' . $s['program'] . ')' : '') . ' — day numbers = its days';
+    elseif (empty($s['partner'])) $l[] = 'Calc template: ' . $s['program'];
     $l[] = 'Start: ' . $s['start_date'] . (!empty($s['dates_indicative']) ? ' (indicative)' : '') . ' — programme language ' . strtoupper($s['lang']);
     $p = $s['pax'];
     $px = $p['adults'] . ' adult' . ($p['adults'] > 1 ? 's' : '');
@@ -528,8 +685,10 @@ function aij_create(PDO $db, int $rid, string $user, array $spec): int {
     $st = $db->prepare('INSERT INTO iti_ai_program_jobs (request_id, requested_by, mode, program, spec_json, status, messages_json, created_at, updated_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     $base = (string)($spec['base_calc'] ?? '');
+    $label = !empty($spec['partner']) ? $spec['partner']['destination'] . ' (' . $spec['partner']['name'] . ')'
+           : ($spec['program'] !== '' ? $spec['program'] : $base);
     $st->execute([$rid, $user, $base !== '' ? 'calc_folder' : 'calc_template',
-                  mb_substr($spec['program'] !== '' ? $spec['program'] : $base, 0, 60), json_encode($spec, JSON_UNESCAPED_UNICODE), 'queued',
+                  mb_substr($label, 0, 60), json_encode($spec, JSON_UNESCAPED_UNICODE), 'queued',
                   json_encode($msg, JSON_UNESCAPED_UNICODE), $now, $now]);
     return (int)$db->lastInsertId();
 }
@@ -793,6 +952,14 @@ function aij_context(PDO $db, array $j): array {
     if (is_file(__DIR__ . '/../../leads/includes/price_level_service.php')) {
         require_once __DIR__ . '/../../leads/includes/price_level_service.php';
         try { $out['price_level'] = price_level_for_request($db, $j['request_id']); } catch (Throwable $e) { $out['price_level'] = ['error' => $e->getMessage()]; }
+    }
+    // Partner trip: full Dropbox paths of the uploads (PC: C:\Dropbox + path; cloud: ai_files area partner).
+    if (!empty($j['spec']['partner']) && !empty($out['request']['dropbox_path'])) {
+        $p = $j['spec']['partner'];
+        $dir = rtrim($out['request']['dropbox_path'], '/');
+        $out['partner_files'] = ['program' => !empty($p['program_doc']) ? $dir . '/' . $p['program_doc'] : null,
+                                 'price' => !empty($p['price_doc']) ? $dir . '/' . $p['price_doc'] : null];
+        $out['partner_min_markup'] = AIJ_PARTNER_MIN_MARKUP;
     }
     $u = aij_user($db, $j['requested_by']);
     $out['requested_by'] = ['username' => $j['requested_by'], 'name' => $u['full_name'] ?? $j['requested_by']];

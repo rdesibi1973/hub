@@ -6,7 +6,9 @@
  * has no Dropbox, so it goes through the Hub's own Dropbox token, and only to two places:
  *   - contracts  /000_Contracts (read only: list folders / files, get a file);
  *   - calc       the request folder of a job the worker is WORKING on: list the Calcs, get one, put one back
- *                (only an existing *Calc*.xlsx, never a new name; optimistic on its Dropbox rev).
+ *                (only an existing *Calc*.xlsx, never a new name; optimistic on its Dropbox rev);
+ *   - partner    a partner trip (8 Dec 2026): the partner's program / price (mail or invoice) the seller gave for the
+ *                WORKING job (spec.partner program_doc / price_doc only; read only).
  * Agent API action ai_files (agent_api.php stays thin). Bytes travel as base64; the audit log keeps names and sizes only.
  */
 
@@ -115,9 +117,9 @@ function aif_put(string $token, string $path, string $bytes, string $rev): array
 function aif_action(PDO $db, array $in, bool $commit): array {
     $area = (string)($in['area'] ?? '');
     $op   = (string)($in['op'] ?? '');
-    if (!in_array($area, ['contracts', 'calc'], true)) throw new InvalidArgumentException('area: contracts | calc');
-    if (!in_array($op, $area === 'contracts' ? ['list', 'get'] : ['list', 'get', 'put'], true)) {
-        throw new InvalidArgumentException('op: ' . ($area === 'contracts' ? 'list | get (contracts are read only)' : 'list | get | put'));
+    if (!in_array($area, ['contracts', 'calc', 'partner'], true)) throw new InvalidArgumentException('area: contracts | calc | partner');
+    if (!in_array($op, $area === 'calc' ? ['list', 'get', 'put'] : ['list', 'get'], true)) {
+        throw new InvalidArgumentException('op: ' . ($area === 'calc' ? 'list | get | put' : 'list | get (' . $area . ' files are read only)'));
     }
     $token = aif_token();
 
@@ -131,6 +133,15 @@ function aif_action(PDO $db, array $in, bool $commit): array {
 
     [$j, $folder] = aif_job_folder($db, $token, (int)($in['job_id'] ?? 0));
     $out = ['job_id' => (int)$j['id'], 'request_id' => (int)$j['request_id'], 'folder' => $folder];
+    if ($area === 'partner') {   // only the files the seller uploaded with this job
+        $p = $j['spec']['partner'] ?? null;
+        if (!$p) throw new InvalidArgumentException('Job #' . $j['id'] . ' is not a partner trip.');
+        $docs = array_values(array_filter([$p['program_doc'] ?? null, $p['price_doc'] ?? null]));
+        if ($op === 'list') return $out + ['files' => array_map(fn($d) => ['name' => $d, 'kind' => $d === ($p['program_doc'] ?? null) ? 'program' : 'price'], $docs)];
+        $name = trim(str_replace('\\', '/', (string)($in['name'] ?? '')), '/');
+        if (!in_array($name, $docs, true)) throw new InvalidArgumentException('name: one of ' . ($docs ? implode(', ', $docs) : '(no partner file in this job)') . '.');
+        return $out + ['file' => aif_get($token, $folder . '/' . $name)];
+    }
     if ($op === 'list') {
         $l = aif_list($token, $folder);
         return $out + ['files' => array_values(array_filter($l['files'], fn($f) => aif_is_calc_name($f['name'])))];

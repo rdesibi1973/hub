@@ -44,6 +44,11 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `AI_PROGRAM_CLOUD_CAP` (default 50; `aij_cloud_gate()`, costs in `iti_ai_cloud_runs`); Dropbox only through Agent API `ai_files`
   (`/000_Contracts` read only, the working job's Calc get / put by rev). Secrets on GitHub: `HUB_AGENT_KEY`, `ANTHROPIC_API_KEY`.
   "Use per seller" table on the queue page / Agent API `ai_program_usage` (`aij_usage_by_seller()`).
+  **Partner trips** (8 Dec 2026; Kenya with BTG: one partner runs everything): the form's "Trip run by a partner" asks the
+  Calc (upload or the one in the folder), the partner's program and its price — BTG writes it in the mail, not in program or invoice:
+  mail file or pasted text, or an invoice (all → `partner/`) (`aij_partner_uploads()` / `aij_partner_store()`, `spec.partner`,
+  `ai_files` area `partner`, skill §P). The partner's total sits on the trip row above Totals (H + I, read as `trip_item`), never on a
+  day row. Price to the client ≥ partner's net + 18 % (`AIJ_PARTNER_MIN_MARKUP`, total and per person), else the worker asks the seller.
   Sellers' guide IT / EN: `modules/iti/program_ai_help.php` ("?" next to the button, link on program_ai.php; 1 Dec 2026) —
   static text, change it when the form, the statuses or the seller mails change.
 - **Lodge photos by kind** (3 Dec 2026; `modules/iti/includes/iti_photos.php`): `iti_lodges.photo_kinds` = `{photo URL: room|bathroom|exterior|common|other}`,

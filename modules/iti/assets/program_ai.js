@@ -199,14 +199,30 @@
     filterSelect(prog, 'search a template (e.g. simba beach)…');
     var base = document.getElementById('aijBase');
     var progBox = document.getElementById('aijProgramBox');
+    var newOpt = base ? base.querySelector('option[value=""]') : null;
+    var newOptText = newOpt ? newOpt.textContent : '';
+    // Partner trip (Kenya…): no template, no day changes — the Calc and the partner's program are uploaded.
+    var isPartner = function () { var k = document.querySelector('input[name=kind]:checked'); return !!k && k.value === 'partner'; };
+    var calcUp = document.getElementById('aijCalcUp');
     var reload = function () {
       var b = base ? base.value : '';
-      progBox.style.display = b ? 'none' : '';
-      prog.required = !b;
+      var p = isPartner();
+      if (newOpt) newOpt.textContent = p ? 'The Calc I upload below' : newOptText;
+      progBox.style.display = (b || p) ? 'none' : '';
+      prog.required = !b && !p;
+      document.getElementById('aijPartner').style.display = p ? '' : 'none';
+      document.querySelectorAll('.aij-own').forEach(function (c) { c.style.display = p ? 'none' : ''; });
+      document.querySelectorAll('.aij-n7').forEach(function (s) { s.textContent = p ? '4' : '7'; });
+      var cf = calcUp.querySelector('input[type=file]');
+      cf.required = p && !b;
+      calcUp.querySelector('.req').style.display = (p && !b) ? '' : 'none';
+      document.querySelector('input[name=partner_program]').required = p;
+      if (p) { document.getElementById('aijDayCount').value = 0; return; }
       if (b || prog.value) loadTemplate(prog.value, b); else loadTemplate('', '');
     };
     prog.addEventListener('change', reload);
     if (base) base.addEventListener('change', reload);
+    document.querySelectorAll('input[name=kind]').forEach(function (r) { r.addEventListener('change', reload); });
     ['aijTeens', 'aijChildren'].forEach(function (id) { document.getElementById(id).addEventListener('input', renderAges); });
     renderAges();
     document.querySelectorAll('#aijBeach input.aij-lodge').forEach(function (i) { bindPicker(i, window.AIJ_LODGES || {}); });

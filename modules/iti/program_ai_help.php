@@ -108,6 +108,27 @@ include __DIR__ . '/../../includes/layout_header.php';
 </div>
 
 <div class="aih-card">
+  <h3>Viaggi di un partner (Kenya con BTG…)</h3>
+  <p>Quando un partner locale fa tutti i servizi e manda una sola fattura, in alto scegliete <b>"Trip run by a partner"</b>. Al posto di
+    template, giorni, attività, notti e mare il modulo chiede tre file:</p>
+  <ul>
+    <li><b>Il Calc (Excel)</b>, obbligatorio, oppure scegliete in "Start from" quello già in cartella. Va compilato così: date e lodge di ogni
+      notte con i pasti (FB / AI) nella colonna HOTEL/LODGE, pax in B2:B4 (adulti e bambini separati), camere sotto ROOMS TYPE, prezzo bambino
+      in H8 con "Child price" in I8. Il <b>totale del partner</b> va nella riga vuota subito sopra <i>Totals</i>: importo in ACTIVITIES (H),
+      "Kenya package — partner" in ACTIVITY DESC (I). Non su una riga di un giorno, e scritto <b>10295</b>, non 10.295.</li>
+    <li><b>Il programma del partner</b> (PDF / Word), obbligatorio: l'AI scrive i giorni del nostro programma da lì, senza il nome del partner.
+      Va nella cartella <code>partner/</code>.</li>
+    <li><b>Il prezzo del partner</b>: BTG non lo mette né nel programma né nella fattura, lo scrive nella <b>mail</b> (costo per adulto / bambino,
+      totale). Trascinate la mail da Outlook / Thunderbird (.msg / .eml), salvatela in PDF, oppure incollatene il testo nel riquadro. Va anche
+      una fattura, se il prezzo è lì. L'AI prende il costo da lì e controlla il Calc. Va nella cartella <code>partner/</code>.</li>
+  </ul>
+  <p><b>Markup minimo 18 %</b>: il prezzo al cliente deve essere almeno il costo netto del partner + 18 %, sul totale e su ogni quota
+    (adulto, ragazzo, bambino). Esempio: BTG 2659 per adulto → almeno 3138. Se è più basso l'AI si ferma e vi chiede di alzare il prezzo nel
+    Calc, oppure di rispondere che Roberto ha dato l'ok.</p>
+  <p>Quello che il programma del partner non dice (family room, camere comunicanti, guida in italiano…) scrivetelo in "Anything else".</p>
+</div>
+
+<div class="aih-card">
   <h3>Cosa succede dopo</h3>
   <ul>
     <li>L'AI lavora la coda ogni pochi minuti e vi manda una mail a ogni passaggio importante.</li>
@@ -185,6 +206,27 @@ include __DIR__ . '/../../includes/layout_header.php';
       dietary needs…</li>
   </ol>
   <p>Then click <b>Send to the AI</b>. Day numbers are those of the starting Calc, before removing or adding nights.</p>
+</div>
+
+<div class="aih-card">
+  <h3>Trips run by a partner (Kenya with BTG…)</h3>
+  <p>When a local partner runs every service and sends one invoice, choose <b>"Trip run by a partner"</b> at the top. Instead of the template,
+    days, activities, nights and beach, the form asks for three files:</p>
+  <ul>
+    <li><b>The Calc (Excel)</b>, required, or pick the one already in the folder in "Start from". Fill it in like this: dates and each night's
+      lodge with the meals (FB / AI) in the HOTEL/LODGE column, pax in B2:B4 (adults and children apart), rooms under ROOMS TYPE, child price
+      in H8 with "Child price" in I8. The <b>partner's total</b> goes on the empty row just above <i>Totals</i>: amount in ACTIVITIES (H),
+      "Kenya package — partner" in ACTIVITY DESC (I). Not on a day row, and typed <b>10295</b>, not 10.295.</li>
+    <li><b>The partner's program</b> (PDF / Word), required: the AI writes the days of our program from it, without the partner's name.
+      It goes in the <code>partner/</code> folder.</li>
+    <li><b>The partner's price</b>: BTG puts it neither in the program nor in the invoice but in the <b>mail</b> (cost per adult / child,
+      total). Drag the mail from Outlook / Thunderbird (.msg / .eml), save it as PDF, or paste its text in the box. An invoice works too,
+      if the price is there. The AI takes the cost from it and checks the Calc. It goes in the <code>partner/</code> folder.</li>
+  </ul>
+  <p><b>Minimum markup 18 %</b>: the price to the client must be at least the partner's net cost + 18 %, on the total and on each
+    per-person price (adult, teen, child). Example: BTG 2659 per adult → at least 3138. If it is lower the AI stops and asks you to raise
+    the price in the Calc, or to answer that Roberto agreed.</p>
+  <p>Write what the partner's program doesn't say (family room, connecting rooms, Italian-speaking guide…) in "Anything else".</p>
 </div>
 
 <div class="aih-card">

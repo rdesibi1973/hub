@@ -81,8 +81,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     try { $names = array_column(aij_folder_calcs($db, $rid), 'name'); } catch (Throwable $e) { $names = null; }
                 }
                 $r = aij_spec_from_input($db, $_POST, (int)($_POST['day_count'] ?? 0), $names);
+                $spec = $r['spec'];
+                if ($spec['partner']) {   // partner trip: Calc / partner program / price uploads, checked before anything is saved
+                    $up = aij_partner_uploads($_FILES, $spec);
+                    $r['errors'] = array_merge($r['errors'], $up['errors']);
+                    if ($r['errors'] && $up['files']) $r['errors'][] = 'Files are not kept after an error: choose them again.';
+                }
                 if ($r['errors']) { $formErrors = $r['errors']; $formIn = $_POST; break; }
-                $id = aij_create($db, $rid, $user, $r['spec']);
+                if ($spec['partner']) {
+                    try { $spec = aij_partner_store($db, $rid, $spec, $up['files']); }
+                    catch (Throwable $e) { $formErrors = [$e->getMessage()]; $formIn = $_POST; break; }
+                }
+                $id = aij_create($db, $rid, $user, $spec);
                 iti_flash_set('success', 'Request #' . $id . ' sent to the AI queue. You get a mail when the Calc and the programme are ready, or if the AI needs an answer.');
                 iti_redirect($self . '#job' . $id);
             case 'answer':
@@ -173,6 +183,12 @@ $extra_css = iti_extra_css() . '
 .aij-combo div:hover,.aij-combo div.on{background:#fdecee}
 .aij-combo div.none{color:var(--grey-mid);cursor:default;background:none}
 .aij-card input.aij-selsearch{margin-bottom:6px}
+.aij-kind{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:.84rem}
+.aij-kind label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.aij-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px}
+.aij-files label{display:block;font-size:.72rem;color:var(--grey-mid);margin-bottom:3px}
+.aij-files input[type=file]{width:100%;font-size:.8rem}
+.aij-files .req{color:#c62828}
 .aij-badge.live{animation:aijPulse 1.6s ease-in-out infinite}
 @keyframes aijPulse{50%{opacity:.6}}
 .aij-live{border:1.5px solid #c7dbf7;background:linear-gradient(180deg,#f3f8ff,#fff);border-radius:10px;padding:12px 14px;margin:6px 0;max-width:760px}
@@ -370,13 +386,18 @@ include __DIR__ . '/../../includes/layout_header.php';
 
 <?php if (!$queue): // ── New request form ────────────────────────── ?>
 <?php if ($formErrors): ?><div class="aij-errors"><strong>Please complete the request:</strong><ul style="margin:6px 0 0 18px;padding:0;"><?php foreach ($formErrors as $e): ?><li><?= h($e) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
-<form method="POST" action="<?= h($self) ?>" id="aijForm">
+<form method="POST" action="<?= h($self) ?>" id="aijForm" enctype="multipart/form-data">
 <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
 <input type="hidden" name="action" value="create">
 <input type="hidden" name="day_count" id="aijDayCount" value="<?= (int)$v('day_count', 0) ?>">
+<?php $isPartner = $v('kind') === 'partner'; ?>
 
 <div class="aij-card">
   <h3>1 · Calc and dates</h3>
+  <div class="aij-kind">
+    <label><input type="radio" name="kind" value="own" <?= $isPartner ? '' : 'checked' ?>> Our safari (Tanzania, Zanzibar…) — from a Calc template</label>
+    <label><input type="radio" name="kind" value="partner" <?= $isPartner ? 'checked' : '' ?>> Trip run by a partner (Kenya with BTG…) — upload the Calc and the partner's program</label>
+  </div>
   <?php if ($folderCalcs): ?>
   <div style="margin-bottom:10px;max-width:560px;"><label style="display:block;font-size:.72rem;color:var(--grey-mid);margin-bottom:3px;">Start from *</label>
     <select name="base_calc" id="aijBase">
@@ -417,26 +438,49 @@ include __DIR__ . '/../../includes/layout_header.php';
   </div>
 </div>
 
-<div class="aij-card">
+<div class="aij-card" id="aijPartner" style="<?= $isPartner ? '' : 'display:none;' ?>">
+  <h3>3 · Partner documents</h3>
+  <div class="aij-grid">
+    <div><label>Country *</label><select name="partner_dest"><?php foreach (AIJ_PARTNER_DESTS as $d): ?><option <?= $v('partner_dest', 'Kenya') === $d ? 'selected' : '' ?>><?= h($d) ?></option><?php endforeach; ?></select></div>
+    <div><label>Partner *</label><input type="text" name="partner_name" value="<?= h($v('partner_name', 'BTG')) ?>" placeholder="BTG"></div>
+  </div>
+  <div class="aij-files">
+    <div id="aijCalcUp"><label>Calc (Excel) <span class="req">*</span></label><input type="file" name="partner_calc" accept=".xlsx">
+      <div class="aij-hint">Your Calc of this trip: dates, the lodges of each night with the meals (FB / AI) in HOTEL/LODGE, pax in B2:B4, rooms under ROOMS TYPE, child price in H8 with "Child price" in I8.
+        The partner's total goes on the empty row just above <em>Totals</em>: amount in ACTIVITIES (H), "<?= h($v('partner_dest', 'Kenya')) ?> package — partner" in ACTIVITY DESC (I) — not on a day row.
+        With the partner's price attached the AI writes it for you.</div></div>
+    <div><label>Partner's program (PDF / Word) *</label><input type="file" name="partner_program" accept=".pdf,.docx,.doc">
+      <div class="aij-hint">The day-by-day the partner sent: the AI writes the days of our program from it, without the partner's name. Saved in <code><?= AIJ_PARTNER_DIR ?>/</code>.</div></div>
+    <div><label>Partner's price — the mail (or the invoice)</label><input type="file" name="partner_price" accept=".<?= implode(',.', AIJ_PARTNER_PRICE_EXT) ?>">
+      <div class="aij-hint">The partner puts no price in the program: BTG writes it in the mail (cost per adult / child, total). Drag the mail from Outlook / Thunderbird (.msg / .eml),
+        save it as PDF, or paste its text below. The AI takes the cost from it and checks the Calc: the price to the client must be at least
+        the partner's cost + <?= (int)round(AIJ_PARTNER_MIN_MARKUP * 100) ?> % (total and each adult / child price). Saved in <code><?= AIJ_PARTNER_DIR ?>/</code>.</div></div>
+  </div>
+  <div style="margin-top:10px;"><label style="display:block;font-size:.72rem;color:var(--grey-mid);margin-bottom:3px;">…or paste the partner's mail with the price</label>
+    <textarea name="partner_price_text" rows="4" placeholder="Cost per Adult sharing is USD 2659 … Cost of the 08- and 10-year-olds sharing is USD 1659 … Tot btg usd 10295"><?= h($v('partner_price_text')) ?></textarea></div>
+  <div class="aij-hint">Max <?= AIJ_PARTNER_MAX >> 20 ?> MB per file. Add what the program must say that is not in the partner's program (family room, guide language…) in "Anything else".</div>
+</div>
+
+<div class="aij-card aij-own">
   <h3>3 · Days — lodges to change, days to remove</h3>
   <div class="aij-hint">Leave the lodge empty to keep the one in the Calc. Start typing to pick a lodge of the Hub; a lodge not in the list can be typed as text (the AI will look for it).</div>
   <div id="aijDaysBox"><p class="aij-hint">Choose a Calc template to see its days.</p></div>
 </div>
 
-<div class="aij-card">
+<div class="aij-card aij-own">
   <h3>4 · Activities to add</h3>
   <div class="aij-hint">Say on which day and where / when (e.g. "morning, from the lodge").</div>
   <div id="aijActs"></div>
   <button type="button" class="btn btn-outline btn-sm" onclick="aijAddAct()">+ Activity</button>
 </div>
 
-<div class="aij-card">
+<div class="aij-card aij-own">
   <h3>5 · Nights to add</h3>
   <div id="aijAdds"></div>
   <button type="button" class="btn btn-outline btn-sm" onclick="aijAddNights()">+ Nights</button>
 </div>
 
-<div class="aij-card">
+<div class="aij-card aij-own">
   <h3>6 · Beach extension</h3>
   <label style="font-size:.85rem;"><input type="checkbox" name="beach_on" id="aijBeachOn" value="1" <?= $v('beach_on') ? 'checked' : '' ?>> Add a beach extension after the safari</label>
   <div id="aijBeach" style="margin-top:10px;<?= $v('beach_on') ? '' : 'display:none;' ?>">
@@ -456,7 +500,7 @@ include __DIR__ . '/../../includes/layout_header.php';
 </div>
 
 <div class="aij-card">
-  <h3>7 · Anything else</h3>
+  <h3><span class="aij-n7">7</span> · Anything else</h3>
   <textarea name="notes" rows="3" placeholder="Anything the AI must know: the day-by-day route as the client wants it, transfers / flights, own arrangements, honeymoon, dietary needs…"><?= h($v('notes')) ?></textarea>
   <div style="margin-top:12px;display:flex;gap:10px;align-items:center;">
     <button type="submit" class="btn btn-red">🤖 Send to the AI</button>
@@ -475,7 +519,7 @@ window.AIJ_PREV   = <?= json_encode($formIn ? [
     'add_after' => $formIn['add_after'] ?? [], 'add_nights' => $formIn['add_nights'] ?? [], 'add_where' => $formIn['add_where'] ?? [], 'add_lodge_text' => $formIn['add_lodge_text'] ?? [],
     'teen_ages' => $formIn['teen_ages'] ?? [], 'child_ages' => $formIn['child_ages'] ?? []] : null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
 </script>
-<script src="assets/program_ai.js?v=3"></script>
+<script src="assets/program_ai.js?v=4"></script>
 <?php endif; ?>
 </main>
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>

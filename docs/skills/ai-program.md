@@ -24,6 +24,8 @@ The cloud fallback (GitHub Actions, `tools/ai_program_cloud.py`, 5 Dec 2026) run
     areas) → `folders[]`, `files[]` {name, size, modified, rev}; `{"area": "contracts", "op": "get", "path": "<area>/<supplier>/<file>"}`
     → `file.content_b64`: decode it to a local file and read it (PDF → read it with the Read tool). `source_path` of
     `lodge_cost_propose` stays the Dropbox path (`/000_Contracts/…`).
+  - partner trip (§P): `{"area": "partner", "op": "list", "job_id"}` → the seller's uploads; `{"area": "partner", "op": "get",
+    "job_id", "name": "partner/<file>"}` → `file.content_b64` (read only).
   - the Calc of THIS job: `{"area": "calc", "op": "list", "job_id"}` → the Calcs of the request folder; `{"area": "calc", "op": "get",
     "job_id", "name"}` → `file.content_b64` + `file.rev`; after a sheet-XML edit (§3 step 6, exceptions §D / §E) on the local copy and
     the recalculation check (`soffice --headless --convert-to xlsx --outdir <dir> <copy>`), put it back:
@@ -40,7 +42,8 @@ The cloud fallback (GitHub Actions, `tools/ai_program_cloud.py`, 5 Dec 2026) run
   `base_calc` (a Calc the seller already made in the request folder, or null — see §3.1), `start_date`, `dates_indicative`, `lang`, `pax` {adults, teens,
   children, teen_ages, child_ages}, `rooms` {double, twin, triple, single, family, quad}, `lodge_changes[]` {day, lodge {id, name}},
   `remove_days[]`, `add_nights[]` {after_day (0 = before day 1), nights, where, lodge}, `activities[]` {day, activity {id, name},
-  where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight, transfer} or null, `notes`.
+  where_when}, `beach` {destination, nights, own_arrangement, hotel, meal_basis, flight, transfer} or null, `notes`,
+  `partner` {destination, name, program_doc, price_doc, calc_uploaded} or null — set → a trip run by a partner: follow §P.
   **Day numbers = the template's day rows** (row 17 = day 1 of the first pax sheet), before any removal / addition — with
   `base_calc`, the day rows of that Calc.
 - `job.messages`: the history — earlier questions of yours and the seller's answers. Read them all: an answer overrides the spec.
@@ -143,6 +146,53 @@ Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/sk
 6. Calc labels that disagree with the notes (a day called "Crater" whose night is at Manyara): never change the seller's Calc
    for that; write it in `warnings` ("Calc day 2 label 'Crater' — program follows the notes; fix the label before regenerating,
    or the corrected texts are lost").
+
+## P. Partner trip (`spec.partner` set — Kenya with BTG…, 8 Dec 2026)
+
+One local partner runs every service (lodges, jeep, guide, park fees, transfers) for one price; we resell its package.
+The seller uploaded the Calc (`spec.base_calc`, already in the folder), the partner's program (`spec.partner.program_doc`) and,
+when they had it, the partner's price (`price_doc`): BTG writes it in the **mail** (cost per adult / child sharing, total), not in
+the program nor in the invoice — so it is a mail (.eml / .msg / PDF / .txt of the pasted text) or sometimes an invoice.
+Paths: `context.partner_files` {program, price} (PC: `C:\Dropbox` + path; cloud: `ai_files` area `partner`). Same claim /
+heartbeats / close; §2 and §3 are replaced by this, §4 changes as below.
+
+1. **Read** the Calc (`read_calc`), the partner's program (days, lodges, meals, inclusions / exclusions, guide language) and the price
+   (net cost per adult / teen / child, total, what it covers). The mail may also quote a price "+18 %" or a "Tot Savannah": the
+   partner's **net** cost is the amount before any markup (BTG: "USD 2659 + 18 % = 3140" → cost 2659), the "Tot btg" total.
+2. **Check the Calc against them** and fix what is plainly a typing error, saying each fix in `summary`; ask (`needs_info`) when
+   you cannot tell which is right:
+   - pax B2:B4 = `spec.pax` and the price (adults / teens / children apart: "5 adults" for 2 + 3 children is a fix to B2 / B4);
+   - nights and dates: one Calc day row per night of the partner's program + the departure row; a Calc with more or fewer nights
+     than the program the partner quoted → `needs_info` (never change the trip length yourself);
+   - each night's lodge (K) and meals (FB / AI) = the program's;
+   - **the cost**: the partner's total on the trip row (the empty row just above `Totals`, inside the SUM ranges): amount in
+     ACTIVITIES (H), `"<destination> package — partner"` in ACTIVITY DESC (I), no date, no PARK/OVERNIGHT text, nothing in K —
+     the Hub reads it as a cost of the whole trip, never a day or an activity to map (`calc_skipped_kind()` = `trip_item`).
+     A cost on a day row (e.g. H18 with "BTG" in I18) → move it there (sheet XML, §3 step 6 way of working). A number that the
+     Excel locale shrank (`10.295` read as 10.295 for 10295) → write the real amount. With the partner's price: the amount = its net
+     total (= Σ net per person × pax); Calc and price differ and nothing explains it → `needs_info`. No price attached and no cost
+     in the Calc → `needs_info` (ask for the partner's mail). Never the partner's name in a day row of the Calc (it would reach the
+     client program).
+   - no jeep / drinks / park fees / lodge costs of ours on the days (the partner's package covers them): leave JEEP, DRINKS,
+     PARK FEES, ACCOMODATION empty; no `lodge_cost_propose`, no `fill_calc` day rewrite.
+   - price: adult price F9, child price H8 with "Child price" in I8, total F10 = Σ per-person prices. The seller owns the price:
+     never change F9 / H8 / F10 — a total that does not match the per-person prices goes in `warnings` with the numbers.
+   - **minimum markup** (Roberto, 8 Dec 2026): the price to the client must be at least the partner's net cost
+     × (1 + `context.partner_min_markup`, 0.18 = 18 %) — the total (F10 ≥ net total × 1.18) and each per-person price (adult F9 ≥
+     net adult × 1.18, child H8 ≥ net child × 1.18, teen alike). Markup = price ÷ net − 1. Below it → `needs_info` (do not build the
+     program yet): the prices found, their markup, and the minimum ones, rounded up to the dollar — e.g. "Total 11257 = +9.3 % on
+     BTG's 10295; minimum 12149 (adult 3138, child 1958 pp). Raise F9 / H8 / F10 in the Calc and answer, or answer that Roberto
+     agreed to this price". An answer with Roberto's ok → go on, and write the markup in `warnings`. At or above → say the
+     markup in `summary` ("markup on BTG +18.1 %").
+3. **Lodges**: every night's lodge must be in the Hub (`iti_lodges`). Not there → `failed` ("lodge X not in the Hub: Roberto
+   creates it, then Retry"), as §4 step 3.
+4. **Programme**: §4 steps 1–4 as usual (no sample is a partner trip: take the best `ranking` fit, it only gives the frame), then
+   step 5 for **every** day: title and narrative from the partner's program in our house style, all five languages, destination,
+   meals as the program says, transfers / activities as text when no catalogue item fits. **Never the partner's name** (BTG…) or
+   its contacts anywhere in the client program. Program title / subtitle: the parks and areas of the partner's program.
+   Inclusions / exclusions of the partner's program that differ from the sample's (e.g. Kenya ETA, Kenya insurance, open-top
+   Land Cruiser, Italian-speaking guide) → write them in `warnings` for the seller to check on the program.
+5. `result`: as §5; `lodge_costs[]` empty; `summary` says the partner's price used (file, net total), the markup and each Calc fix.
 
 ## 5. Close
 
