@@ -1376,13 +1376,24 @@ function bg_rooms_parse(string $s): array {
     return ['total' => $total, 'types' => $types];
 }
 
+/**
+ * Guests a booked room holds, from its name: the type's capacity, but a room with two or more queen / king beds
+ * ("Mbega (2Queens)", "Twiga (2 Queen)") sleeps two per bed — its type stays a twin for the type comparison
+ * (Bonfante 14 Nov 2026), its capacity is 2 per big bed (Roberto, 8 Dec 2026: false "Rooms do not hold the pax", 4 pax in 1 FAM).
+ */
+function bg_room_name_capacity(string $name, string $type): int {
+    $cap = bg_room_capacity($type);
+    if (preg_match('/\b([2-9])\s*(?:x\s*)?(?:queen|king)s?\b/i', $name, $m)) $cap = max($cap, 2 * (int)$m[1]);
+    return $cap;
+}
+
 function bg_rooms_doc(array $rooms): array {
     $types = []; $total = 0; $cap = 0;
     foreach ($rooms as $r) {
         $n = max(1, (int)($r['count'] ?? 1));
         $t = bg_room_type((string)($r['type'] ?? ''));
         $total += $n;
-        $cap += $n * bg_room_capacity($t);
+        $cap += $n * bg_room_name_capacity((string)($r['type'] ?? ''), $t);
         if ($t !== '') $types[$t] = ($types[$t] ?? 0) + $n;
     }
     return ['total' => $total, 'types' => $types, 'capacity' => $cap];

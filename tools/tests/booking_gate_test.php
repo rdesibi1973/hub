@@ -398,10 +398,14 @@ $t('TL from the pax text', $tlc('8PAX', 8, '9 adults (8 paying + 1 TL)') === 1 &
 $t('TL from H4 TL costs + guest list', $tlc('4PAX', 4, '4 adults', '', 5, 500.0) === 1 && $tlc('4PAX', 4, '', '', 4, 500.0) === 1);
 $t('no TL', $tlc('2PAX CONF', 2, '2 adults', 'honeymoon', 2, null) === 0 && $tlc('4PAX', 4, '1 TWIN + 1 TRIPLE (3 beds)') === 0
    && $tlc('4PAX', 4, '', '', 4, 0.0) === 0 && $tlc('3PAX', 3, '3 adults', 'Total 12 PAX in the group') === 0);
-$t('room names: beds counted, TRP = triple (run 30)', bg_room_type('Kiboko (3 Queen size beds)') === 'tpl' && bg_room_type('Twiga (2 Queen)') === 'twn'
+$t('room names: beds counted, TRP = triple (run 30)', bg_room_type('Kiboko (3 Queen size beds)') === 'fam' && bg_room_type('Twiga (2 Queen)') === 'twn'
    && bg_room_type('Nyani (1Dbl)') === 'dbl' && bg_room_type('Standard Room (FB, TRP)') === 'tpl' && bg_room_type('Standard Room (FB, TWN)') === 'twn'
    && bg_room_type('King Room') === 'dbl' && bg_room_type('Jambo (1Dbl & 2Sngl)') === 'fam'
-   && bg_rooms_doc([$rm('Kiboko (3 Queen size beds)'), $rm('Twiga (2 Queen)'), $rm('Ndege (2 Queen)'), $rm('Nyani (1Dbl)')])['capacity'] === 9);
+   && bg_rooms_doc([$rm('Kiboko (3 Queen size beds)'), $rm('Twiga (2 Queen)'), $rm('Ndege (2 Queen)'), $rm('Nyani (1Dbl)')])['capacity'] === 16);
+// Roberto 8 Dec 2026: two queen beds sleep 4 — "Mbega (2Queens)" holds a family of 4, type still twin; one queen bed stays 2.
+$t('two queen / king beds hold 4, type twin', bg_room_type('Mbega (2Queens)') === 'twn' && bg_rooms_doc([$rm('Mbega (2Queens)')])['capacity'] === 4
+   && bg_rooms_doc([$rm('King Room')])['capacity'] === 2 && bg_rooms_doc([$rm('Deluxe (1 Queen)')])['capacity'] === 2
+   && bg_rooms_doc([$rm('Twin Room')])['capacity'] === 2);
 // Colombo, request 2420 (gate run 40, 18 Nov 2026): bed layout ≠ extra room; Orangi "(2 Dbl)" = two double beds
 $rp = fn(string $s) => bg_rooms_parse($s);
 $t('rooms parse: "with … single bed" is the layout, not a room', $rp('1 triple with double and single bed') === ['total' => 1, 'types' => ['tpl' => 1]]
