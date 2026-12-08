@@ -429,6 +429,17 @@ $coDocs = [$doc('invoices/Orangi WB9013.pdf', [
 $res = bg_evaluate($coSnap, $coDocs);
 $t('Colombo #2420: 3A in 1 triple, Jambo / Serengeti (2 Dbl) → no stay_rooms, no rooms_note',
    !array_intersect(['stay_rooms!', 'stay_rooms', 'rooms_note'], $issues($res)), array_map(fn($f) => [$f['issue'], $f['text']], $res['findings']));
+// Gold Zanzibar (Roberto 8 Dec 2026): Calc 1 DBL + 1 TPL for 5 pax, booked 2 × "DGV" (type not readable) → warning, not a block;
+// one unreadable room for the same Calc still blocks.
+$gzSnap = $snap([$stay('Gold Zanzibar', '2027-01-15', '2027-01-18', 1)],
+                ['sheet' => '5PAX', 'pax' => ['adults' => 5, 'teen' => 0, 'child' => 0], 'room_config' => '1 DBL + 1 TPL']);
+$gzRes = fn(array $rooms) => bg_evaluate($gzSnap, [$doc('invoices/Gold Zanzibar.pdf',
+    [$dsStay('Gold Zanzibar', '2027-01-15', '2027-01-18', ['adults' => 5, 'rooms' => $rooms])], ['Gold'])]);
+$res = $gzRes([$rm('DGV'), $rm('DGV')]);
+$t('Gold Zanzibar 2 × DGV for 1 DBL + 1 TPL → rooms_unread, no stay_rooms',
+   in_array('rooms_unread', $issues($res), true) && !array_intersect(['stay_rooms!', 'stay_rooms'], $issues($res)), $issues($res));
+$res = $gzRes([$rm('DGV')]);
+$t('Gold Zanzibar 1 × DGV for 1 DBL + 1 TPL → still stay_rooms', (bool)array_intersect(['stay_rooms!', 'stay_rooms'], $issues($res)), $issues($res));
 $t('guide rooms',bg_guide_room('Driver/Guide Room') && bg_guide_room('Guide (FB)') && bg_guide_room('Driver accommodation') && !bg_guide_room('Deluxe Double'));
 $bfSnap = $snap([], ['sheet' => '8PAX+1TL(9PAX)', 'pax' => ['adults' => 8, 'teen' => 0, 'child' => 0, 'tl' => 1, 'total_guests' => 9], 'jeeps' => 2,
                      'room_config' => '1 DOUBLE + 2 TWIN + 1 TRIPLE (3 separate beds)', 'start_date' => '2027-07-12', 'end_date' => '2027-07-24']);

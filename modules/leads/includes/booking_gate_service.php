@@ -63,6 +63,7 @@ const BG_ISSUES = [
     'booking_provisional'    => [false, 'booking', 'Booking provisional'],
     'meal_plan_note'         => [false, 'booking', 'Meal plan differs'],
     'rooms_note'             => [false, 'booking', 'Room types differ from the Calc'],
+    'rooms_unread'           => [false, 'booking', 'Room types not readable: check they hold the pax'],
     'stay_pax_note'          => [false, 'booking', 'Stay pax differ, rooms fit (align with the room list)'],
     'guide_rooms'            => [false, 'booking', 'More guide / driver rooms than jeeps'],
     'lodge_name_unsure'      => [false, 'booking', 'Check the lodge name'],
@@ -2262,7 +2263,12 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
         // must hold the pax, and a family room the Calc asks for should be there (a missing one is a warning). Any other type
         // difference with the pax held = note on the service only (20 Nov 2026).
         if ($dr && $calcRooms['total'] > 0) {
-            if ($dr['capacity'] < $need) {
+            if ($dr['capacity'] < $need && array_sum($dr['types']) !== $dr['total'] && $dr['total'] >= $calcRooms['total']) {
+                // Some room types not readable (Gold Zanzibar "DGV", counted as 2 guests) and as many rooms as the Calc:
+                // warning, not blocking (Roberto, 8 Dec 2026) — check the triple / extra bed is on the booking.
+                $add('rooms_unread', $s['name'] . ': ' . $roomsTxt . ' booked — room types not readable, the Calc has ' . bg_pax_text($pp)
+                     . ' pax (' . bg_rooms_text($calcRooms) . '): check the rooms hold them (triple / extra bed).', $s, ['source_file' => $items[$k]['file']]);
+            } elseif ($dr['capacity'] < $need) {
                 $add('stay_rooms', $s['name'] . ': ' . $roomsTxt . ' booked hold about ' . $dr['capacity'] . ' guests, the Calc has ' . bg_pax_text($pp)
                      . ' pax (' . bg_rooms_text($calcRooms) . ').', $s, ['source_file' => $items[$k]['file']]);
             } elseif (!empty($calcRooms['types']['fam']) && empty($dr['types']['fam']) && array_sum($dr['types']) === $dr['total']) {   // every room type known
