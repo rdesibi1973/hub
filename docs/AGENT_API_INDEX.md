@@ -62,7 +62,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | Azione | Metodo | Parametri principali | Note | Riga |
 |---|---|---|---|---|
 | list_standard_programs | GET | — | codici programma + destinations di Confirm | L360 |
-| copy_program | POST | `request_id`, `program` / `programs[]`, `prognum` | file `NN_<cliente>(<agenzia>-<agente>)_…` anche in cartella confermata; `2` → `02` | L365 |
+| copy_program | POST | `request_id`, `program` / `programs[]`, `prognum`, `with_word` (default false: Calc only) | file `NN_<cliente>(<agenzia>-<agente>)_…` anche in cartella confermata; `2` → `02` | L365 |
 | get_rates | GET | `program`, `q`, `route`, `activity`, `date` | prezzi dal template Calc | L372 |
 | update_rate / add_flight_rates / replace_flight_rates | POST D | `type`, `id`, `cost`, `sale` / `routes[]` | | L394 |
 | fill_calc | POST D | `request_id`, righe / pax / date (vedi sezione), `keep_extra_rows`, `notes[]` | `null` = cella vuota su ogni campo del giorno; righe del modello dopo l'ultimo giorno svuotate (`cleared_rows`); `price_components` accetta `"90/6"`; 409 se il Calc è cambiato | L408 |

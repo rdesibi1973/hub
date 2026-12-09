@@ -767,6 +767,11 @@ lists it under `disabled`. The switch-off list is `bs_std_programs_disabled()` i
 (`fs_name_core()`): the same base in a `/2026/` folder and in a confirmed `/001_Safari/…_START…` folder, e.g.
 `02_EU0210(EuphemiaLabTravel-PS-Roberto)_BeachDumaShort_Calc.xlsx` (since 22 Nov 2026; before, a copy into a confirmed
 folder carried the whole folder name). Returns `prognum`, `copied`, `skipped` (already there), `missing` (template not found), `unknown`.
+`with_word` (bool, default **false**, 9 Dec 2026 — Agent API only; the Hub page "Copy Programs" still copies Word + Calc):
+false / omitted → only the programme Calc (`NN_<customer part>_<Prog>_Calc.xlsx`) is copied; the old Word template is not
+(the client programme Word is made by ITI, `iti_document`) and its would-be name is listed in `not_copied_word[]` (not in
+`missing`). A programme with no Calc template → `missing` "<label> — no Calc template — pass with_word: true" (422).
+`true` → Word + Calc, as before.
 
 ### `get_rates` (GET)
 `program?` (e.g. `DumaShort`), `q?` (alias `search`: filters flights **and** activities), `route?` / `activity?`
@@ -1439,7 +1444,8 @@ kept); the rest stays text and is returned as `transfers_unlinked [{day, text}]`
 changed by this; programs made before keep their texts until edited.
 
 **Ref. number and file names (rule).** A client programme is named like the programme Word that `copy_program`
-put in the request folder — same progressive number and prefix as its Calc:
+put in the request folder — same progressive number and prefix as its Calc; with no Word there (`copy_program` copies the
+Calc only since 9 Dec 2026) like its Calc without `_Calc` (`01_…_LUXSimba_Calc.xlsx` → `01_…_LUXSimba`):
 Calc `01_MarcoCiaolo(OceanoPoint-Roberto)_Pumba_Calc.xlsx`, Word `01_MarcoCiaolo(OceanoPoint-Roberto)_PumbaSafari.docx`
 → `ref_number` = `01_MarcoCiaolo(OceanoPoint-Roberto)_PumbaSafari`, and every programme file the API saves in the booking
 folder is `<ref_number>.docx` / `<ref_number>.pdf` / `<ref_number>_Guida.pdf`. `ref_number`: max 120 characters (the column; was 60 until Oct 2026),
@@ -1535,8 +1541,8 @@ To put it in Dropbox instead: `save: true` (the program's `lead_request_id` fold
 in every language — the file with prices is never overwritten by it); `save_as` overrides it. A program without `ref_number` keeps the old name
 (`<Title>_<LANG>.docx`, `<Title>_<LANG>_SenzaPrezzi.pdf`) and the reply has `file.warning` — set it with `iti_update_program` first.
 On the Hub: program page → "📕 PDF senza prezzi" / "⬇ Word senza prezzi" (`export_mag_word.php?…&no_prices=1`). The public magazine page keeps the prices.
-The Word copied by `copy_program` has the same name as the `docx`: the first save → **409** (expected); ask Roberto
-before resending with `"overwrite": true`.
+A Word copied by `copy_program` with `with_word: true` has the same name as the `docx`: the first save → **409** (expected); ask Roberto
+before resending with `"overwrite": true`. (By default `copy_program` copies no Word since 9 Dec 2026.)
 Photos make files of a few MB; generating can take up to a minute.
 ```bash
 curl -sH "$H" "$U?action=iti_document&program_id=412&format=pdf" | jq -r .file.content_base64 | base64 -d > prog.pdf
@@ -1603,7 +1609,9 @@ or `prices.error` (no Calc code, template not readable): nothing is filled then.
 `price_notes_<lang>` given win. Samples never carry prices. Same automatic table on the Hub "Create from sample" of a request.
 **ref_number:** `fields.ref_number` wins. Otherwise, with `lead_request_id`, it is the name (no extension) of the programme
 Word `copy_program` put in the request folder (`NN_<folder>_<Prog>Safari.docx`) when there is exactly one; `calc_file`
-(e.g. `01_…_Pumba_Calc.xlsx`) picks the Word of that Calc (same `NN_` and programme). None or several → **409**, nothing
+(e.g. `01_…_Pumba_Calc.xlsx`) picks the Word of that Calc (same `NN_` and programme). No programme Word in the folder
+(9 Dec 2026: `copy_program` copies the Calc only): the Calc's name without `_Calc` — `calc_file` when it is an `NN_…_Calc.xlsx`
+of the folder, else the single one there (`source: calc`). None or several → **409**, nothing
 created, with `word_candidates`, `calc_files`, `folder` and `hint`: resend with `fields.ref_number` or `calc_file` — never guess.
 **safari_type:** `private` ("Safari privato in Tanzania" / "Safari privato con guida" on the cover and facts line of web,
 PDF and Word) or `group` ("Safari di gruppo in Tanzania" / "Safari di gruppo con guida"; 5 languages; the country follows the

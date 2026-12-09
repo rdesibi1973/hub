@@ -67,9 +67,12 @@ function iti_ps_pax_label_check($v): ?string {
  * request folder, without extension ("01_MarcoCiaolo(OceanoPoint-Roberto)_PumbaSafari").
  * Exactly one copied Word → its name; with $calcFile → the Word of that Calc (same NN_ and
  * programme). None / several → ItiRefException listing the candidates: never guessed.
- * Returns ['ref_number', 'source' => 'word'|'calc_file', 'file'].
+ * No Word in the folder (copy_program copies the Calc only since 9 Dec 2026) and $calcFallback:
+ * the Calc's name without "_Calc.xlsx" — $calcFile when it is an NN_ Calc of the folder, else the
+ * single NN_…_Calc.xlsx there ("01_Luxury2paxOct27(6Degree-Roberto)_LUXSimba").
+ * Returns ['ref_number', 'source' => 'word'|'calc_file'|'calc', 'file'].
  */
-function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = ''): array {
+function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = '', bool $calcFallback = true): array {
     require_once __DIR__ . '/../../leads/includes/booking_service.php';   // bs_copied_programs, req_folder_path
     require_once __DIR__ . '/../../leads/dropbox_helper.php';
     $st = $db->prepare('SELECT id, practice_code, group_folder, dropbox_url FROM requests WHERE id = ?');
@@ -94,19 +97,32 @@ function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = ''): arra
     foreach ($files as $fn) if (preg_match('/_calc\.xlsx$/i', $fn)) $calcs[] = $fn;
     $data = ['request_id' => $rid, 'folder' => $dir, 'word_candidates' => $words, 'calc_files' => $calcs, 'hint' => $hint];
 
+    // Programme Calcs of the folder (NN_…_Calc.xlsx): the ref when no programme Word is there.
+    $nnCalcs = array_values(array_filter($calcs, function ($fn) { return (bool)preg_match('/^\d{1,3}_.+_calc\.xlsx$/i', $fn); }));
+
     $calcFile = basename(trim($calcFile));
     if ($calcFile !== '') {
         $pick = null;
         foreach ($progs as $pr) if ($pr['calc'] !== null && strcasecmp($pr['calc'], $calcFile) === 0) $pick = $pr;
-        if (!$pick || $pick['word'] === null) throw new ItiRefException('ref_number: calc_file "' . $calcFile . '" is not a programme Calc copied by copy_program in this folder', $data);
-        $file = $pick['word']; $source = 'calc_file';
+        if ($pick && $pick['word'] !== null && $pick['word_present']) {
+            $file = $pick['word']; $source = 'calc_file';
+        } elseif ($calcFallback && ($i = array_search(strtolower($calcFile), array_map('strtolower', $nnCalcs), true)) !== false) {
+            $file = $nnCalcs[$i]; $source = 'calc_file';     // no Word next to it: the Calc's own name
+        } elseif ($pick && $pick['word'] !== null) {
+            $file = $pick['word']; $source = 'calc_file';    // expected Word name (as before 9 Dec 2026)
+        } else {
+            throw new ItiRefException('ref_number: calc_file "' . $calcFile . '" is not a programme Calc copied by copy_program in this folder', $data);
+        }
     } elseif (count($words) === 1) {
         $file = $words[0]; $source = 'word';
+    } elseif (!$words && $calcFallback && count($nnCalcs) === 1) {
+        $file = $nnCalcs[0]; $source = 'calc';
     } else {
         throw new ItiRefException('ref_number: ' . (count($words) ? count($words) . ' programme Words' : 'no programme Word')
+                                  . ($calcFallback && !$words && $nnCalcs ? ' and ' . count($nnCalcs) . ' programme Calcs' : '')
                                   . ' copied by copy_program in ' . $dir . ' — ' . $hint, $data);
     }
-    $ref = preg_replace('/\.docx?$/i', '', $file);
+    $ref = preg_replace('/(_calc\.xlsx|\.docx?)$/i', '', $file);
     try { $ref = iti_ps_ref_check($ref); }
     catch (InvalidArgumentException $e) { throw new ItiRefException($e->getMessage() . ' — derived from ' . $file . '. ' . $hint, $data); }
     return ['ref_number' => $ref, 'source' => $source, 'file' => $file];

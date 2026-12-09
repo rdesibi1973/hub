@@ -591,9 +591,12 @@ function bs_copied_programs(array $files, string $folderName): array {
  * Copy standard program templates into a request's folder, renamed
  * {ProgNumber}_{Customer}_{dst} (bs_program_file_name: customer part of the folder name, also
  * in a confirmed /001_Safari folder). $prognum '' = next free number; "2" → "02".
- * Returns ['ok','msg','prognum','summary','copied','skipped','missing','unknown','disabled'].
+ * $withWord false (Agent API default, 9 Dec 2026): the programme Word template is not copied
+ * (listed in 'not_copied_word': ITI makes the client programme); a programme with no Calc template
+ * then goes to 'missing'. The Hub page passes true (Word + Calc, as before).
+ * Returns ['ok','msg','prognum','summary','copied','skipped','missing','unknown','disabled','not_copied_word'].
  */
-function bs_copy_programs(PDO $db, int $reqId, string $prognum, array $programs): array {
+function bs_copy_programs(PDO $db, int $reqId, string $prognum, array $programs, bool $withWord = true): array {
     $prognum = bs_prognum_norm($prognum);
     if ($prognum !== '' && preg_match('#[\\\\/:*?"<>|]#', $prognum)) {
         return ['ok' => false, 'msg' => 'Enter a valid ProgNumber (no \\ / : * ? " < > |).'];
@@ -635,11 +638,20 @@ function bs_copy_programs(PDO $db, int $reqId, string $prognum, array $programs)
     if ($prognum === '') $prognum = bs_next_prognum($token, $destDir);
 
     $disabledMap = bs_std_programs_disabled();
-    $copied = []; $skipped = []; $missing = []; $unknown = []; $disabled = [];
+    $copied = []; $skipped = []; $missing = []; $unknown = []; $disabled = []; $notWord = [];
     foreach ($programs as $label) {
         if (!isset($byLabel[$label])) { $unknown[] = $label; continue; }
         if (isset($disabledMap[$label])) { $disabled[] = $label . ' — ' . $disabledMap[$label]; continue; }
+        if (!$withWord) {
+            $hasCalc = false;
+            foreach ($byLabel[$label] as $f) if (preg_match('/\.xlsx$/i', $f['dst'])) $hasCalc = true;
+            if (!$hasCalc) { $missing[] = $label . ' — no Calc template — pass with_word: true'; continue; }
+        }
         foreach ($byLabel[$label] as $f) {
+            if (!$withWord && preg_match('/\.docx?$/i', $f['dst'])) {
+                $notWord[] = bs_program_file_name($prognum, $folderName, $f['dst']);
+                continue;
+            }
             $src  = str_replace('{YEAR}', $year, $f['src']);
             $base = bs_program_file_name($prognum, $folderName, $f['dst']);
             $res  = dropbox_copy_file($token, $src, $destDir . '/' . $base);
@@ -655,6 +667,7 @@ function bs_copy_programs(PDO $db, int $reqId, string $prognum, array $programs)
     if ($missing) $parts[] = count($missing) . ' template(s) missing';
     if ($unknown) $parts[] = count($unknown) . ' unknown';
     if ($disabled) $parts[] = count($disabled) . ' disabled';
+    if ($notWord) $parts[] = count($notWord) . ' Word template(s) not copied (Calc only)';
     if ($copied) {
         $done = array_values(array_diff(array_intersect($programs, array_keys($byLabel)), array_keys($disabledMap)));
         timeline_log($reqId, 'program_update', 'Copied program ' . implode(', ', $done),
@@ -670,6 +683,7 @@ function bs_copy_programs(PDO $db, int $reqId, string $prognum, array $programs)
         'missing'  => $missing,
         'unknown'  => $unknown,
         'disabled' => $disabled,
+        'not_copied_word' => $notWord,
     ];
 }
 

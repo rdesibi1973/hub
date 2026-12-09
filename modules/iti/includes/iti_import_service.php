@@ -347,7 +347,8 @@ function iti_im_lodge_type(string $name): string {
 function iti_im_ref(PDO $db, array $set, string $suffix, string $lang): array {
     if (isset($set['ref_number'])) return ['ref_number' => $set['ref_number'], 'source' => 'fields'];
     if (empty($set['lead_request_id'])) return ['ref_number' => null, 'source' => null];
-    try { return iti_ps_ref_from_request($db, (int)$set['lead_request_id']); }
+    // No Calc fallback: with no Word, a partner's programme is named from its title below.
+    try { return iti_ps_ref_from_request($db, (int)$set['lead_request_id'], '', false); }
     catch (ItiRefException $e) {
         // Only "folder read, no programme Word in it" is built here; no folder / unreadable / several Words → the 409.
         if (!array_key_exists('word_candidates', $e->data) || $e->data['word_candidates']) throw $e;

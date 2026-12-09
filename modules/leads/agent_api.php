@@ -1739,7 +1739,8 @@ try {
         $r = agent_request($db, $in['request_id'] ?? 0);
         $programs = isset($in['programs']) && is_array($in['programs']) ? $in['programs']
                   : (isset($in['program']) ? [(string)$in['program']] : []);
-        $res = bs_copy_programs($db, (int)$r['id'], (string)($in['prognum'] ?? ''), $programs);
+        // with_word (default false, 9 Dec 2026): Calc only — the client programme Word is made by ITI.
+        $res = bs_copy_programs($db, (int)$r['id'], (string)($in['prognum'] ?? ''), $programs, agent_bool_or_null($in, 'with_word') === true);
         if (!$res['ok']) agent_fail($res['msg']);
         if ($res['unknown'] || $res['missing'] || $res['disabled']) {
             agent_out(array_merge(['ok' => false, 'error' => 'Some programs were not copied: ' . $res['summary']], $res), 422);
