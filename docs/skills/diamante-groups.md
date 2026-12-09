@@ -6,7 +6,7 @@ description: Il Diamante 2027 Panorama groups and set departures: Calc checks, c
 # Il Diamante groups (Panorama della Tanzania)
 
 Use when Il Diamante, a Panorama group (Panorama01…22, PanoramaDavide…) or a Diamante set departure comes up, or Roberto types /diamante-groups.
-Reply to Roberto in Italian; staff mails in English; mails to Diamante in Italian ("tu", Buongiorno / Buona giornata).
+Reply to Roberto in Italian; staff mails in English; mails to Diamante in Italian ("tu", "Buongiorno <Nome>,"; the closing "Rimango a disposizione… / Buona giornata / Roberto" is in the signature, never in the body — `agency-email` §2).
 For anything not covered here, read project memory `areas/diamante-groups` (status of each group, past mistakes).
 
 Hub access and fixed rules: as in the project instructions (dry run first, confirm only after his ok; no mail without his ok; never passport numbers; stop and say so when something fails or doesn't add up).
