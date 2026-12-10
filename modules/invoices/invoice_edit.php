@@ -50,10 +50,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errors = $prep['errors'];
 
     if (!$errors) {
-        inv_update($db, $id, $prep['fields'], $prep['items']);
-
-        flash("Invoice {$inv['invoice_number']} updated.");
-        header("Location: invoice_view.php?id=$id"); exit;
+        try {
+            inv_update($db, $id, $prep['fields'], $prep['items']);
+            flash("Invoice {$inv['invoice_number']} updated.");
+            header("Location: invoice_view.php?id=$id"); exit;
+        } catch (Throwable $e) {
+            $errors[] = inv_save_error_message($e, 'invoice_edit id=' . $id);
+        }
     }
 }
 

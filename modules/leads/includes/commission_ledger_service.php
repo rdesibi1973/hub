@@ -46,9 +46,16 @@ const CL_CURRENCIES = ['USD', 'EUR', 'TSH'];
 function cl_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
+    // Never DDL inside a caller's transaction (MySQL implicit commit: the invoice save broke on it, 10 Dec 2026).
+    if ($db->inTransaction()) return;
     $done = true;
     comm_schema($db);
-    foreach (cl_schema_sql() as $stmt) $db->exec($stmt);
+    $missing = array_map('strtolower', comm_missing_tables($db, ['commission_beneficiaries', 'commission_lines', 'commission_payments',
+                                                                  'commission_payment_alloc', 'commission_audit', 'commission_settings']));
+    foreach (cl_schema_sql() as $stmt) {
+        if (preg_match('/CREATE TABLE IF NOT EXISTS (\w+)/i', $stmt, $m) && !in_array(strtolower($m[1]), $missing, true)) continue;
+        $db->exec($stmt);
+    }
     cl_seed_beneficiaries($db);
 }
 

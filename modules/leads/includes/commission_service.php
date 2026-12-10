@@ -36,12 +36,27 @@ if (!defined('COMM_NEW_CONSULTANT_CUTOFF')) define('COMM_NEW_CONSULTANT_CUTOFF',
 
 const COMM_BASIS = ['booked', 'travel', 'paid'];
 
+/**
+ * Tables that do not exist yet, among $names. Lazy schemas run DDL only for these: in MySQL every CREATE / ALTER
+ * (even CREATE TABLE IF NOT EXISTS on an existing table) commits the open transaction implicitly — the invoice save
+ * broke on that on 10 Dec 2026 (cl_sync_request() inside inv_update()'s transaction).
+ */
+function comm_missing_tables(PDO $db, array $names): array {
+    $have = $db->query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                        AND TABLE_NAME IN ('" . implode("','", array_map(fn($n) => preg_replace('/\W/', '', $n), $names)) . "')")
+               ->fetchAll(PDO::FETCH_COLUMN);
+    $have = array_map('strtolower', $have);
+    return array_values(array_filter($names, fn($n) => !in_array(strtolower($n), $have, true)));
+}
+
 /** Tables and columns, created / added once per PHP request (MySQL: no ADD COLUMN IF NOT EXISTS). */
 function comm_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
+    // Never DDL inside a caller's transaction (implicit commit): the schema is done by the next call outside it.
+    if ($db->inTransaction()) return;
     $done = true;
-    $db->exec("CREATE TABLE IF NOT EXISTS commercial_referrers (
+    if (comm_missing_tables($db, ['commercial_referrers'])) $db->exec("CREATE TABLE IF NOT EXISTS commercial_referrers (
         id            INT AUTO_INCREMENT PRIMARY KEY,
         name          VARCHAR(100) NOT NULL,
         kind          ENUM('rep','internal') NOT NULL DEFAULT 'rep',
@@ -53,7 +68,7 @@ function comm_schema(PDO $db): void {
         created_at    DATETIME     NULL,
         UNIQUE KEY uq_name (name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    $db->exec("CREATE TABLE IF NOT EXISTS agency_contact_referrer_log (
+    if (comm_missing_tables($db, ['agency_contact_referrer_log'])) $db->exec("CREATE TABLE IF NOT EXISTS agency_contact_referrer_log (
         id          INT AUTO_INCREMENT PRIMARY KEY,
         agency_id   INT NOT NULL,
         contact_id  INT NULL,

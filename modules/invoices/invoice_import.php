@@ -288,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
             }
             if ($reqId) sync_request_value($db, $invId);
 
-            $db->commit();
+            inv_tx_commit($db, 'invoice_import.php');
             $saved = ['id' => $invId, 'number' => $invNum, 'request_id' => $reqId];
             // Fetch request name for success message
             if($reqId){

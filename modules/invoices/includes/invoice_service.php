@@ -164,6 +164,24 @@ function inv_status_for(string $cur, float $paid, float $balance, float $credite
     return in_array($cur, ['Partially Paid', 'Fully Paid']) ? 'New' : $cur;
 }
 
+/**
+ * Commit an invoice transaction. If something inside it already committed implicitly (in MySQL any CREATE / ALTER
+ * does, even CREATE TABLE IF NOT EXISTS — 10 Dec 2026: lazy commission schema inside inv_update()), the work is
+ * already written: log it instead of failing the save with "There is no active transaction".
+ */
+function inv_tx_commit(PDO $db, string $where = ''): void {
+    if ($db->inTransaction()) { $db->commit(); return; }
+    error_log('invoice_service: transaction already committed implicitly (DDL inside it?) in ' . ($where ?: 'unknown'));
+}
+
+/** Log a failed invoice save (full error in the PHP error_log) and return the message the page shows. */
+function inv_save_error_message(Throwable $e, string $where): string {
+    error_log('Invoice save failed (' . $where . ', user ' . (function_exists('current_user') ? (current_user()['username'] ?? '?') : '?') . '): '
+              . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    return 'The invoice could not be saved because of a technical error (' . date('d M Y H:i') . '). '
+         . 'Nothing was lost on your side: check the invoice, and if the change is missing tell Roberto the time shown here.';
+}
+
 // ── Sync request value_usd from linked invoice totals ────────────────────────
 // Sums the `total` of all non-Cancelled invoices linked to the same request,
 // minus its credit notes, and writes the result to requests.value_usd. Credit
@@ -296,7 +314,7 @@ function cn_create(PDO $db, array $inv, array $items, string $issueDate, string 
 
         recalculate_credit_note($db, $cnId);
         cn_resync_invoice($db, $cnId);   // balance − credit, request value − credit
-        $db->commit();
+        inv_tx_commit($db, 'cn_create');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -494,7 +512,7 @@ function cn_apply_to_invoice(
         sync_request_value($db, $targetInvoiceId);
         recalculate_invoice($db, (int)$cn['invoice_id']);   // source: U up, "credit to client" down
 
-        $db->commit();
+        inv_tx_commit($db, 'cn_apply_to_invoice');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -529,7 +547,7 @@ function cn_cancel_allocation(PDO $db, int $allocId): void {
         }
         if ((int)$a['source_invoice_id']) recalculate_invoice($db, (int)$a['source_invoice_id']);   // source: U down
 
-        $db->commit();
+        inv_tx_commit($db, 'cn_cancel_allocation');
     } catch (\Throwable $e) {
         $db->rollBack();
         throw $e;
@@ -585,7 +603,7 @@ function cn_record_refund(PDO $db, int $cnId, float $amount, string $date, strin
         $allocId = (int)$db->lastInsertId();
         cn_refresh_status($db, $cnId);
         recalculate_invoice($db, (int)$cn['invoice_id']);
-        $db->commit();
+        inv_tx_commit($db, 'cn_record_refund');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -754,7 +772,7 @@ function cn_migrate_legacy_payments(PDO $db, bool $confirm): array {
                 }
                 recalculate_invoice($db, $invId);
                 sync_request_value($db, $invId);
-                $db->commit();
+                inv_tx_commit($db, 'cn_migrate_legacy_payments');
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) $db->rollBack();
                 throw $e;
@@ -1069,7 +1087,7 @@ function inv_create(PDO $db, array $f, array $items, ?int $createdBy): array {
         inv_write_items($db, $id, $items);
         recalculate_invoice($db, $id);
         sync_request_value($db, $id);
-        $db->commit();
+        inv_tx_commit($db, 'inv_create');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -1096,7 +1114,7 @@ function inv_update(PDO $db, int $id, array $f, ?array $items): void {
         recalculate_invoice($db, $id);
         sync_request_value($db, $id);
         if ($oldReq && $oldReq !== (int)$f['request_id']) sync_request_value($db, 0, $oldReq);   // unlinked request
-        $db->commit();
+        inv_tx_commit($db, 'inv_update');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -1537,7 +1555,7 @@ function inv_import(PDO $db, array $body, ?int $createdBy = null): array {
         recalculate_invoice($db, $invId);
         if ($reqId) sync_request_value($db, $invId);
 
-        $db->commit();
+        inv_tx_commit($db, 'inv_import');
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;

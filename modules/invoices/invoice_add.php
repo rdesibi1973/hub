@@ -157,13 +157,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         $uid    = current_user()['id'];
-        $res    = inv_create($db, $prep['fields'], $items, $uid);
-        $invId  = $res['invoice_id'];
-        $invNum = $res['invoice_number'];
-        if ($calc !== null) ic_log($db, $invId, $reqId, $calc, $ignored, $fromExcel, $uid);
-
-        flash("Invoice {$invNum} created.");
-        header("Location: invoice_view.php?id=$invId"); exit;
+        try {
+            $res    = inv_create($db, $prep['fields'], $items, $uid);
+            $invId  = $res['invoice_id'];
+            $invNum = $res['invoice_number'];
+            if ($calc !== null) {
+                try { ic_log($db, $invId, $reqId, $calc, $ignored, $fromExcel, $uid); }
+                catch (Throwable $e) { error_log('invoice_add ic_log invoice ' . $invId . ': ' . $e->getMessage()); }
+            }
+            flash("Invoice {$invNum} created.");
+            header("Location: invoice_view.php?id=$invId"); exit;
+        } catch (Throwable $e) {
+            $errors[] = inv_save_error_message($e, 'invoice_add request=' . (int)$reqId);
+        }
     }
 }
 
