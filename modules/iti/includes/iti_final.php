@@ -22,7 +22,7 @@ require_once __DIR__ . '/iti_functions.php';
 
 /** "01_TouristTrophy(GoWorld-Roberto)_GranSafariTanzania_Calc.xlsx" → "GranSafariTanzania". */
 function iti_final_code_from_calc(string $file): string {
-    $base = preg_replace('/_calc\.xlsx$/i', '', basename($file));
+    $base = preg_replace('/_calc(_fixed)?\.xlsx$/i', '', basename($file));   // also "…_Calc_FIXED.xlsx"
     // Duma-GRP template "…_GRUPPI-Giove(Roberto)_Calc.xlsx": nothing after the last ")" → drop that "(…)" first.
     if (preg_match('/\)\s*_?\s*$/', $base) && substr_count($base, '(') >= 2) $base = preg_replace('/\([^()]*\)\s*_?\s*$/', '', $base);
     $p = strrpos($base, ')');
@@ -1319,7 +1319,7 @@ function iti_final_ref_number_found(PDO $db, int $requestId, array $calc) {
         require_once __DIR__ . '/iti_program_service.php';
         return iti_ps_ref_from_request($db, $requestId, $file)['ref_number'];
     } catch (Throwable $e) { /* no Word copied next to this Calc: from the Calc's name */ }
-    if (preg_match('/^(\d{1,3}_.+)_calc\.xlsx$/i', $file, $m) && !preg_match('#[\\\\/:*?"<>|]#', $m[1])) {
+    if (preg_match('/^(\d{1,3}_.+)_calc(_fixed)?\.xlsx$/i', $file, $m) && !preg_match('#[\\\\/:*?"<>|]#', $m[1])) {
         return mb_substr($m[1], 0, 120);
     }
     return iti_lead_ref_number($requestId, $file);

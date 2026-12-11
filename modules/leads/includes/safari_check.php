@@ -613,7 +613,46 @@ function sc_run_checks(array $ctx): array {
 }
 
 /**
- * Best-effort: locate & download the booking's "*_Calc.xlsx" to a temp file.
+ * A booking Calc file name (top level of a folder listing): "*_Calc.xlsx" or "*_Calc_FIXED.xlsx"
+ * (repaired / re-saved by SafariCheck or by hand; 9 Dec 2026). Never an Office lock file "~$…",
+ * a Dropbox "conflicted copy" or a dated backup "*_Calc_FIXED_<date>.xlsx" (those live in old/).
+ */
+function sc_is_calc_name(string $name): bool {
+    $name = basename(str_replace('\\', '/', $name));
+    return (bool)preg_match('/_calc(_fixed)?\.xlsx$/i', $name) && strpos($name, '~$') !== 0
+        && stripos($name, 'conflicted copy') === false;
+}
+
+/** "*_Calc_FIXED.xlsx". */
+function sc_is_calc_fixed_name(string $name): bool {
+    return (bool)preg_match('/_calc_fixed\.xlsx$/i', $name);
+}
+
+/**
+ * Calc names of a listing with a "*_Calc.xlsx" dropped when a "*_Calc_FIXED.xlsx" has the same
+ * progressive number (leading "NN_"; no number: same name stem) — the FIXED one is the corrected Calc.
+ * @return array{names:string[], warnings:string[]}  names keep the listing order
+ */
+function sc_calc_prefer_fixed(array $names): array {
+    $key = function ($n) {
+        if (preg_match('/^0*(\d{1,3})_/', $n, $m)) return 'n' . (int)$m[1];
+        return 's' . strtolower(preg_replace('/_calc(_fixed)?\.xlsx$/i', '', $n));
+    };
+    $fixed = array();
+    foreach ($names as $n) if (sc_is_calc_fixed_name($n)) $fixed[$key($n)][] = $n;
+    $out = array(); $warn = array();
+    foreach ($names as $n) {
+        if (!sc_is_calc_fixed_name($n) && isset($fixed[$key($n)])) {
+            $warn[] = 'Both ' . $n . ' and ' . implode(', ', $fixed[$key($n)]) . ' — the _FIXED one is used.';
+            continue;
+        }
+        $out[] = $n;
+    }
+    return array('names' => $out, 'warnings' => $warn);
+}
+
+/**
+ * Best-effort: locate & download the booking's "*_Calc.xlsx" (or "*_Calc_FIXED.xlsx") to a temp file.
  * Returns the local path (caller unlinks) or null. Requires dropbox_helper.php
  * loaded and a valid $token; $folderPath is the Dropbox folder (e.g. /2026/Foo).
  */
@@ -623,11 +662,13 @@ function sc_fetch_calc_xlsx(string $token, string $folderPath): ?string {
         $files = dropbox_list_files($token, $folderPath);
     } catch (Throwable $e) { return null; }
 
-    // Prefer a top-level "*_Calc.xlsx"; if several, the highest leading number.
+    // Prefer a top-level "*_Calc.xlsx" / "*_Calc_FIXED.xlsx" (FIXED over the plain one of the same
+    // number); if several, the highest leading number.
     $cands = [];
     foreach ($files as $name) {
-        if (preg_match('/_calc\.xlsx$/i', $name)) $cands[] = $name;
+        if (sc_is_calc_name($name)) $cands[] = $name;
     }
+    if ($cands) $cands = sc_calc_prefer_fixed($cands)['names'];
     if (!$cands) {
         foreach ($files as $name) { if (preg_match('/\.xlsx$/i', $name) && stripos($name, '~$') !== 0) $cands[] = $name; }
     }

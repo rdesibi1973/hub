@@ -54,27 +54,33 @@ function calc_pickable_sheets(array $sheets) {
 
 /**
  * The Calc to use among a folder's file names: the given $file (must exist), else
- * the "*_Calc.xlsx" with the highest leading number.
+ * the "*_Calc.xlsx" / "*_Calc_FIXED.xlsx" with the highest leading number (sc_is_calc_name;
+ * a FIXED one beats the plain one of the same number — sc_calc_prefer_fixed). 'candidates'
+ * leaves out a plain Calc superseded by its FIXED copy; "file" still accepts it by its exact name.
  * @return array{file:string, candidates:string[], warnings:string[]}
  * @throws InvalidArgumentException
  */
 function calc_pick_file(array $names, string $file = '', string $dir = ''): array {
-    $cands = [];
+    $all = [];
     foreach ($names as $fn) {
-        if (preg_match('/_calc\.xlsx$/i', $fn) && strpos($fn, '~$') !== 0) $cands[] = $fn;
+        if (sc_is_calc_name($fn)) $all[] = $fn;
     }
+    $pf = sc_calc_prefer_fixed($all);
+    $cands = $pf['names'];
     $warnings = [];
     $file = trim($file);
     if ($file !== '') {
-        if (!in_array($file, $cands, true)) {
-            throw new CalcFileNotFoundException('File "' . $file . '" not found. Calc files: ' . ($cands ? implode(', ', $cands) : 'none'));
+        if (!in_array($file, $all, true)) {
+            throw new CalcFileNotFoundException('File "' . $file . '" not found. Calc files: ' . ($all ? implode(', ', $all) : 'none'));
         }
     } else {
-        if (!$cands) throw new InvalidArgumentException('No *_Calc.xlsx in ' . ($dir !== '' ? $dir : 'the folder') . ' — run copy_program first.');
+        if (!$cands) throw new InvalidArgumentException('No *_Calc.xlsx or *_Calc_FIXED.xlsx in ' . ($dir !== '' ? $dir : 'the folder') . ' — run copy_program first.');
         rsort($cands, SORT_NATURAL | SORT_FLAG_CASE);
         $file = $cands[0];
+        $warnings = $pf['warnings'];
         if (count($cands) > 1) $warnings[] = 'Several Calc files — used ' . $file . ' (pass "file" to choose).';
     }
+    if (sc_is_calc_fixed_name($file)) $warnings[] = 'Calc is a _FIXED file (' . $file . ').';
     return ['file' => $file, 'candidates' => $cands, 'warnings' => $warnings];
 }
 

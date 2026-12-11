@@ -114,7 +114,7 @@ function iti_conf_number(array $p): ?string {
 function iti_conf_programme(array $p): string {
     foreach ([basename(trim((string)($p['source_calc_path'] ?? ''))), trim((string)($p['ref_number'] ?? ''))] as $s) {
         if ($s === '') continue;
-        $s = preg_replace('/(_calc)?\.xlsx$/i', '', $s);
+        $s = preg_replace('/(_calc(_fixed)?)?\.xlsx$/i', '', $s);   // also "…_Calc_FIXED.xlsx"
         $s = preg_replace('/^\d{1,3}_/', '', $s);
         // Group template "…_GRUPPI-Giove(Roberto)": the "(…)" after the programme is not the folder's one.
         if (preg_match('/^(.*\).*[^)_\s])\([^()]*\)\s*$/', $s, $m)) $s = $m[1];

@@ -94,11 +94,15 @@ function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = '', bool 
     $progs = bs_copied_programs($files, $folder);
     $words = []; $calcs = [];
     foreach ($progs as $pr) if ($pr['word_present']) $words[] = $pr['word'];
-    foreach ($files as $fn) if (preg_match('/_calc\.xlsx$/i', $fn)) $calcs[] = $fn;
+    foreach ($files as $fn) if (sc_is_calc_name($fn)) $calcs[] = $fn;   // *_Calc.xlsx / *_Calc_FIXED.xlsx
+    $allCalcs = $calcs;
+    $calcs = sc_calc_prefer_fixed($calcs)['names'];                   // FIXED beats the plain one of the same number
     $data = ['request_id' => $rid, 'folder' => $dir, 'word_candidates' => $words, 'calc_files' => $calcs, 'hint' => $hint];
 
     // Programme Calcs of the folder (NN_…_Calc.xlsx): the ref when no programme Word is there.
-    $nnCalcs = array_values(array_filter($calcs, function ($fn) { return (bool)preg_match('/^\d{1,3}_.+_calc\.xlsx$/i', $fn); }));
+    $isNn = function ($fn) { return (bool)preg_match('/^\d{1,3}_.+_calc(_fixed)?\.xlsx$/i', $fn); };
+    $nnCalcs = array_values(array_filter($calcs, $isNn));
+    $nnAll   = array_values(array_filter($allCalcs, $isNn));   // an explicit calc_file may be the superseded plain one
 
     $calcFile = basename(trim($calcFile));
     if ($calcFile !== '') {
@@ -106,8 +110,8 @@ function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = '', bool 
         foreach ($progs as $pr) if ($pr['calc'] !== null && strcasecmp($pr['calc'], $calcFile) === 0) $pick = $pr;
         if ($pick && $pick['word'] !== null && $pick['word_present']) {
             $file = $pick['word']; $source = 'calc_file';
-        } elseif ($calcFallback && ($i = array_search(strtolower($calcFile), array_map('strtolower', $nnCalcs), true)) !== false) {
-            $file = $nnCalcs[$i]; $source = 'calc_file';     // no Word next to it: the Calc's own name
+        } elseif ($calcFallback && ($i = array_search(strtolower($calcFile), array_map('strtolower', $nnAll), true)) !== false) {
+            $file = $nnAll[$i]; $source = 'calc_file';       // no Word next to it: the Calc's own name
         } elseif ($pick && $pick['word'] !== null) {
             $file = $pick['word']; $source = 'calc_file';    // expected Word name (as before 9 Dec 2026)
         } else {
@@ -122,7 +126,7 @@ function iti_ps_ref_from_request(PDO $db, int $rid, string $calcFile = '', bool 
                                   . ($calcFallback && !$words && $nnCalcs ? ' and ' . count($nnCalcs) . ' programme Calcs' : '')
                                   . ' copied by copy_program in ' . $dir . ' — ' . $hint, $data);
     }
-    $ref = preg_replace('/(_calc\.xlsx|\.docx?)$/i', '', $file);
+    $ref = preg_replace('/(_calc(_fixed)?\.xlsx|\.docx?)$/i', '', $file);
     try { $ref = iti_ps_ref_check($ref); }
     catch (InvalidArgumentException $e) { throw new ItiRefException($e->getMessage() . ' — derived from ' . $file . '. ' . $hint, $data); }
     return ['ref_number' => $ref, 'source' => $source, 'file' => $file];

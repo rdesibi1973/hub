@@ -82,6 +82,9 @@ function cp_pick_calc(array $files): ?array {
         preg_match('/_calc[^\\/]*\.xlsx$/i', $f['name']) && stripos($f['name'], '~$') !== 0));
     $c = array_values(array_filter($calcs, fn($f) => stripos($f['name'], 'conflicted copy') === false)) ?: $calcs;
     if (!$c) return null;
+    // "*_Calc_FIXED.xlsx" beats the "*_Calc.xlsx" of the same number (sc_calc_prefer_fixed).
+    $keep = sc_calc_prefer_fixed(array_column($c, 'name'))['names'];
+    $c = array_values(array_filter($c, fn($f) => in_array($f['name'], $keep, true)));
     usort($c, fn($a, $b) => strnatcasecmp($b['name'], $a['name']));
     return $c[0];
 }

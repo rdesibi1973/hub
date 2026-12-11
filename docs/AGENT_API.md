@@ -871,6 +871,14 @@ Leaders, found in the sheet name "8PAX+1TL(9PAX)", the pax text "8 paying + 1 TL
   customer, or the only client sheet / the only `…PAX…` sheet); no match → 422 listing the client sheets. Same rule in `fill_calc`,
   `booking_check`, `iti_calc_plan` / `iti_final_from_calc` (documents are still saved in the client folder).
 - `flight_cost` is the saved FLIGHTS amount of that day (e.g. `=215*$B$1` → 430 for 2 pax).
+- **Calc file names** (9 Dec 2026; `sc_is_calc_name()` / `sc_calc_prefer_fixed()` in `safari_check.php`, used by
+  `calc_pick_file()`): top-level `*_Calc.xlsx` or `*_Calc_FIXED.xlsx` (Calc repaired / re-saved by SafariCheck or by hand).
+  Never `old/` (nor its `*_Calc_FIXED_<date>.xlsx` backups), `~$` lock files or Dropbox conflicted copies. Same progressive
+  number with both names → the `_FIXED` one, warning naming both (`candidates` leaves the plain one out; `file` still
+  accepts it by its exact name). Otherwise as before: highest number, client folder then group folder. A `_FIXED` file
+  read → warning `Calc is a _FIXED file (…)`; `file` returns the real name, and `fill_calc` writes back to that same
+  file (`copy_program` still creates `_Calc.xlsx`). Same rule in `fill_calc`, `booking_check`, `iti_calc_plan` /
+  `iti_final_from_calc`, the gate, Safari check, Payments / invoices / Operations Calc readers.
 
 ### `booking_check` (GET)
 Read-only, for the Cowork skill `booking-check` (verify a booked safari). `request_id`, optional
