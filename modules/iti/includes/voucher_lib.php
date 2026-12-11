@@ -914,17 +914,57 @@ function voucher_hotel_placeholder(string $airport): string
 //  Lodge directory (GPS / contacts)
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Undo UTF-8 that was encoded twice ("S 3Â° 23'" → "S 3° 23'", "MeliÃ " → "Melià"),
+ * as left by migration 054 applied through a latin1 client (11 Dec 2026). A clean
+ * value is returned unchanged: only text holding the double-encoding pattern, that
+ * decodes back to valid UTF-8, is repaired.
+ */
+function voucher_fix_mojibake(?string $s): string
+{
+    $s = (string)$s;
+    if ($s === '' || !mb_check_encoding($s, 'UTF-8')) return $s;
+    // MySQL "latin1" = cp1252: bytes 0x80-0x9F come back as these characters.
+    static $cp = [0x20AC => 0x80, 0x201A => 0x82, 0x0192 => 0x83, 0x201E => 0x84, 0x2026 => 0x85,
+        0x2020 => 0x86, 0x2021 => 0x87, 0x02C6 => 0x88, 0x2030 => 0x89, 0x0160 => 0x8A, 0x2039 => 0x8B,
+        0x0152 => 0x8C, 0x017D => 0x8E, 0x2018 => 0x91, 0x2019 => 0x92, 0x201C => 0x93, 0x201D => 0x94,
+        0x2022 => 0x95, 0x2013 => 0x96, 0x2014 => 0x97, 0x02DC => 0x98, 0x2122 => 0x99, 0x0161 => 0x9A,
+        0x203A => 0x9B, 0x0153 => 0x9C, 0x017E => 0x9E, 0x0178 => 0x9F];
+    $cont = '[\x{0080}-\x{00BF}\x{20AC}\x{201A}\x{0192}\x{201E}\x{2026}\x{2020}\x{2021}\x{02C6}\x{2030}\x{0160}'
+          . '\x{2039}\x{0152}\x{017D}\x{2018}\x{2019}\x{201C}\x{201D}\x{2022}\x{2013}\x{2014}\x{02DC}\x{2122}'
+          . '\x{0161}\x{203A}\x{0153}\x{017E}\x{0178}]';
+    // A lead byte (Â..ô) followed by continuation bytes: one character encoded twice.
+    $out = preg_replace_callback('/[\x{00C2}-\x{00F4}]' . $cont . '{1,3}/u', function ($m) use ($cp) {
+        $bytes = '';
+        foreach (mb_str_split($m[0], 1, 'UTF-8') as $ch) {
+            $o = mb_ord($ch, 'UTF-8');
+            if ($o <= 0xFF)          $bytes .= chr($o);
+            elseif (isset($cp[$o]))  $bytes .= chr($cp[$o]);
+            else                     return $m[0];
+        }
+        return mb_check_encoding($bytes, 'UTF-8') ? $bytes : $m[0];
+    }, $s);
+    return is_string($out) ? $out : $s;
+}
+
 /** @return array<int, array{name_key:string,display_name:string,phone:string,address:string,gps:string}> */
 function voucher_lodge_dir(PDO $db): array
 {
     try {
-        return $db->query(
+        $rows = $db->query(
             'SELECT name_key, display_name, phone, address, gps
                FROM iti_voucher_lodges WHERE is_active=1'
         )->fetchAll() ?: [];
     } catch (PDOException $e) {
         return [];
     }
+    foreach ($rows as &$r) {
+        foreach (['display_name', 'phone', 'address', 'gps'] as $c) {
+            if (isset($r[$c])) $r[$c] = voucher_fix_mojibake($r[$c]);
+        }
+    }
+    unset($r);
+    return $rows;
 }
 
 function voucher_lodge_match(array $dir, string $lodgeName): ?array

@@ -6,6 +6,10 @@
 -- includes/voucher_lib.php). Rows below are seeded from the vouchers already
 -- produced for the Mandanici and Scremin safaris; the list grows over time
 -- (missing lodges can be filled straight from the voucher review screen).
+-- 11 Dec 2026: first applied through a latin1 client, which stored "°" / "à" encoded
+-- twice ("Â°"); rows repaired on the server. Keep SET NAMES when running it again.
+
+SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS iti_voucher_lodges (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
