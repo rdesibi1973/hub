@@ -43,6 +43,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   runs the same skill ("Cloud mode") on the Anthropic API credits (100 USD / month, shared with the ITI buttons), cap per month
   `AI_PROGRAM_CLOUD_CAP` (default 50; `aij_cloud_gate()`, costs in `iti_ai_cloud_runs`); Dropbox only through Agent API `ai_files`
   (`/000_Contracts` read only, the working job's Calc get / put by rev). Secrets on GitHub: `HUB_AGENT_KEY`, `ANTHROPIC_API_KEY`.
+  Started by the Hub (12 Dec 2026): GitHub's schedule ran only every 8–16 h, so `aij_cloud_dispatch()` (ck_cron.php + the
+  program_ai.php poll while a job is queued) does `workflow_dispatch` when the gate says go, at most once per 25 min; token
+  `AI_PROGRAM_GITHUB_TOKEN` (else `CK_GITHUB_TOKEN`) in includes/config.php, "Actions: read and write" on `rdesibi1973/hub`.
+  Both PCs (office + home) have the Windows task "Hub AI Program Worker" (every 5 min).
   "Use per seller" table on the queue page / Agent API `ai_program_usage` (`aij_usage_by_seller()`).
   **Partner trips** (8 Dec 2026; Kenya with BTG: one partner runs everything): the form's "Trip run by a partner" asks the
   Calc (upload or the one in the folder), the partner's program and its price — BTG writes it in the mail, not in program or invoice:

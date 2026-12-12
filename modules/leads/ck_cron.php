@@ -60,6 +60,16 @@ try {
 }
 try { dbxc_meta_set(db(), 'last_cron', date('Y-m-d H:i:s') . ' (ck_cron) ' . mb_substr($dbxMsg, 0, 400)); } catch (Throwable $ignored) {}
 
+// Create Program with AI (iti/includes/iti_ai_job_service.php): no PC online and a job waited 20 min → start the cloud
+// worker on GitHub (workflow_dispatch; GitHub's own schedule runs only every few hours). Cheap when there is nothing to do.
+try {
+    require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+    $cd = aij_cloud_dispatch(db(), 'ck_cron');
+    if ($cd['dispatched'] || strpos($cd['msg'], 'failed') !== false) error_log('ck_cron ' . $cd['msg']);
+} catch (Throwable $e) {
+    error_log('ck_cron ai program: ' . $e->getMessage());
+}
+
 // Folder links (includes/folder_link_service.php): once a day after 05:00 EAT — requests whose folder cannot be
 // resolved + folders no request knows → one memo for Roberto (folders-orphans); folders moved outside the Hub are healed.
 try {

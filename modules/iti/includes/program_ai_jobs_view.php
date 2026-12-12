@@ -59,7 +59,9 @@ function aij_live_html(PDO $db, array $j, ?bool $workerOnline): string {
       <?php if ($working && $p['quiet_min'] !== null && $p['quiet_min'] >= 20): ?>
         <div class="aij-quiet">No news from the AI for <?= aij_mins($p['quiet_min']) ?>. Long changes can take a while; if it got stuck, it starts again by itself after <?= AIJ_STALE_MIN ?> min.</div>
       <?php elseif (!$working && $workerOnline === false): ?>
-        <div class="aij-quiet">The AI's PC is offline right now: the request starts as soon as it is back on.</div>
+        <div class="aij-quiet">The AI's PC is offline right now<?= aij_cloud_dispatch_configured()
+          ? ': after ' . AIJ_CLOUD_WAIT_MIN . ' min in the queue the backup AI in the cloud takes the request (it needs a few minutes to start).'
+          : ': the request starts as soon as it is back on.' ?></div>
       <?php endif; ?>
       <div class="aij-hint" style="margin:8px 0 0;"><?= $working ? 'It takes from a few minutes to half an hour.' : 'The AI looks at the queue every 5 minutes.' ?>
         You get a mail when the Calc and the program are ready, or if the AI needs an answer. <span class="aij-auto">This page updates by itself.</span></div>

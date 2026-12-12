@@ -921,6 +921,90 @@ function aij_cloud_runs(PDO $db, int $limit = 10): array {
     return $db->query('SELECT * FROM iti_ai_cloud_runs ORDER BY id DESC LIMIT ' . (int)$limit)->fetchAll(PDO::FETCH_ASSOC);
 }
 
+// ── Cloud fallback started by the Hub (12 Dec 2026) ─────────────────────────
+// GitHub's own `schedule` trigger is best-effort: the 15-min cron of ai_program_cloud.yml ran only every 8–16 h, so job #33
+// waited 1 h 20 with both PCs off. The Hub now starts the workflow itself (workflow_dispatch) when aij_cloud_gate() says go:
+// from ck_cron.php (every run) and from the program_ai.php poll while a seller's page is open. At most one dispatch per
+// AIJ_CLOUD_DISPATCH_GAP_MIN (a run needs a few minutes to start and claim the job; once it claims, the gate says busy).
+// Server-only settings in includes/config.php: AI_PROGRAM_GITHUB_TOKEN (fine-grained, "Actions: read and write" on the hub
+// repository; without it CK_GITHUB_TOKEN is tried, if that token also covers the hub repository), AI_PROGRAM_GITHUB_REPO
+// (default rdesibi1973/hub). Not configured → only GitHub's own schedule, as before.
+const AIJ_CLOUD_DISPATCH_GAP_MIN = 25;
+const AIJ_CLOUD_WORKFLOW         = 'ai_program_cloud.yml';
+
+function aij_cloud_github(): array {
+    $token = defined('AI_PROGRAM_GITHUB_TOKEN') ? (string)AI_PROGRAM_GITHUB_TOKEN : (defined('CK_GITHUB_TOKEN') ? (string)CK_GITHUB_TOKEN : '');
+    $repo  = defined('AI_PROGRAM_GITHUB_REPO') ? (string)AI_PROGRAM_GITHUB_REPO : 'rdesibi1973/hub';
+    return ['token' => trim($token), 'repo' => trim($repo)];
+}
+
+function aij_cloud_dispatch_configured(): bool {
+    $g = aij_cloud_github();
+    return $g['token'] !== '' && $g['repo'] !== '' && aij_cloud_cap() > 0;
+}
+
+/** Small key → value store of the AI program jobs (last dispatch). */
+function aij_meta(PDO $db, string $k, ?string $set = null): ?string {
+    static $schema = false;
+    if (!$schema) {
+        $db->exec("CREATE TABLE IF NOT EXISTS iti_ai_meta (k VARCHAR(40) PRIMARY KEY, v VARCHAR(500) NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $schema = true;
+    }
+    if ($set !== null) {
+        $db->prepare('INSERT INTO iti_ai_meta (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)')->execute([$k, mb_substr($set, 0, 500)]);
+        return $set;
+    }
+    $st = $db->prepare('SELECT v FROM iti_ai_meta WHERE k = ?');
+    $st->execute([$k]);
+    $v = $st->fetchColumn();
+    return $v === false ? null : (string)$v;
+}
+
+/**
+ * Start the cloud worker on GitHub when the gate says go (and no dispatch in the last AIJ_CLOUD_DISPATCH_GAP_MIN).
+ * $from = who asks (ck_cron / page), for the log. → {dispatched: bool, msg}. Never throws.
+ */
+function aij_cloud_dispatch(PDO $db, string $from = ''): array {
+    try {
+        if (!aij_cloud_dispatch_configured()) return ['dispatched' => false, 'msg' => 'cloud dispatch: not configured'];
+        $gate = aij_cloud_gate($db);
+        if (!$gate['go']) return ['dispatched' => false, 'msg' => 'cloud dispatch: ' . $gate['reason']];
+        $last = aij_meta($db, 'cloud_dispatch_at');
+        if ($last && strtotime($last) > time() - AIJ_CLOUD_DISPATCH_GAP_MIN * 60) {
+            return ['dispatched' => false, 'msg' => 'cloud dispatch: already started ' . substr($last, 11, 5) . ', waiting for the run'];
+        }
+        // Taken before the call, so two callers at the same moment do not both dispatch.
+        $now = aij_now();
+        $st = $db->prepare("INSERT INTO iti_ai_meta (k, v) VALUES ('cloud_dispatch_at', ?) ON DUPLICATE KEY UPDATE v = IF(v = ?, ?, v)");
+        $st->execute([$now, (string)$last, $now]);
+        if (aij_meta($db, 'cloud_dispatch_at') !== $now) return ['dispatched' => false, 'msg' => 'cloud dispatch: started by another call'];
+
+        $g = aij_cloud_github();
+        $ch = curl_init('https://api.github.com/repos/' . $g['repo'] . '/actions/workflows/' . AIJ_CLOUD_WORKFLOW . '/dispatches');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $g['token'], 'Accept: application/vnd.github+json',
+                                   'X-GitHub-Api-Version: 2022-11-28', 'User-Agent: SavannahHub-AIProgram', 'Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode(['ref' => 'main']),
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($code === 204) {
+            $msg = 'cloud dispatch: started for job #' . $gate['job_id'] . ' (waited ' . $gate['waited_min'] . ' min' . ($from !== '' ? ', from ' . $from : '') . ')';
+            aij_meta($db, 'cloud_dispatch_last', $now . ' ' . $msg);
+            return ['dispatched' => true, 'msg' => $msg];
+        }
+        $msg = 'cloud dispatch failed: HTTP ' . $code . ' ' . ($err !== '' ? $err . ' ' : '') . substr((string)$body, 0, 200);
+        aij_meta($db, 'cloud_dispatch_last', $now . ' ' . $msg);   // retried after the gap, not on every poll (a bad token)
+        error_log('aij ' . $msg);
+        return ['dispatched' => false, 'msg' => $msg];
+    } catch (Throwable $e) {
+        return ['dispatched' => false, 'msg' => 'cloud dispatch error: ' . $e->getMessage()];
+    }
+}
+
 /** The worker takes the oldest queued job (or $jobId). null = nothing to do. */
 function aij_claim(PDO $db, string $worker, int $jobId = 0): ?array {
     aij_requeue_stale($db);

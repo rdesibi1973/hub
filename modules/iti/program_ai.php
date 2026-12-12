@@ -54,7 +54,9 @@ if (($_GET['ajax'] ?? '') === 'jobs') {
     header('Content-Type: application/json; charset=utf-8');
     try {
         $jobs = $queue ? aij_list($db, (string)($_GET['status'] ?? '')) : aij_jobs_for_request($db, $rid);
-        $out = ['ok' => true, 'sig' => aij_jobs_sig($jobs), 'open' => aij_jobs_any_open($jobs), 'html' => aij_jobs_card($db, $jobs, $queue, $self)];
+        // A job waiting with no PC online: start the cloud worker now rather than at the next ck_cron run.
+        if (in_array('queued', array_column($jobs, 'status'), true)) aij_cloud_dispatch($db, 'page');
+        $out =['ok' => true, 'sig' => aij_jobs_sig($jobs), 'open' => aij_jobs_any_open($jobs), 'html' => aij_jobs_card($db, $jobs, $queue, $self)];
     } catch (Throwable $e) {
         $out = ['ok' => false, 'error' => $e->getMessage()];
     }
@@ -261,7 +263,10 @@ include __DIR__ . '/../../includes/layout_header.php';
   <?php $cm = aij_cloud_month($db); $cruns = aij_cloud_runs($db, 5); ?>
   <div style="font-size:.82rem;margin:10px 0 0;padding-top:8px;border-top:1px solid #f0f0f0;">☁️ <strong>Cloud fallback</strong>
     — works a job only when no PC is online and the job waited <?= AIJ_CLOUD_WAIT_MIN ?> min.
-    This month: <?= $cm['runs'] ?> run(s), $<?= h(number_format($cm['cost_usd'], 2)) ?> of $<?= h(number_format($cm['cap_usd'], 0)) ?><?= $cm['cap_usd'] <= 0 ? ' (off)' : '' ?>.</div>
+    This month: <?= $cm['runs'] ?> run(s), $<?= h(number_format($cm['cost_usd'], 2)) ?> of $<?= h(number_format($cm['cap_usd'], 0)) ?><?= $cm['cap_usd'] <= 0 ? ' (off)' : '' ?>.
+    <?= aij_cloud_dispatch_configured()
+        ? 'Started by the Hub' . (($cdl = aij_meta($db, 'cloud_dispatch_last')) ? ' — last: ' . h($cdl) : '') . '.'
+        : '<span style="color:#c62828;">Started only by GitHub\'s own schedule (every few hours): set AI_PROGRAM_GITHUB_TOKEN in includes/config.php.</span>' ?></div>
   <?php foreach ($cruns as $cr): ?>
     <div style="font-size:.75rem;color:var(--grey-mid);margin:2px 0 0 22px;"><?= h(substr($cr['started_at'], 0, 16)) ?>
       · <?= $cr['job_id'] ? 'job #' . (int)$cr['job_id'] : 'no job' ?> · <?= h($cr['outcome'] ?? '?') ?> · $<?= h(number_format((float)$cr['cost_usd'], 2)) ?>
