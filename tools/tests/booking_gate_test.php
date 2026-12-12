@@ -145,6 +145,22 @@ $t('Cavalli: the route text says ZNZ ≠ DAR', strpos($res['findings'][0]['text'
 $res = bg_evaluate($snap($cavServices), [$sv, $doc('invoices/Flightlink proforma.pdf', [$dsFlight('ARK', 'ZNZ', 450)])]);
 $t('Cavalli fixed: passed (provisional warning)', $res['passed'] && $issues($res) === ['booking_provisional'], $issues($res));
 
+// A park named without its airstrip (DariaJohnson, 12 Dec 2026): "Zanzibar-Serengeti" booked ZNZ → ARK → Seronera is right.
+$djDetails = "YS 101 11DEC ZNZARK 0800 0915\nflight Arusha - Zanzibar";
+$dj = fn($route, array $legs, $details = null) => bg_evaluate($snap([['route' => $route, 'cost' => 461.0] + $flightSvc], ['departure' => $details ?? $djDetails]),
+    [$doc('invoices/Flight link.pdf', [['legs' => $legs] + $dsFlight('x', 'x', 460, 'confirmed')])]);
+$res = $dj('Zanzibar-Serengeti', [['std' => '08:00'] + $leg('ZANZIBAR', 'ARUSHA'), ['std' => '10:00'] + $leg('ARUSHA', 'SERENGETI- SERONERA')]);
+$t('Zanzibar-Serengeti booked ZNZ → ARK → SEU: passed', $res['passed'] && $issues($res) === [], $issues($res));
+$t('Zanzibar-Serengeti booked to Kogatende: passed', $dj('Zanzibar-Serengeti', [$leg('ZNZ', 'Kogatende')])['passed']);
+$t('Serengeti-ZNZ booked SEU → ZNZ: passed', $dj('Serengeti-ZNZ', [$leg('Seronera', 'ZNZ')], 'UI 513 13DEC SEUARK 1115 1300 (Auric) PNR X' . "\n" . 'UI 624 13DEC ARKZNZ 1345 1500 (Auric)')['passed']);
+$t('Serengeti-Arusha-ZNZ booked from SEU: route accepted', in_array('SEU', bg_calc_route('Serengeti-Arusha-ZNZ')['origins'], true));
+$res = $dj('Zanzibar-Serengeti', [$leg('ZNZ', 'Dar es Salaam')]);
+$t('Zanzibar-Serengeti booked to DAR: still blocked, names Serengeti', $issues($res) === ['flight_route!']
+   && strpos($res['findings'][0]['text'], 'Serengeti ≠ DAR') !== false, $res['findings'][0]['text'] ?? '');
+$t('Zanzibar-Serengeti booked from DAR: still blocked', $issues($dj('Zanzibar-Serengeti', [$leg('DAR', 'Seronera')])) === ['flight_route!']);
+$t('Zanzibar-Arusha-Serengeti booked ZNZ → ARK (then drive): passed', $dj('Zanzibar-Arusha-Serengeti', [$leg('ZNZ', 'ARK')])['passed']);
+$t('ZNZ-Seronera booked to Kogatende: still blocked', $issues($dj('ZNZ-Seronera-Serengeti', [$leg('ZNZ', 'Kogatende')])) === ['flight_route!']);
+
 // Flightlink pro-forma with the deposit paid (Roberto, 14 Nov 2026; Beardo): Total 290.40, DUE AMOUNT 250.40 → held, no expiry.
 $dep = $dsFlight('ARK', 'ZNZ', 450);
 $dep = ['amount_total' => 290.40, 'amount_due' => 250.40, 'expiry_date' => '2026-08-04', 'payment_time_limit' => '2026-08-04'] + $dep;

@@ -99,6 +99,12 @@ const BG_AIRPORTS = [
     'MBA' => ['mba', 'mombasa'],
 ];
 
+/**
+ * Parks a Calc route names without the airstrip ("Zanzibar-Serengeti", DariaJohnson 12 Dec 2026): word => airstrips a flight
+ * there may use. Read by bg_calc_route() only, never as an airport of a ticket.
+ */
+const BG_AREA_STRIPS = ['serengeti' => ['SEU', 'KGT', 'GTZ', 'LOB', 'FIK', 'NDU']];
+
 /** Tented camps in the Ngorongoro Conservation Area: they put the concession fee on their own invoice. Extend freely. */
 const BG_NCA_CAMPS_RE = '/\b(embarakai|entamanu|lemala ngorongoro|pakulala|ang.?ata ngorongoro|nyikani ngorongoro|kitela|olduvai camp|highlands|ngorongoro (crater )?tented)\b/i';
 
@@ -1279,14 +1285,26 @@ function bg_airport_code(?string $s): ?string {
  * ("Karatu-Manyara-Arusha-ZNZ"): the last airport token is the destination; every airport token before it is a
  * possible origin (Manyara can be a drive leg or the LKY airstrip). A line of the Calc ARRIVAL / DEPARTURE details
  * naming two airports with the same destination ("flight Arusha - Zanzibar") fixes the origin.
- * → ['dest' => code|null, 'origins' => [codes], 'origin' => code|null (from the details), 'airports' => [codes]]
+ * A park after the last airport ("Zanzibar-Serengeti", BG_AREA_STRIPS) is a possible destination too: 'area' = its
+ * airstrips; a park before it ("Serengeti-Arusha-ZNZ") adds its airstrips to the possible origins.
+ * → ['dest' => code|null, 'origins' => [codes], 'origin' => code|null (from the details), 'airports' => [codes],
+ *    'area' => [codes], 'area_name' => string]
  */
 function bg_calc_route(string $route, string $details = ''): array {
     $tokens = preg_split('/\s*(?:-|–|—|→|>|\/|,|\+|\bto\b)\s*/iu', $route);
-    $codes = [];
-    foreach ($tokens as $tk) { $c = bg_airport_code($tk); if ($c !== null) $codes[] = $c; }
+    $codes = []; $area = []; $areaName = ''; $areaBefore = [];
+    foreach ($tokens as $tk) {
+        $c = bg_airport_code($tk);
+        if ($c !== null) { $codes[] = $c; $areaBefore = array_merge($areaBefore, $area); $area = []; $areaName = ''; continue; }
+        foreach (BG_AREA_STRIPS as $word => $strips) {
+            if (preg_match('/\b' . preg_quote($word, '/') . '\b/i', $tk)) { $area = $strips; $areaName = ucfirst($word); }
+        }
+    }
     $dest = $codes ? end($codes) : null;
+    if (in_array($dest, $area, true)) { $area = []; $areaName = ''; }   // "ZNZ-Seronera-Serengeti": the airstrip is named
     $origins = $codes ? array_values(array_unique(array_slice($codes, 0, -1))) : [];
+    // Only next to a named origin: "Serengeti-ZNZ" alone keeps accepting any origin (drive to Manyara / Arusha first).
+    if ($origins) $origins = array_values(array_unique(array_merge($origins, $areaBefore)));
     $origin = null;
     foreach (preg_split('/\r?\n/', $details) as $line) {
         $lc = [];
@@ -1296,7 +1314,7 @@ function bg_calc_route(string $route, string $details = ''): array {
         }
         if (count($lc) >= 2 && $dest !== null && end($lc) === $dest) { $origin = $lc[count($lc) - 2]; break; }
     }
-    return ['dest' => $dest, 'origins' => $origins, 'origin' => $origin, 'airports' => $codes];
+    return ['dest' => $dest, 'origins' => $origins, 'origin' => $origin, 'airports' => $codes, 'area' => $area, 'area_name' => $areaName];
 }
 
 /** Park airstrips that are also reached by road: in a Calc route after the landing airport they are the drive. */
@@ -1899,7 +1917,7 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
                 if ($it['used'] || ($it['ds']['type'] ?? '') !== 'flight') continue;
                 $legs = $it['ds']['legs'] ?? [];
                 $to = $legs ? bg_airport_code(end($legs)['to_airport'] ?? null) : null;
-                if ($route['dest'] && $to === $route['dest']) { $other = $k; break; }
+                if ($to !== null && ($route['area'] ? in_array($to, $route['area'], true) : $to === $route['dest'])) { $other = $k; break; }
             }
             if ($other !== null) {
                 $useItem($other, $i);
@@ -1917,6 +1935,12 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         $legs = array_values(array_filter($legs, fn($l) => !bg_date($l['date'] ?? null) || $l['date'] === $s['date']));
         $from = $legs ? bg_airport_code($legs[0]['from_airport'] ?? null) : null;
         $to = $legs ? bg_airport_code(end($legs)['to_airport'] ?? null) : null;
+        if ($to !== null && in_array($to, $route['area'], true)) {
+            // "Zanzibar-Serengeti" booked ZNZ → Seronera: the park is the destination, every airport before it a possible origin.
+            $route['origins'] = array_values(array_unique($route['airports']));
+            $route['origin'] = null;   // read from the details for the other destination
+            $route['dest'] = $to;
+        }
         $ok = true; $partial = false;
         $f0 = $items[$cand[0]]['file'];
         $bookedTxt = $legs ? implode(' → ', array_merge([($legs[0]['from_airport'] ?? '?')], array_map(fn($l) => $l['to_airport'] ?? '?', $legs))) : '?';
@@ -1928,8 +1952,9 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
             $svcs[$i]['notes'][] = 'Flight ' . $bookedTxt . ' (' . $to . '); the rest of "' . $s['route'] . '" read as the drive (parks after ' . $to . ').';
         } elseif ($to !== null && $to !== $route['dest']) {
             $ok = false;
-            $add('flight_route', 'Calc ' . $s['route'] . ' (to ' . $route['dest'] . '), booked ' . ($flNo !== '' ? $flNo . ' ' : '') . $bookedTxt
-                 . ' (to ' . $to . '): destination ' . $route['dest'] . ' ≠ ' . $to . '. Rebook to ' . $route['dest'] . ' (a lower price does not make it right).', $s, ['source_file' => $f0]);
+            $destTxt = $route['area'] ? $route['area_name'] : $route['dest'];
+            $add('flight_route', 'Calc ' . $s['route'] . ' (to ' . $destTxt . '), booked ' . ($flNo !== '' ? $flNo . ' ' : '') . $bookedTxt
+                 . ' (to ' . $to . '): destination ' . $destTxt . ' ≠ ' . $to . '. Rebook to ' . $destTxt . ' (a lower price does not make it right).', $s, ['source_file' => $f0]);
         } elseif ($from !== null && ($route['origin'] !== null ? $from !== $route['origin'] : ($route['origins'] && !in_array($from, $route['origins'], true)))) {
             $ok = false;
             $add('flight_route', 'Calc ' . $s['route'] . ', booked from ' . $from . ' (' . $bookedTxt . '): the Calc flies from '
