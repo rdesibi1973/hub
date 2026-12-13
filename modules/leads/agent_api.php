@@ -127,7 +127,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
                               'commission_set', 'commission_approve', 'commission_fixed_postpone', 'commission_payment_add', 'commission_payment_cancel',
                               'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill', 'commission_seller_backfill',
-                              'ai_files', 'ai_program_cloud_cost'], true) && empty($payload['confirm']);
+                              'ai_files', 'ai_program_cloud_cost', 'server_file_to_dropbox', 'server_file_delete'], true) && empty($payload['confirm']);
     // Mail: keep who/what in the log, not message bodies or attachment content.
     if (in_array($action, ['mail_get', 'mail_attachment', 'staff_mail_get', 'staff_mail_attachment', 'iti_document', 'iti_vouchers', 'commissions_report'], true) && $code === 200) {
         $res = json_decode($resultJson, true);
@@ -5003,6 +5003,60 @@ try {
         agent_out(['ok' => true, 'dry_run' => !$go] + $res + ($go ? [] : ['message' => 'Dry run — nothing saved. Resend with "confirm": true.']));
     }
 
+    // ── Large server files (mailbox backups) straight to Dropbox: one job per file, sent in pieces by the every-minute
+    // worker cron_booking_gate.php. Logic includes/server_upload_service.php. Dry-run unless "confirm": true.
+    case 'server_file_to_dropbox': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/server_upload_service.php';
+        try { $rows = sfu_plan($db, $in, dropbox_get_access_token()); }
+        catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), $e->getCode() ?: 400); }
+        catch (RuntimeException $e) { agent_fail($e->getMessage(), 502); }
+        $ok  = array_values(array_filter($rows, fn($r) => $r['ok']));
+        $bad = array_values(array_filter($rows, fn($r) => !$r['ok']));
+        $del = filter_var($in['delete_source_after_verify'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $out = ['files' => array_map(fn($r) => array_diff_key($r, ['mtime_ts' => 1]), $rows), 'n_ok' => count($ok), 'n_refused' => count($bad),
+                'total_bytes' => array_sum(array_column($ok, 'size')), 'delete_source_after_verify' => $del];
+        if (empty($in['confirm'])) {
+            agent_out(['ok' => true, 'dry_run' => true] + $out + ['message' => 'Dry run — nothing queued. Resend with "confirm": true to copy the files marked ok.'
+                . ($del ? ' The server copies will be DELETED for good once size and hash are verified in Dropbox.' : '')]);
+        }
+        if (!$ok) agent_fail('No file can be copied', $bad[0]['code'], $out);
+        $ids = sfu_queue($db, $ok, $in, (string)$agentUser['username']);
+        agent_out(['ok' => true, 'dry_run' => false, 'job_ids' => $ids] + $out + ['message' => 'Queued: the worker runs every minute. Follow with server_file_to_dropbox_status.']);
+    }
+
+    case 'server_file_to_dropbox_status': {
+        require_once __DIR__ . '/includes/server_upload_service.php';
+        $jid  = (int)($in['job_id'] ?? 0);
+        $jobs = sfu_jobs($db, $jid ? [$jid] : [], (int)($in['limit'] ?? 30));
+        if ($jid && !$jobs) agent_fail('Job not found', 404);
+        agent_out(['ok' => true, 'jobs' => array_map('sfu_job_out', $jobs)]);
+    }
+
+    // Delete the server copy of verified jobs (checked again now on the server and in Dropbox). For good: no trash there.
+    case 'server_file_delete': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/server_upload_service.php';
+        $want = array_values(array_unique(array_filter(array_map('intval', (array)($in['job_ids'] ?? [])))));
+        if (!$want) agent_fail('job_ids[] is required');
+        $go = !empty($in['confirm']);
+        $byId = array_column(sfu_jobs($db, $want, 200), null, 'id');
+        try { $token = dropbox_get_access_token(); }
+        catch (RuntimeException $e) { agent_fail($e->getMessage(), 502); }
+        $res = [];
+        foreach ($want as $id) {
+            if (!isset($byId[$id])) { $res[] = ['job_id' => $id, 'ok' => false, 'error' => 'job not found']; continue; }
+            $j = $byId[$id];
+            $why = sfu_delete_source($db, $token, $j, $go);
+            $res[] = ['job_id' => $id, 'file' => $j['src_path'], 'size' => (int)$j['src_size'], 'dropbox_path' => $j['dest_path'],
+                      'ok' => $why === null, 'deleted' => $go && $why === null] + ($why !== null ? ['error' => $why] : []);
+        }
+        $n = count(array_filter($res, fn($r) => $r['ok']));
+        if ($go && !$n) agent_fail('Nothing deleted', 409, ['files' => $res]);
+        agent_out(['ok' => true, 'dry_run' => !$go, 'n_ok' => $n, 'files' => $res]
+            + ($go ? [] : ['message' => 'Dry run — nothing deleted. Resend with "confirm": true to delete the server copies marked ok, for good.']));
+    }
+
     default:
         agent_fail('Unknown action "' . $agentAction . '"', 400, ['actions' => [
             'find_requests', 'list_agencies', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact', 'create_request', 'update_request', 'import_group_folder', 'move_group_folder', 'list_standard_programs',
@@ -5034,6 +5088,7 @@ try {
             'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
             'commission_seller_backfill',
             'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
+            'server_file_to_dropbox', 'server_file_to_dropbox_status', 'server_file_delete',
         ]]);
     }
 } catch (Throwable $e) {

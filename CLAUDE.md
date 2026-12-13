@@ -135,6 +135,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
 - **Dropbox conflicted copies** (`modules/leads/dropbox_conflicts.php`, nightly from `ck_cron.php` after its reply; logic
   `includes/dbx_conflict_service.php`, shared with the Agent API `dropbox_conflicts*`): copies in `/001_Safari` resolved when
   safe (trash / cell merge), else memo + mail to the CK owner. Analysis only until `DBX_CONFLICTS_LIVE`.
+- **Server files to Dropbox** (13 Dec 2026; `modules/leads/includes/server_upload_service.php`, Agent API `server_file_to_dropbox` /
+  `_status` / `server_file_delete`): mailbox backups `/home4/savannp5/mail-backup-*` → `/Archive/` in resumable pieces, one job per file
+  (`dropbox_upload_jobs`), sent by `cron_booking_gate.php` after the gate; hash checked before `done` and before any delete.
+  Test: `tools/tests/server_upload_test.php`.
 - **Draft mails** (`includes/drafts_service.php` in `modules/leads/`, Agent API `drafts_cleanup`, page `drafts_cleanup.php`): a booking's
   `mails/` = real mails only; `.eml` with `X-Unsent: 1` (Cowork's draft copies) move to `old/`. Readers of `mails/` skip drafts.
 - **Procedures** (`modules/leads/procedures.php`, proxy `procedure_file.php`; logic `includes/procedures_service.php`,

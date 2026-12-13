@@ -31,8 +31,8 @@ without driving the web UI.
 | HTTPS only | Plain HTTP → 403. |
 | Rate limit | 60 calls/min → 429. |
 | Audit | Every call (including failures and dry-runs) → `agent_audit_log` (action, request_id, user, HTTP code, dry_run, payload, result, IP). |
-| Dry-run by default | `update_request`, `confirm_booking`, `send_booking_email`, `rollback_booking`, `rename_folder`, `reopen_cancelled`, `import_group_folder`, `move_group_folder`, `set_request_status`, `reassign_request`, `pipeline_move`, `cancel_invoice_payment`, `cancel_invoice`, `restore_invoice`, `update_folder_status`, `import_zoho_invoice`, `create_invoice`, `update_invoice`, `send_invoice_email`, `memo_delete`, `create_agency`, `update_agency`, `save_agency_contact`, `delete_agency_contact`, `mail_send`, `mail_move`, `ck_request_check`, `ck_set_owners`, `ck_findings_upsert`, `followup_scan`, `followup_update`, `followup_upsert`, `staff_mail_save_eml`, `staff_mail_reply`, `drafts_cleanup`, `folder_ids_backfill`, `folders_orphans` (memo), `archive_cancelled`, `set_commission_split` and `commission_backfill` (among others) do nothing unless the body has `"confirm": true`. |
-| No deletes | No delete endpoint (mail included), except `memo_delete`, which is soft (`deleted_at`, the row stays). Undo a confirm with `rollback_booking` (or BackOffice → Rollback). |
+| Dry-run by default | `update_request`, `confirm_booking`, `send_booking_email`, `rollback_booking`, `rename_folder`, `reopen_cancelled`, `import_group_folder`, `move_group_folder`, `set_request_status`, `reassign_request`, `pipeline_move`, `cancel_invoice_payment`, `cancel_invoice`, `restore_invoice`, `update_folder_status`, `import_zoho_invoice`, `create_invoice`, `update_invoice`, `send_invoice_email`, `memo_delete`, `create_agency`, `update_agency`, `save_agency_contact`, `delete_agency_contact`, `mail_send`, `mail_move`, `ck_request_check`, `ck_set_owners`, `ck_findings_upsert`, `followup_scan`, `followup_update`, `followup_upsert`, `staff_mail_save_eml`, `staff_mail_reply`, `drafts_cleanup`, `folder_ids_backfill`, `folders_orphans` (memo), `archive_cancelled`, `set_commission_split`, `commission_backfill`, `server_file_to_dropbox` and `server_file_delete` (among others) do nothing unless the body has `"confirm": true`. |
+| No deletes | No delete endpoint (mail included), except `memo_delete`, which is soft (`deleted_at`, the row stays), and `server_file_delete` (a server backup already verified in Dropbox, for good). Undo a confirm with `rollback_booking` (or BackOffice → Rollback). |
 | Mailbox | The key also reads `info@` (`mail_*`): keep `api.txt` as private as the mailbox password. |
 
 **Server firewall (Mod_Security) — always send `User-Agent: Mozilla/5.0 (compatible; SavannahHubAgent/1.0)`.**
@@ -3386,6 +3386,49 @@ Real case (12 Nov 2026): REMCO1108 (request 2882) — 9 drafts, `2026-10-22_Uzur
 curl -sA "$UA" -H "$H" -X POST "$U?action=drafts_cleanup" -d '{"request_id":2882}'                    # dry run, one booking
 curl -sA "$UA" -H "$H" -X POST "$U?action=drafts_cleanup" -d '{"request_id":2882,"confirm":true}'
 curl -sA "$UA" -H "$H" -X POST "$U?action=drafts_cleanup" -d '{"scope":"all","offset":0}'            # dry run; repeat with next_offset
+```
+
+## Server files to Dropbox
+
+Large files of the BlueHost account (zipped mailboxes of people who left) copied from the server straight to Dropbox, without
+passing through an office PC (13 Dec 2026). Logic `modules/leads/includes/server_upload_service.php`, table
+`dropbox_upload_jobs` (created on first use), worker `modules/leads/cron_booking_gate.php` (the existing every-minute
+cron-job.org job, after its reply and after the booking gate).
+
+- **Source**: only files below `/home4/savannp5/mail-backup-*`, given relative to the home (`mail-backup-2026-12/micky.zip`);
+  `..`, absolute paths and symlinks are refused. Other folders: `SERVER_FILE_BASES` (array of patterns) in `includes/config.php`.
+- **Destination**: only below `/Archive/` (`SERVER_FILE_DBX_ROOTS`, array). Missing folders are created by the upload.
+- One job per file: `queued` → `uploading` → `verifying` → `done` | `failed`. The worker sends pieces of 32 MB for about 40 s per
+  run and goes on from the saved offset at the next one; one worker and one file at a time.
+- `done` only when size **and** `content_hash` in Dropbox match the bytes read on the server.
+- `failed` (start it again with a new call): the server file changed during the copy, a file with that name appeared in
+  Dropbox, no space, 20 temporary errors in a row (network, 429 — `Retry-After` respected —, 5xx), session lost 3 times.
+- **Memo** for Roberto, one per day (`ext_key` `server-to-dropbox-<date>`): written when all files of a call are finished, or as soon
+  as one fails.
+
+### `server_file_to_dropbox` (POST, dry-run unless `confirm`)
+Params: `files[]` **or** `dir` + `pattern` (`*.zip`, that folder only); `dest_folder`*; `overwrite` (default false);
+`delete_source_after_verify` (default false: deletes the server file, for good, once the copy is verified). At most 50 files.
+→ `files[]` `{file, ok, size, mtime, dest_path, dest_exists, dest_size, chunks, code?, error?}`, `n_ok`, `n_refused`, `total_bytes`;
+with `confirm` also `job_ids[]`. A file with a problem (`code` 400 / 403 / 404, 409 = already in Dropbox or being copied) does not
+stop the others; HTTP error only when none can be copied.
+
+### `server_file_to_dropbox_status` (GET)
+Params: `job_id`, or nothing = the last `limit` (30) jobs, newest first.
+→ `jobs[]` `{job_id, status, file, dropbox_path, bytes_sent, bytes_total, percent, dropbox_size, content_hash, content_hash_match
+(null until checked), error, errors_in_a_row, retry_at, restarts, overwrite, delete_source_after_verify, source_deleted_at,
+created_by, created_at, updated_at, finished_at}`. `error` on a job not failed = the last temporary problem.
+
+### `server_file_delete` (POST, dry-run unless `confirm`)
+Deletes the server copy of `done` jobs: `job_ids[]`*. **For good, there is no trash on the server.** Checked again at that moment:
+same size and date on the server, same size and hash in Dropbox; otherwise the file stays (`error` says why).
+→ `files[]` `{job_id, file, size, dropbox_path, ok, deleted, error?}`.
+
+```bash
+curl -sA "$UA" -H "$H" -X POST "$U?action=server_file_to_dropbox" -d '{"dir":"mail-backup-2026-12","pattern":"*.zip","dest_folder":"/Archive/Mail-ex-staff/2026-12"}'   # dry run
+curl -sA "$UA" -H "$H" -X POST "$U?action=server_file_to_dropbox" -d '{"files":["mail-backup-2026-12/front-office.zip"],"dest_folder":"/Archive/Mail-ex-staff/2026-12","confirm":true}'
+curl -sA "$UA" -H "$H" "$U?action=server_file_to_dropbox_status"
+curl -sA "$UA" -H "$H" -X POST "$U?action=server_file_delete" -d '{"job_ids":[1]}'   # dry run
 ```
 
 ## Pre-departure travel info

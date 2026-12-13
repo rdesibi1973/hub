@@ -175,6 +175,9 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | jeep_demand / jeep_demand_day / jeep_demand_scan | GET / GET / POST D | `from`, `to`, `group`, `include_provisional`, `compare` / `date` / `mode` | jeep necessarie al giorno (dai Calc) | L2225 |
 | followup_list / followup_scan / followup_update / followup_upsert | GET / POST D | `type`, `audience`, `status`, `owner` / `id` + campi | intro L2176 | L2312–L2352 |
 | sales_response_status / sales_response_dismiss | GET / POST D | `week` | | L2456 / L2476 |
+| server_file_to_dropbox | POST D | `files[]` o `dir` + `pattern`, `dest_folder*` (sotto `/Archive/`), `overwrite`, `delete_source_after_verify` | file grandi dal server (`mail-backup-*`) a Dropbox, un job per file | Server files to Dropbox |
+| server_file_to_dropbox_status | GET | `job_id`, `limit` | stato, %, `content_hash_match` | Server files to Dropbox |
+| server_file_delete | POST D | `job_ids*` | cancella **per sempre** la copia sul server, solo di job `done` verificati | Server files to Dropbox |
 | dropbox_conflicts / dropbox_conflicts_run | GET / POST D | `owner_user_id`, `days` | intro L2491 | L2521 / L2537 |
 | predeparture_list / predeparture_email | GET / POST D | `request_id`, `lang`, `countries`, `audience`, `to` | | L2584 / L2589 |
 | predeparture_auto_status / predeparture_auto_run / predeparture_dismiss | GET / POST D / POST D | `days` / — / `request_id`, `reason` | automatic send 21–30 d | Pre-departure travel info |
