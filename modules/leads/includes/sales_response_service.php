@@ -48,9 +48,13 @@ const SR_CLOSED        = ['Lost', 'Cancelled'];
 // Daily mail at 07:00 EAT to each of these sellers with their own waits (trial, Roberto 5 Dec 2026; on with
 // SALES_RESPONSE_SELLER_LIVE, list overridable with SALES_RESPONSE_SELLER_ALERTS). sr_seller_alerts().
 const SR_SELLER_ALERTS = ['Asia', 'Agustin', 'Nuru', 'Anderson', 'Daniela'];
-// Waits older than this stay on the page and in Roberto's alert, not in the seller's daily mail (Roberto, 5 Dec 2026):
-// the mail only says how many there are.
-const SR_SELLER_MAX_DAYS = 30;
+// Waits whose last client mail (no client mail: the assignment) is older than this are off every list, mail and count of
+// "unanswered now", for all sellers (Roberto, 13 Dec 2026; since 5 Dec only off the seller's daily mail). The KPIs keep them;
+// sr_report() only counts them (unanswered_old). A new client mail brings the wait back.
+const SR_WAIT_MAX_DAYS = 30;
+// A reply with no thread headers (phone mail apps) belongs to the conversation with the same subject and the same address
+// if that conversation's last mail is not older than this (sr_conv_key()).
+const SR_CONV_DAYS     = 60;
 // Channels counted: direct clients (Roberto, 18 Oct 2026) and agencies (23 Oct 2026). sr_request_kind(): channel, or —
 // older requests without one — agency_id / an SB folder. SB and Other requests are still linked (better matching) but never counted.
 const SR_CHANNELS      = ['direct', 'agency'];
@@ -89,6 +93,8 @@ const SR_LIMITS = ['Clienti diretti e agenzie: le richieste SB e Other non sono 
                    'Alcuni abbinamenti ambigui (stesso indirizzo su più richieste aperte) possono essere errati.',
                    'Il tempo del venditore parte quando ha la richiesta: dalla mail del cliente o, se dopo, dall\'assegnazione nel Hub; il tempo prima (mail → richiesta nel Hub) è la colonna Ufficio.',
                    'I lead senza mail del cliente (modulo web, telefono) sono misurati dall\'assegnazione nel Hub.',
+                   'Le attese con ultima mail del cliente più vecchia di 30 giorni non sono in lista (restano nei KPI).',
+                   'Una nostra mail successiva alla stessa persona, anche su un altro argomento, toglie l\'attesa dalla lista (non dai KPI).',
                    'Le richieste prenotate (in 001_Safari) non sono più misurate dal giorno della conferma.'];
 const SR_FOOTER = 'Misura solo la posta aziendale.';
 
@@ -646,13 +652,33 @@ function sr_specific_request(array $m, array $byAddr, array $byDom, callable $al
     return count($found) === 1 ? (int)array_key_first($found) : null;
 }
 
+/** Subject without Re: / R: / Fwd: … prefixes, lower-case: the same for every mail of one conversation. */
+function sr_subject_base(string $subject): string {
+    $s = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $subject) ?? $subject), 'UTF-8');
+    while (preg_match('/^(re|r|aw|sv|rif|fwd?|i|tr|wg|inoltr\w*)\s*(\[\d+\])?\s*:\s*/u', $s, $x)) $s = substr($s, strlen($x[0]));
+    return $s;
+}
+
+/** Key of a conversation (same subject, same outside address), or '' if the subject is too short to tell one from another. */
+function sr_conv_key(string $subject, string $addr): string {
+    $b = sr_subject_base($subject);
+    return mb_strlen($b, 'UTF-8') >= 8 && $addr !== '' ? $addr . '|' . $b : '';
+}
+
+/** Outside addresses of a message: the sender of a client mail, the outside To / Cc of ours. */
+function sr_counterparts(array $m): array {
+    if ($m['direction'] === 'client') return [(string)$m['from_addr']];
+    return array_values(array_filter(explode(',', (string)$m['to_addrs']), function ($a) { return $a !== '' && !sr_is_own($a); }));
+}
+
 /**
  * Link of one message: [request_id|null, rule|null, ambiguous]. Order:
  *  1. thread — In-Reply-To is a mail already linked (outgoing forwards "Fwd:/I:/TR:" excluded);
  *  2. address — the counterpart (From for client mail, outside To/Cc for ours) is the request email or an
  *     agency / agency contact address (or same company domain). Several candidates → References to a linked
- *     mail, then the folder name in the subject, then an outside address of the mail (To / Cc too) that belongs
- *     to one request only (sr_specific_request()), else the most recent open request, flagged ambiguous;
+ *     mail, then the folder name in the subject, then — a "Re:" with no thread headers, as phone mail apps send — the
+ *     conversation with the same subject and address ($conv), then an outside address of the mail (To / Cc too) that
+ *     belongs to one request only (sr_specific_request()), else the most recent open request, flagged ambiguous;
  *  3. subject — folder name "Name(Agency-Agent)" in the subject, only for a free-mail counterpart (a client
  *     writing from another personal address; a supplier writing about the booking must not count as the client).
  * A request must exist ≤ 14 days after the mail (it is often created the day after the first client mail).
@@ -660,13 +686,12 @@ function sr_specific_request(array $m, array $byAddr, array $byDom, callable $al
  * company domain, or an address the client already wrote from: $clientAddr) — a forward from info@ to the seller, or a
  * note to a supplier in the same thread, is not an answer to the client (change request 19 Oct 2026).
  */
-function sr_link_one(array $m, array $reqs, array $byAddr, array $byDom, array $known, array $clientAddr = []): array {
+function sr_link_one(array $m, array $reqs, array $byAddr, array $byDom, array $known, array $clientAddr = [], array $conv = []): array {
     $none = [null, null, 0];
     if ($m['direction'] !== 'client' && $m['direction'] !== 'savannah') return $none;
     $ts = strtotime($m['date_utc'] . ' UTC');
     $subj = strtolower((string)$m['subject']);
-    $cp = $m['direction'] === 'client' ? [$m['from_addr']]
-        : array_values(array_filter(explode(',', (string)$m['to_addrs']), function ($a) { return $a !== '' && !sr_is_own($a); }));
+    $cp = sr_counterparts($m);
     if (!$cp) return $none;
     $alive = function ($id) use ($reqs, $ts) { return isset($reqs[$id]) && $reqs[$id]['recv_ts'] <= $ts + 14 * 86400; };
     $fwd = (bool)preg_match('/^\s*(fwd?|i|tr|wg|inoltr\w*)\s*:/i', (string)$m['subject']);
@@ -699,6 +724,16 @@ function sr_link_one(array $m, array $reqs, array $byAddr, array $byDom, array $
             return $reqs[$id]['code'] !== '' && strpos($subj, $reqs[$id]['code']) !== false;
         }));
         if (count($bySub) === 1) return [$bySub[0], 'subject', 0];
+        // Daniela's replies from the phone have no In-Reply-To / References: they went to the agency's most recent request and
+        // the client's mail stayed "unanswered" (13 Dec 2026).
+        if ($irt === '' && trim((string)$m['refs']) === '' && preg_match('/^\s*(re|r|aw|sv|rif)\s*(\[\d+\])?\s*:/i', (string)$m['subject'])) {
+            $last = null;
+            foreach ($cp as $a) {
+                $c = $conv[sr_conv_key((string)$m['subject'], $a)] ?? null;
+                if ($c && $ts - $c[1] <= SR_CONV_DAYS * 86400 && in_array($c[0], $cand, true) && (!$last || $c[1] > $last[1])) $last = $c;
+            }
+            if ($last) return [$last[0], 'thread', 0];
+        }
         // Several requests share the counterpart — a network forwarding its agencies' requests from one address
         // (info@promoservice.net, Cc the agency): an outside address of the mail that belongs to one request only
         // (its address or company domain) decides. Request 3604, 7 Dec 2026: its agency was in To, the mail went to
@@ -726,12 +761,19 @@ function sr_link(PDO $db, int $days = SR_RELINK_DAYS): array {
     $since = gmdate('Y-m-d H:i:s', time() - $days * 86400);
     $known = [];        // message_id => request_id
     $clientAddr = [];   // request_id => [address the client wrote from => true]
-    $st = $db->prepare("SELECT message_id, request_id, direction, from_addr FROM mail_headers_index
-                        WHERE request_id IS NOT NULL AND date_utc < ? AND date_utc >= ?");
+    $conv = [];         // sr_conv_key() => [request_id, time of the conversation's last mail]
+    $remember = function (array $m, int $rid) use (&$conv) {
+        foreach (sr_counterparts($m) as $a) {
+            if (($ck = sr_conv_key((string)$m['subject'], $a)) !== '') $conv[$ck] = [$rid, (int)strtotime($m['date_utc'] . ' UTC')];
+        }
+    };
+    $st = $db->prepare("SELECT message_id, request_id, direction, from_addr, to_addrs, subject, date_utc FROM mail_headers_index
+                        WHERE request_id IS NOT NULL AND date_utc < ? AND date_utc >= ? ORDER BY date_utc, id");
     $st->execute([$since, gmdate('Y-m-d H:i:s', time() - ($days + 120) * 86400)]);
     foreach ($st as $r) {
         if ($r['message_id'] !== null) $known[$r['message_id']] = (int)$r['request_id'];
         if ($r['direction'] === 'client') $clientAddr[(int)$r['request_id']][$r['from_addr']] = true;
+        $remember($r, (int)$r['request_id']);
     }
 
     $st = $db->prepare("SELECT msg_key, message_id, in_reply_to, refs, date_utc, from_addr, to_addrs, subject, direction, request_id,
@@ -746,12 +788,13 @@ function sr_link(PDO $db, int $days = SR_RELINK_DAYS): array {
     $up = $db->prepare("UPDATE mail_headers_index SET request_id = ?, match_rule = ?, ambiguous = ? WHERE msg_key = ?");
     $n = ['messages' => count($msgs), 'linked' => 0, 'ambiguous' => 0, 'changed' => 0];
     foreach ($msgs as $k => $m) {
-        [$rid, $rule, $amb] = sr_link_one($m, $reqs, $byAddr, $byDom, $known, $clientAddr);
+        [$rid, $rule, $amb] = sr_link_one($m, $reqs, $byAddr, $byDom, $known, $clientAddr, $conv);
         if ($rid !== null) {
             $n['linked']++;
             if ($amb) $n['ambiguous']++;
             if ($m['message_id'] !== null) $known[$m['message_id']] = $rid;
             if ($m['direction'] === 'client') $clientAddr[$rid][$m['from_addr']] = true;
+            $remember($m, $rid);
         }
         $old = $m['request_id'] === null ? null : (int)$m['request_id'];
         if ($m['mixed'] || $old !== $rid || $m['match_rule'] !== $rule || (int)$m['ambiguous'] !== $amb) {
@@ -760,6 +803,25 @@ function sr_link(PDO $db, int $days = SR_RELINK_DAYS): array {
         }
     }
     return $n;
+}
+
+/**
+ * Outside address => time of our last mail to it (To / Cc) since $sinceTs, on any request or subject. Roberto, 13 Dec 2026:
+ * a later mail to the same person counts as an answer (an agency writes about many files at once). The automatic
+ * "Travel information" mails (predeparture_service.php) do not count: nobody read the client's mail to send them.
+ */
+function sr_last_mail_to(PDO $db, int $sinceTs): array {
+    $st = $db->prepare("SELECT date_utc, to_addrs, subject FROM mail_headers_index WHERE direction = 'savannah' AND date_utc >= ?");
+    $st->execute([gmdate('Y-m-d H:i:s', $sinceTs)]);
+    $out = [];
+    foreach ($st as $m) {
+        if (preg_match('/^\s*(Informazioni di viaggio|Travel information|Información para el viaje) - /iu', (string)$m['subject'])) continue;
+        $ts = (int)strtotime($m['date_utc'] . ' UTC');
+        foreach (explode(',', (string)$m['to_addrs']) as $a) {
+            if ($a !== '' && !sr_is_own($a) && $ts > ($out[$a] ?? 0)) $out[$a] = $ts;
+        }
+    }
+    return $out;
 }
 
 // ── Metrics ──────────────────────────────────────────────────────────────────
@@ -983,6 +1045,9 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
     $vol = [];          // agent_id => week => [client, sent]
     $leaveSkipped = []; // agent_id => week => n
     $unanswered = $newLeads = $silent = $dismissed = [];
+    $mailedTo = sr_last_mail_to($db, $now - (SR_WAIT_MAX_DAYS + 1) * 86400);
+    $other = 0;         // waits off the lists: a later mail of ours to the same person, about something else
+    $old = 0;           // waits off the lists: last client mail more than SR_WAIT_MAX_DAYS ago
     $today = date('Y-m-d', $now);
     foreach ($perReq as $rid => $msgs) {
         $r = $reqs[$rid];
@@ -1029,6 +1094,10 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
                 }
             }
             if ($open && $e['answered'] === null && $now - $e['start'] > SR_THRESHOLD_H * 3600) {
+                if ($now - max($e['start'], (int)$e['last']) > SR_WAIT_MAX_DAYS * 86400) { $old++; continue; }
+                // Lists and mails only: the KPIs still measure the reply on the request itself. A new request with no client
+                // mail stays until its own first email.
+                if (!$e['no_client_mail'] && ($mailedTo[strtolower((string)$e['client'])] ?? 0) > (int)$e['last']) { $other++; continue; }
                 $unanswered[] = $base + $times + ['key' => $key, 'client' => $e['client'], 'subject' => $e['subject'],
                                          'last_client_at' => $e['last'] ? date('Y-m-d H:i', $e['last']) : null, 'client_msgs' => $e['n'],
                                          'hours_waiting' => round(($now - $e['start']) / 3600, 1), 'written_to' => sr_boxes_label($e['boxes']),
@@ -1075,7 +1144,7 @@ function sr_report(PDO $db, ?string $week = null, ?int $agentId = null, int $nPr
     }
     return ['ok' => true, 'week' => ['start' => $period['from'], 'end' => $period['to']], 'period' => $period, 'previous_weeks' => $nPrev,
             'generated_at' => date('Y-m-d H:i:s', $now), 'threshold_hours' => SR_THRESHOLD_H, 'timezone' => 'Africa/Dar_es_Salaam',
-            'live' => sr_cfg()['live'], 'leave_excluded' => $excludeLeave, 'channel' => $channel ?: 'all', 'sellers' => $rows, 'unanswered' => $unanswered, 'dismissed' => $dismissed, 'new_leads' => $newLeads, 'silent' => $silent,
+            'live' => sr_cfg()['live'], 'leave_excluded' => $excludeLeave, 'channel' => $channel ?: 'all', 'sellers' => $rows, 'unanswered' => $unanswered, 'unanswered_old' => $old, 'unanswered_other_mail' => $other, 'dismissed' => $dismissed, 'new_leads' => $newLeads, 'silent' => $silent,
             'last_scan' => $lastScan, 'limits' => array_merge(sr_gmail_problem_lines((array)($lastScan['gmail'] ?? [])), SR_LIMITS), 'footer' => SR_FOOTER];
 }
 
@@ -1160,7 +1229,7 @@ function sr_mark_url(string $key): string {
  * new requests with no mail at all (web form / phone). Each row links the request and the "No reply needed" page.
  * [subject, html, text]
  */
-function sr_reminder_email(array $seller, array $items, string $kind = 'reminder', int $older = 0): array {
+function sr_reminder_email(array $seller, array $items, string $kind = 'reminder'): array {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
     $n = count($items);
     $subject = '[Sales Response] ' . ($kind === 'daily' ? '' : 'Reminder: ') . $n . ' client' . ($n === 1 ? '' : 's')
@@ -1171,8 +1240,8 @@ function sr_reminder_email(array $seller, array $items, string $kind = 'reminder
            . ' been waiting for an email from you for more than ' . SR_THRESHOLD_H . ' hours.';
     $outro = [
         'Please write to them by email today: our rule is a written email reply within ' . SR_THRESHOLD_H . ' hours, and what you agreed by phone or WhatsApp is confirmed by email.',
-        'If the client\'s last mail needs no answer (e.g. "thanks, we\'ll let you know"), click "No reply needed" and write why: it leaves the list until the client writes again.',
-        'Sales Response reads only the mail headers (sender, date, subject), never the content. A reply from a personal address is not seen. Something wrong? Reply to this mail.',
+        'If the client\'s last mail needs no answer (e.g. "thanks, we\'ll let you know"), click "No reply needed?" next to it, write why and press the button: it leaves the list until the client writes again.',
+        'A later email from us to the same person, also about another trip, counts as a reply. Sales Response reads only the mail headers (sender, date, subject), never the content. A reply from a personal address is not seen. Something wrong? Reply to this mail.',
     ];
     $td = 'padding:6px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;';
     $html = '<div style="font-family:Arial,sans-serif;font-size:14px;"><p>' . $h($intro) . '</p>';
@@ -1205,13 +1274,6 @@ function sr_reminder_email(array $seller, array $items, string $kind = 'reminder
     };
     $group('Client mails without a reply', $mails, false);
     $group('New requests with no email from us yet (web form / phone): send the client a first email', $leads, true);
-    if ($older > 0) {
-        $p = '+ ' . $older . ' older wait' . ($older === 1 ? '' : 's') . ' (more than ' . SR_SELLER_MAX_DAYS . ' days) on the Sales Response page: '
-           . 'reply, mark them "No reply needed", or set the request Lost / Parked if it is closed.';
-        $url = sr_cfg()['base_url'] . '/modules/leads/sales_response.php#unanswered';
-        $html .= '<p>' . $h($p) . ' <a href="' . $h($url) . '">Open the page</a></p>';
-        $txt .= "\n" . $p . "\n   " . $url . "\n";
-    }
     // Space between the table(s) and the closing text (Roberto, 5 Dec 2026).
     foreach ($outro as $i => $p) $html .= '<p' . ($i === 0 ? ' style="margin-top:24px;"' : ($i === 2 ? ' style="color:#777;font-size:12px;"' : '')) . '>' . $h($p) . '</p>';
     $html .= '</div>';
@@ -1302,19 +1364,17 @@ function sr_seller_alerts(PDO $db, array $o = []): array {
     foreach ($sellers as $s) {
         $lc = strtolower($s['name']);
         if (!in_array($lc, $names, true) || ($want !== null && !in_array($lc, $want, true))) continue;
-        $row = ['name' => $s['name'], 'to' => $test ? sr_cfg()['to'] : sr_remind_to($s), 'n' => 0, 'older' => 0, 'skipped' => null,
+        $row = ['name' => $s['name'], 'to' => $test ? sr_cfg()['to'] : sr_remind_to($s), 'n' => 0, 'skipped' => null,
                 'subject' => null, 'text' => null, 'sent' => false];
         if (!$s['agent_id']) { $out[] = ['skipped' => 'no Hub agent: ' . $s['error']] + $row; continue; }
-        $all = array_values(array_filter($rep['unanswered'], function ($u) use ($s) { return $u['agent_id'] === $s['agent_id']; }));
-        $items = array_values(array_filter($all, function ($u) { return $u['hours_waiting'] <= SR_SELLER_MAX_DAYS * 24; }));
+        $items = array_values(array_filter($rep['unanswered'], function ($u) use ($s) { return $u['agent_id'] === $s['agent_id']; }));
         $row['n'] = count($items);
-        $row['older'] = count($all) - count($items);
-        if (!$items) { $out[] = ['skipped' => 'nothing waiting' . ($row['older'] ? ' in the last ' . SR_SELLER_MAX_DAYS . ' days' : '')] + $row; continue; }
+        if (!$items) { $out[] = ['skipped' => 'nothing waiting'] + $row; continue; }
         if (!$test && isset($leave[$s['agent_id']][$today])) { $out[] = ['skipped' => 'on leave today'] + $row; continue; }
         // The seller's office Gmail is not up to date: their replies from it are not seen, the list may be false (7 Dec 2026).
         $unread = array_values(array_unique(array_filter(array_column($items, 'to_verify'))));
         if ($unread && !$test) { $out[] = ['skipped' => 'held: Gmail ' . implode(', ', $unread) . ' not up to date, waits to verify'] + $row; continue; }
-        [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily', $row['older']);
+        [$subject, $html, $text] = sr_reminder_email($s, $items, 'daily');
         if ($test) $subject = '[TEST for ' . $s['name'] . '] ' . $subject;
         $row['subject'] = $subject;
         $row['text'] = $text;

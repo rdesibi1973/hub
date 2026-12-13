@@ -129,8 +129,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `sales_response_seller_alerts`): 07:00 EAT to Asia / Agustin / Nuru / Anderson / Daniela (`SR_SELLER_ALERTS`) with their own waits
   (held while the seller's office Gmail is not up to date — `sr_gmail_status()`, `last_scan.gmail`, 7 Dec 2026; a Gmail problem never
   shows as "ok" and no longer fails the run)
-  of the last 30 days (`SR_SELLER_MAX_DAYS`; older ones only counted),
-  links to `sales_response.php?mark=<key>` where the seller marks "no reply needed" (own waits, reason required). Off until
+  of the last 30 days (`SR_WAIT_MAX_DAYS`: older ones are off every list and mail, for all sellers, 13 Dec 2026; KPIs keep them),
+  links to `sales_response.php?mark=<key>` = only that client, where the seller marks "no reply needed" (own waits, reason required).
+  Replies from a phone have no thread headers: linked by same subject + address (`sr_conv_key()`). A later mail of ours to the same person, on any subject, takes a wait off the lists,
+  not out of the KPIs (`sr_last_mail_to()`, 13 Dec 2026). Off until
   `SALES_RESPONSE_SELLER_LIVE`, which goes on only after the staff notice.
 - **Dropbox conflicted copies** (`modules/leads/dropbox_conflicts.php`, nightly from `ck_cron.php` after its reply; logic
   `includes/dbx_conflict_service.php`, shared with the Agent API `dropbox_conflicts*`): copies in `/001_Safari` resolved when

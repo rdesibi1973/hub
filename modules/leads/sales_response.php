@@ -6,7 +6,8 @@
  * includes/sales_response_service.php. Headers only: no mail body is ever shown. Page in English, emails in Italian.
  * Unanswered list: filter by seller (ua), tick the mails and send the seller a reminder (sr_send_reminder()).
  * Admin / manager can mark a wait "no reply needed" (the client's last mail only closes the thread) and undo it (sr_dismiss());
- * a seller can do it on their own waits, with a reason (5 Dec 2026: the daily seller mail links here with ?mark=<key>).
+ * a seller can do it on their own waits, with a reason (5 Dec 2026: the daily seller mail links here with ?mark=<key>,
+ * which shows only that client with the reason and one button).
  */
 ob_start();
 require_once 'config.php';
@@ -78,6 +79,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['dismiss']) || isset(
         }
     }
     ob_end_clean();
+    // From the one-client view (mail link) back to it: it says "done", not the whole list with other names.
+    if (!empty($_POST['mark_view'])) {
+        header('Location: sales_response.php?mark=' . rawurlencode((string)($undo ? $_POST['undismiss'] : $_POST['dismiss']))); exit;
+    }
     header('Location: ' . $selfUrl([]) . '#unanswered'); exit;
 }
 
@@ -136,11 +141,64 @@ foreach ($all as $s) if ($uaId && $s['agent_id'] === $uaId) $uaSeller = $s;
 $reminded = sr_reminded($db);
 $canRemind = $isMgr && $uaSeller;
 $canMark   = $isMgr || $mySeller;   // a seller: only their own list is shown, sr_dismiss() checks the agent again
-// ?mark=<key> (link of the daily seller mail): that wait is highlighted; a note if it has left the list meanwhile.
+// ?mark=<key> (link of the daily seller mail): only that client, with the reason and one button (13 Dec 2026: on the whole
+// page the sellers took the link itself for the mark and got lost among the other names).
 $markKey   = isset($_GET['mark']) && preg_match('/^\d+\|\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', (string)$_GET['mark']) ? (string)$_GET['mark'] : '';
-$markFound = $markKey !== '' && in_array($markKey, array_map('sr_unanswered_key', $unanswered), true);
+$markItem = $markDone = null;
+if ($markKey !== '') {
+    foreach ($rep['unanswered'] as $u) if ($u['key'] === $markKey) $markItem = $u;
+    foreach ($rep['dismissed'] as $u) if ($u['key'] === $markKey) $markDone = $u;
+}
 
 include 'includes/header.php';
+if ($markKey !== ''):
+    $mu = $markItem ?: $markDone; ?>
+<style>
+.sr-one{background:#fff;border-radius:8px;padding:20px 24px;max-width:720px;font-size:.95rem;line-height:1.5}
+.sr-one h3{margin:0 0 12px;font-size:1.1rem}
+.sr-one dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 16px}
+.sr-one dt{color:#777}.sr-one dd{margin:0;overflow-wrap:anywhere}
+.sr-one label{display:block;font-weight:600;margin-bottom:4px}
+.sr-one input[type=text]{width:100%;box-sizing:border-box;padding:8px 10px;margin-bottom:12px}
+.sr-one .sr-back{margin:18px 0 0;font-size:.85rem}
+</style>
+<div class="page-header"><h2>⏱ Sales Response</h2></div>
+<div class="sr-one">
+  <h3><?= $markItem ? 'Does this client need a reply?' : ($markDone ? '✓ Done: no reply needed' : 'Nothing to do for this client') ?></h3>
+  <?php if ($mu): ?>
+  <dl>
+    <dt>Request</dt><dd><a href="request_view.php?id=<?= (int)$mu['request_id'] ?>"><?= h($mu['folder'] ?: '#' . $mu['request_id']) ?></a></dd>
+    <dt>Client</dt><dd><?= h($mu['customer'] . ' <' . $mu['client'] . '>') ?></dd>
+    <dt>Subject</dt><dd><?= h($mu['subject'] ?? '') ?></dd>
+    <dt>Last client mail</dt><dd><?= h($mu['last_client_at'] ?? 'none (web form / phone)') ?></dd>
+    <?php if ($markDone): ?><dt>Reason</dt><dd><?= h((string)$markDone['note']) ?></dd><?php endif; ?>
+  </dl>
+  <?php endif; ?>
+  <?php if ($markItem): ?>
+  <p>If the client is waiting for an answer, reply by email: the name leaves the list by itself. If not, write why and press the button.</p>
+  <form method="post" action="sales_response.php">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+    <input type="hidden" name="mark_view" value="1">
+    <label for="sr-why">Why is no reply needed?</label>
+    <input type="text" id="sr-why" name="dismiss_note" maxlength="255" required autofocus placeholder="e.g. client said thanks, will update us">
+    <button type="submit" name="dismiss" value="<?= h($markKey) ?>" class="btn btn-primary">No reply needed</button>
+  </form>
+  <?php elseif ($markDone): ?>
+  <p>This client is out of your list and of the daily mail until they write again.</p>
+  <form method="post" action="sales_response.php">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+    <input type="hidden" name="mark_view" value="1">
+    <button type="submit" name="undismiss" value="<?= h($markKey) ?>" class="btn btn-sm">Undo</button>
+  </form>
+  <?php else: ?>
+  <p>This client is no longer in the list: already answered (also with a later email about something else), or the mail is more than <?= SR_WAIT_MAX_DAYS ?> days old.</p>
+  <?php endif; ?>
+  <p class="sr-back"><a href="sales_response.php#unanswered">See all my waiting clients</a></p>
+</div>
+<?php
+    include 'includes/footer.php';
+    exit;
+endif;
 ?>
 <style>
 .sr-box{margin-bottom:20px}
@@ -163,8 +221,6 @@ a.sr-tag:hover{outline:1px solid currentColor}
 .sr-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:.85rem}
 .sr-hint{color:#777;font-size:.82rem}
 .sr-dismiss{font-size:.75rem;padding:2px 8px;white-space:nowrap}
-.sr-table tr.sr-mark td{background:#fff3cd}
-.sr-marknote{background:#fff3cd;border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:.85rem}
 .sr-done{margin-top:12px;font-size:.85rem}
 .sr-done summary{cursor:pointer;color:var(--grey-dk,#555)}
 .sr-done table{margin-top:8px}
@@ -190,7 +246,7 @@ a.sr-tag:hover{outline:1px solid currentColor}
   the time before (client mail → request in the Hub) is the office's and is shown apart.
   Once a safari is booked (folder in 001_Safari) the rule no longer applies: from the confirmation day its mails are not measured.
   Client mails received on info@ / safari@ count for the seller of the request too, and a reply from info@ / safari@ counts as an answer;
-  a forward to a colleague is not an answer.</p>
+  a forward to a colleague is not an answer. A later email to the same person about another trip takes the client off the unanswered list, not out of the figures.</p>
   <p class="sr-small">A reply counts only if it is sent from the company mail or the office Gmail of Roberto / Daniela: a reply from another personal address is not seen. A few client mails may be matched to the wrong request. Leads with no client mail (web form, phone)
   are measured from the assignment in the Hub. <?= SR_THRESHOLD_H ?> clock hours, always; evening / weekend / holiday
   (18:00–08:00 EAT, Saturday, Sunday, Tanzanian public holidays) is shown apart.
@@ -310,7 +366,7 @@ a.sr-tag:hover{outline:1px solid currentColor}
       <dt>Client mails / Mails sent</dt>
       <dd>How many mails came from direct clients and how many we sent them, in the period. Volume only: they show how busy the seller was.</dd>
       <dt>Unanswered now</dt>
-      <dd>Client mails waiting more than <?= SR_THRESHOLD_H ?>h for a reply <b>right now</b>, whatever period is chosen, so no grey number.
+      <dd>Client mails waiting more than <?= SR_THRESHOLD_H ?>h for a reply <b>right now</b> (last client mail within <?= SR_WAIT_MAX_DAYS ?> days), whatever period is chosen, so no grey number.
         Click the red number for the list below.</dd>
       <dt>h / d · –</dt>
       <dd>Hours / days · no data. Few mails (e.g. 1/2) make the percentage unreliable: look at the numbers in brackets.</dd>
@@ -344,11 +400,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
     <h3>Client mails unanswered for more than <?= SR_THRESHOLD_H ?>h (<?= count($unanswered) ?>)</h3>
     <?php $sellerFilter('ua', $uaId, 'unanswered'); ?>
   </div>
-  <?php if ($markKey !== ''): ?>
-  <div class="sr-marknote"><?= $markFound
-      ? 'The highlighted client is still waiting. Reply by email; if the client\'s last mail needs no answer, click <b>No reply needed</b> and write why.'
-      : 'This client is no longer in the list: already answered, or already marked "no reply needed".' ?></div>
-  <?php endif; ?>
+  <p class="sr-hint" style="margin:0 0 8px">Last client mail within <?= SR_WAIT_MAX_DAYS ?> days; older ones, and clients we wrote to later about something else, are not listed<?= $rep['unanswered_old'] && $isMgr ? ' (' . (int)$rep['unanswered_old'] . ' now)' : '' ?>.</p>
   <?php if (!$unanswered): ?><div style="color:#777;font-size:.85rem">none</div><?php else: ?>
   <form method="post" action="sales_response.php" id="sr-remind">
   <input type="hidden" name="action" value="remind">
@@ -364,7 +416,7 @@ $sellerFilter = function (string $param, ?int $cur, string $anchor) use ($isMgr,
     </tr></thead>
     <tbody>
     <?php foreach ($unanswered as $u): $k = sr_unanswered_key($u); ?>
-      <tr<?= $k === $markKey ? ' class="sr-mark" id="sr-marked"' : '' ?>>
+      <tr>
         <?php if ($canRemind): ?><td><input type="checkbox" class="sr-key" name="keys[]" value="<?= h($k) ?>" checked></td><?php endif; ?>
         <td><?= h($u['seller']) ?></td>
         <td><a href="request_view.php?id=<?= (int)$u['request_id'] ?>"><?= h($u['folder'] ?: '#' . $u['request_id']) ?></a></td>
@@ -439,7 +491,6 @@ function srDismiss() {
     document.getElementById('sr-dnote').value = n;
     return true;
 }
-(function () { var r = document.getElementById('sr-marked'); if (r) r.scrollIntoView({block: 'center'}); })();
 </script>
 
 <?php

@@ -3222,8 +3222,9 @@ reminders; anyone else: only their own agent, `users.agent_id`). Emails to `SALE
 `[Sales Response] SCAN FAILED <date>` on errors. First run: TEST report with the seller mapping and 90 days.
 
 - **Linking**: 1. In-Reply-To = a mail already linked; 2. the counterpart address = request email / agency / agency
-  contact (or same company domain); several open requests → References, then folder name in the subject, else the most
-  recent one, `ambiguous`; 3. folder name `Name(Agency-Agent)` in the subject, only for a free-mail counterpart.
+  contact (or same company domain); several open requests → References, then folder name in the subject, then — a "Re:"
+  with no thread headers, as phone mail apps send (13 Dec 2026) — the conversation with the same subject and address (last
+  mail ≤ `SR_CONV_DAYS` 60 days), else the most recent one, `ambiguous`; 3. folder name `Name(Agency-Agent)` in the subject, only for a free-mail counterpart.
   Lost / Cancelled requests keep their history (their replies count in the KPIs) but never appear in the alerts.
 - **Direct clients and agencies** (`SR_CHANNELS`; agencies since 23 Oct 2026): `channel` direct / agency, or for
   requests without a channel: agency_id → agency, an "(…-SB)" folder → sb, else direct. SB / Other requests are linked
@@ -3256,6 +3257,10 @@ new_leads_median_h, office_n, office_median_h, client_msgs, sent_msgs, on_leave_
 client, subject (of the last client mail), first_client_at (null: no client mail), waiting_since (seller's clock), no_client_mail,
 last_client_at, client_msgs, hours_waiting (since waiting_since), written_to ("info@, alessia@"), in_ferie, ambiguous, url, key,
 to_verify (the seller's office Gmail when it is not up to date, else null)}`,
+`unanswered_old` (how many waits are left out of `unanswered[]` / `open_unanswered` because the last client mail is more than
+`SR_WAIT_MAX_DAYS` (30) days old: all sellers, every list and mail since 13 Dec 2026; the KPIs keep them),
+`unanswered_other_mail` (how many are left out because we wrote later to the same person, on any request or subject — Roberto,
+13 Dec 2026, `sr_last_mail_to()`; not the automatic "Travel information" mails, not new requests with no client mail; KPIs unchanged),
 `dismissed[]` (waits marked "no reply needed", same fields + `dismissed_at, dismissed_by, note`),
 `new_leads[]` (with `written_to`, `assigned_at`, `office_hours`, `hours` = seller time),
 `silent[]` (our mail last, client silent 7+ days, not Booked), `last_scan {status (ok|stale|scan_failed|never_run|gmail_incomplete), …,
@@ -3283,17 +3288,16 @@ and an Undo list. Logic `sr_dismiss()`.
 
 ### `sales_response_seller_alerts` (GET preview; POST send with `confirm`)
 Daily mail to each seller (trial, 5 Dec 2026): sellers `SR_SELLER_ALERTS` (Asia, Agustin, Nuru, Anderson, Daniela;
-override `SALES_RESPONSE_SELLER_ALERTS`), each with their own waits > 24h (same as `unanswered[]`) of the last
-`SR_SELLER_MAX_DAYS` (30) days — older ones only counted ("+ N older waits on the page", `older`) — in two groups —
+override `SALES_RESPONSE_SELLER_ALERTS`), each with their own waits > 24h (same as `unanswered[]`, so none older than 30 days) in two groups —
 client mails without a reply / new requests with no mail from us (web form, phone). Every row links the request and
-`sales_response.php?mark=<key>`, where the seller marks it "no reply needed" with a reason. No mail when nothing waits or
+`sales_response.php?mark=<key>`, which shows only that client: the seller writes the reason and marks it "no reply needed". No mail when nothing waits or
 when the seller is on leave today. From noreply@, reply-to `SALES_RESPONSE_TO`; logged in `sales_response_reminder`
 (`sent_by` = `auto`). The 07:xx run sends them only with `SALES_RESPONSE_SELLER_LIVE` true (after the staff notice);
 CLI `sales_response_scan.php --sellers` / `--sellers-test` (with `--print` to see them). Logic `sr_seller_alerts()`,
 mail `sr_reminder_email(…, 'daily')` (the page reminder uses the same layout).
 Params: `names` (array, only these sellers), `test` (every mail to `SALES_RESPONSE_TO`, subject "TEST for <name>", not
 logged, leave ignored), `confirm`.
-→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, older, skipped (nothing waiting | on leave today | held: Gmail … not up to date | …), subject, text, sent}}`.
+→ `{ok, live, test, sent, failed, names, sellers[] {name, to, n, skipped (nothing waiting | on leave today | held: Gmail … not up to date | …), subject, text, sent}}`.
 
 ```bash
 curl -sA "$UA" -H "$H" "$U?action=sales_response_status"
