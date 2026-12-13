@@ -565,6 +565,10 @@ Direct-client leads wait in **Incoming** (`lead_staging`, page `staging.php`): F
 mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoassign_cron.php` from cron-job.org, logic
 `includes/lead_autoassign_service.php`, `la_run()`) syncs HubSpot, evaluates every new lead once and assigns it:
 
+- **By trip first** (13 Dec 2026, `la_topic()`): **Kilimanjaro trekking**, any language → Nuru (a climb in the text, a route name,
+  or "trekking" in the form / iBot activities for Tanzania — not the airport or the view); **Kenya from an Italian client**
+  (Italian text, or English with `la_italian_origin()`) → Daniela, not when Tanzania is asked too. Whatever their load; on
+  leave / inactive → the language rules below.
 - **Italian** → Nuru / Anderson / Asia; **English** → Agustin, with Nuru / Anderson when he has many more direct requests
   in 7 days (> 1.5 × their average + 2) or is on leave; **English from an Italian client** (30 Nov 2026,
   `la_italian_origin()`: 2 points needed — email `.it`, +39, Italian HubSpot form, "Italy / Italian" in
@@ -572,7 +576,7 @@ mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoas
   text, HubSpot `ip_country` Italy, a 3xx mobile without prefix (US numbers look the same) = 1 each) → the least loaded of Agustin / Nuru / Anderson, reason and signals in the
   proposal (`it_origin`); **other languages** → Agustin / Nuru / Anderson (translator / AI).
   Inside a pool: the seller with the fewest direct requests assigned in the last 7 days, then fewest open requests.
-  Leave = `leave_entries` today. Daniela and Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS`.
+  Leave = `leave_entries` today. Daniela only for Kenya, Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS` (`it`, `en`, `en_help`, `other`, `kili`, `kenya_it`).
 - Language: the client's text (stop words), else the Italian / English form fields, else the email domain / +39; iBot uses
   the form fields first (the conversation holds the bot's questions). `"Eleonora Ongaro"` in the text → folder tag `EleonoraOngaro`.
 - **Held** (stays in Incoming, Roberto gets a mail): duplicate / same email on a request, agency (agency email domain,
@@ -600,7 +604,7 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=incoming_add" -d '{"customer_name":"An
 
 #### `incoming_assign_status` (GET)
 `days` (default 30, for the accuracy). → `{ok, mode (shadow|live), pools, sellers [{name, agent_id, agent_name, active, langs,
-leave_today, leave_until, error, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other:
+leave_today, leave_until, error, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other, kili, kenya_it:
 {agent, reason}|null}, runs [last 8 lead_autoassign_run rows], proposals {staging_id: {decision assign|hold, agent_id, agent,
 language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
 held_then_removed, assigned_then_removed}}`.

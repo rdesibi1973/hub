@@ -202,7 +202,7 @@ outdated — this file wins where they disagree (PHP version, local lint).
 - **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
   from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):
   direct-client leads in `lead_staging` (HubSpot Form / iBot, info@ mails added by Cowork as source `Email`) evaluated once each
-  (`lead_autoassign`): IT → Nuru / Anderson / Asia, EN → Agustin (+ Nuru / Anderson on overflow / leave; EN from an Italian client,
+  (`lead_autoassign`): first by trip (`la_topic()`, 13 Dec 2026: Kilimanjaro trekking → Nuru; Kenya without Tanzania, Italian client → Daniela), then IT → Nuru / Anderson / Asia, EN → Agustin (+ Nuru / Anderson on overflow / leave; EN from an Italian client,
   `la_italian_origin()` = .it / +39 / IT form / name / IP, → least loaded of the three, 30 Nov 2026), other → Agustin / Nuru /
   Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto. Shadow until
   `LEAD_AUTOASSIGN_LIVE`; live = `bs_create_request()` as Approve. Approve / merge / dismiss call `la_record_outcome()` (shadow accuracy).

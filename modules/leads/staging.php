@@ -229,7 +229,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
 <?php if ($la):
     $laRun = $la['runs'][0] ?? null;
     $acc = $la['accuracy'];
-    $langLabel = ['it' => 'IT', 'en' => 'EN', 'en (aiuto)' => 'EN help', 'other' => 'Other'];
+    $langLabel = ['it' => 'IT', 'en' => 'EN', 'en (aiuto)' => 'EN help', 'other' => 'Other', 'kili' => 'Kilimanjaro', 'kenya_it' => 'Kenya (IT clients)'];
 ?>
 <div class="la-panel">
   <div class="la-head" onclick="laToggle()">
@@ -284,7 +284,7 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
     </div>
     <div class="la-next">
       <span><b>Next lead →</b></span>
-      <?php foreach (['it' => 'Italian', 'en' => 'English', 'other' => 'Other languages'] as $g => $lbl): $n = $la['next'][$g]; ?>
+      <?php foreach (['it' => 'Italian', 'en' => 'English', 'other' => 'Other languages', 'kili' => 'Kilimanjaro', 'kenya_it' => 'Kenya, Italian client'] as $g => $lbl): $n = $la['next'][$g]; ?>
         <span title="<?= h($n['reason'] ?? 'nobody available') ?>"><?= $lbl ?>: <b><?= h($n['agent'] ?? '— nobody') ?></b></span>
       <?php endforeach; ?>
       <?php if (in_array($currentUser['role_name'] ?? '', ['admin'], true)): ?>
@@ -293,7 +293,8 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
       <?php endif; ?>
     </div>
     <div class="la-note">
-      Rules: Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
+      Rules: Kilimanjaro trekking → <?= h(implode(' / ', $la['pools']['kili'])) ?>; Kenya (without Tanzania) from Italian clients →
+      <?= h(implode(' / ', $la['pools']['kenya_it'])) ?>; on leave → the rules by language. Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
       (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is on leave;
       Italian clients writing in English — email .it, +39, Italian form, name, IP — go to the least loaded of
       <?= h(implode(' / ', array_unique(array_merge($la['pools']['en'], $la['pools']['en_help'])))) ?>);

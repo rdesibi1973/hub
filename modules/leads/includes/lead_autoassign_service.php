@@ -7,6 +7,7 @@
  *   la_run()            one run: HubSpot sync → evaluate the new Incoming leads → (live) create the request → alert mail
  *   la_evaluate()       rules for one lead → assign (seller + reason) or hold (flags: duplicate, agency, spam, …)
  *   la_detect_language()it / en / other from the free text, the form fields, the email domain / phone prefix
+ *   la_topic()          Kilimanjaro trekking / Kenya from the form fields and the text
  *   la_pick()           seller in a pool with the lowest load (direct requests assigned in the last 7 days), not on leave
  *   la_status()         page / API: mode, last runs, seller load, proposals per Incoming lead, shadow accuracy
  *   la_incoming_add()   a lead from a mail (Cowork reads info@) → lead_staging, source Email, waits for the job
@@ -19,8 +20,11 @@
  * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia; English → Agustin, Nuru and Anderson help when he
  * has many more than them or is on leave; English from an Italian client (la_italian_origin(): email .it, +39, Italian
  * form, name, IP …; 30 Nov 2026) → the least loaded of Agustin / Nuru / Anderson; other languages → Agustin / Nuru / Anderson (translator / AI); Asia Italian
- * only; Daniela and Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
+ * only; Daniela only Kenya (below), Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
  * folder tag EleonoraOngaro. Agencies, spam, duplicates, unknown language → held + mail.
+ * By trip, before the language rules (Roberto, 13 Dec 2026; la_topic()): Kilimanjaro trekking, any language → Nuru;
+ * Kenya from an Italian client (Italian text, or English + la_italian_origin()) → Daniela, not when Tanzania is asked too.
+ * The seller of the trip on leave / inactive → the language rules.
  *
  * Requires the leads config.php (db()) and booking_service.php.
  */
@@ -35,7 +39,10 @@ const LA_POOLS_DEFAULT = [
     'en'      => ['Agustin'],
     'en_help' => ['Nuru', 'Anderson'],
     'other'   => ['Agustin', 'Nuru', 'Anderson'],
+    'kili'     => ['Nuru'],      // Kilimanjaro trekking, any language
+    'kenya_it' => ['Daniela'],   // Kenya, Italian clients only
 ];
+const LA_TOPIC_LABELS = ['kili' => 'trekking Kilimanjaro', 'kenya_it' => 'Kenya, cliente italiano'];
 // English goes to the helpers when Agustin's 7-day load > ratio × the helpers' average + margin.
 const LA_OVERFLOW_RATIO  = 1.5;
 const LA_OVERFLOW_MARGIN = 2;
@@ -320,6 +327,10 @@ function la_available(array $names, array $sellers): array {
  */
 function la_choose(string $group, array $sellers, array $loads, array $extra, string $itOrigin = ''): array {
     $pools = la_pools();
+    if (isset(LA_TOPIC_LABELS[$group])) {
+        $s = la_pick($pools[$group], $sellers, $loads, $extra);
+        return ['seller' => $s, 'reason' => $s ? LA_TOPIC_LABELS[$group] . " → {$s['name']}, carico 7 gg {$s['load']}" : ''];
+    }
     $load = function ($n) use ($sellers, $loads, $extra) {
         $id = $sellers[$n]['agent_id'];
         return (int)($loads[$id]['d7'] ?? 0) + (int)($extra[$id] ?? 0);
@@ -504,6 +515,67 @@ function la_italian_origin(array $lead): array {
     return ['it' => $pts >= LA_IT_ORIGIN_MIN, 'score' => $pts, 'why' => implode(' + ', $why)];
 }
 
+/**
+ * Trip with a seller of its own, whatever the load. → ['topic' => kili | kenya | '', 'why' => string].
+ * kili: climbing words next to "Kilimanjaro" (most leads name only the airport or the view), a route name, or "trekking"
+ * in the form / iBot activities (there it means Kilimanjaro, unless the destination is another country).
+ * kenya: Kenya asked and not Tanzania too (form destinations first, else the text); trips already done don't count.
+ */
+function la_topic(array $lead): array {
+    $req = (string)($lead['initial_request'] ?? '');
+    $line = function (string $label) use ($req) {
+        return preg_match('/^' . $label . ':[ \t]*(.+)$/miu', $req, $m) ? mb_strtolower(trim($m[1])) : '';
+    };
+    $dest = $line('Destinations'); $act = $line('Activities'); $form = $line('Form');
+    $t = mb_strtolower(la_free_text($lead));
+    $kili = 'k[iy]l+im[ao]n\w*';
+    $no = '(?:non|no|not|senza|without|rather than|nicht|ohne|sin|sans|pas)';
+
+    // Kilimanjaro: drop the airport mentions, then look for a climb in the same sentence.
+    $k = preg_replace('/\b(?:airport|a[eé]roporto?|aeropuerto|flughafen)(?:[ \t]+(?:of|di|de|del|du|international|internazionale|internacional|intl))*[ \t]+(?:mount[ \t]+)?' . $kili . '/u', ' ', $t);
+    $k = preg_replace('/\b' . $kili . '[ \t]*(?:int(?:ernational|ernazionale|\'?l)\.?[ \t]*)?(?:airport|airoport|flughafen|\(?jro\b\)?)/u', ' ', $k);
+    $climb = '(?:trek\w*|climb(?:ing)?|scala(?:re|ta|te)|salit[ae]|salire|vetta|cima|summit\w*|ascen[ts]\w*|(?<!day )(?<!day-)hik(?:e|ing)|'
+           . 'besteig\w*|gravir|escalar|subir|subida)';
+    $gap = '[^.;!?\n]{0,50}?';
+    foreach (['/\b' . $climb . '\b' . $gap . '\b' . $kili . '/u', '/\b' . $kili . $gap . '\b' . $climb . '\b/u'] as $re) {
+        if (!preg_match_all($re, $k, $mm, PREG_OFFSET_CAPTURE)) continue;
+        foreach ($mm[0] as [$hit, $pos]) {
+            if (preg_match('/\b' . $no . '\b/u', $hit)) continue;
+            if (preg_match('/\b' . $no . '\W+(?:\w+\W+){0,2}$/u', substr($k, 0, $pos))) continue;
+            return ['topic' => 'kili', 'why' => 'testo: "' . mb_substr(trim(preg_replace('/\s+/u', ' ', $hit)), 0, 80) . '"'];
+        }
+    }
+    if (preg_match('/\b(?:machame|lemosho|rongai|umbwe)\b|\bmarangu[ \t]+route\b|\b(?:route|via|rotta)[ \t]+marangu\b/u', $k, $m)) {
+        return ['topic' => 'kili', 'why' => 'via ' . $m[0]];
+    }
+    $kenyaRe = '/\b(?:ken[yi]a|masai mara|maasai mara|amboseli|tsavo|samburu)\b/u';
+    if (strpos($act, 'trek') !== false && !preg_match('/ken[yi]a|uganda|r[uw]anda|namibia|madagascar/u', $dest)) {
+        return ['topic' => 'kili', 'why' => 'attività: ' . mb_substr($act, 0, 60)];
+    }
+
+    // Kenya
+    if (preg_match('/\bken[yi]a\b/u', $form)) return ['topic' => 'kenya', 'why' => 'modulo: ' . mb_substr($form, 0, 60)];
+    $tzRe = '/\b(?:tan[zs]ania|serengeti|ngorongoro|tarangire|manyara|arusha|' . $kili . ')\b/u';
+    if (preg_match('/ken[yi]a|tan[zs]ania/u', $dest)) {
+        $ok = preg_match($kenyaRe, $dest) && !preg_match('/tan[zs]ania|' . $kili . '/u', $dest);
+        return $ok ? ['topic' => 'kenya', 'why' => 'destinazione: ' . mb_substr($dest, 0, 60)] : ['topic' => '', 'why' => ''];
+    }
+    // The page of the form ("Safari in Tanzania e mare a Zanzibar") is not what the client asks.
+    $c = $form !== '' ? str_replace($form, ' ', $t) : $t;
+    $c = preg_replace('/\bkenya airways\b|\bmount kenya\b|\bmonte kenya\b/u', ' ', $c);
+    // A sentence about a past trip: its Tanzania doesn't count, nor its Kenya when that is the only country there.
+    $c = preg_replace_callback('/[^.!?\n]+/u', function ($m) use ($tzRe) {
+        if (!preg_match('/\banni fa\b|\byears? ago\b|\bl\W?anno scorso\b|\blast year\b|\bgi[àa] (?:viaggiat|stat|fatt|visitat)|\balready (?:been|visited|done)\b/u', $m[0])) return $m[0];
+        $x = preg_replace($tzRe, ' ', $m[0]);
+        return $x === $m[0] ? ' ' : $x;
+    }, $c);
+    // "siamo già stati in Tanzania", "abbiamo fatto un safari in Kenya", "we have been to Kenya"
+    $c = preg_replace('/\b(?:stat[oaie]|fatto|visitato|visto|been to|visited)\b[^.;,!?\n]{0,40}?\b(?:ken[yi]a|tan[zs]ania)\b/u', ' ', $c);
+    $c = preg_replace('/\b' . $no . '\W+(?:\w+\W+){0,4}?(?:ken[yi]a|tan[zs]ania)\b/u', ' ', $c);
+    if (preg_match($kenyaRe, $c, $m) && !preg_match($tzRe, $c)) return ['topic' => 'kenya', 'why' => 'testo: "' . $m[0] . '"'];
+    return ['topic' => '', 'why' => ''];
+}
+
 /** Email domains of the agencies and their contacts (lower case). */
 function la_agency_domains(PDO $db): array {
     static $cache = null;
@@ -597,9 +669,20 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
 
     $out = ['decision' => 'hold', 'agent_id' => null, 'agent_name' => null, 'language' => $lg['lang'], 'lang_why' => $lg['why'],
             'it_origin' => $ito['it'] ? $ito['why'] : '', 'direct_tag' => $directTag, 'reason' => '', 'flags' => []];
-    if ($lg['group'] === '') $flags['language'] = $lg['why'];
+    // Trips with a seller of their own (Kilimanjaro trekking; Kenya for Italian clients) come before the language rules.
+    $tp = la_topic($lead);
+    $topic = $tp['topic'] === 'kenya' ? (($lg['group'] === 'it' || $ito['it']) ? 'kenya_it' : '') : $tp['topic'];
+    $own = $topic !== '' ? la_choose($topic, $ctx['sellers'], $ctx['loads'], $ctx['extra']) : ['seller' => null, 'reason' => ''];
+    if ($lg['group'] === '' && !$own['seller']) $flags['language'] = $lg['why'];
     if (!$flags) {
-        $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra'], $ito['it'] ? $ito['why'] : '');
+        if ($own['seller']) {
+            $c = ['seller' => $own['seller'], 'reason' => $own['reason'] . ' (' . $tp['why'] . ')' . ($topic === 'kenya_it' && $ito['it'] ? ' · ' . $ito['why'] : '')];
+        } else {
+            $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra'], $ito['it'] ? $ito['why'] : '');
+            if ($topic !== '' && $c['seller']) {
+                $c['reason'] = LA_TOPIC_LABELS[$topic] . ': ' . implode(' / ', la_pools()[$topic]) . ' in ferie / non disponibile · ' . $c['reason'];
+            }
+        }
         if ($c['seller']) {
             $out['decision'] = 'assign';
             $out['agent_id'] = (int)$c['seller']['agent_id'];
@@ -883,7 +966,7 @@ function la_backtest(PDO $db, int $months = 12, bool $all = false): array {
 
 /**
  * → ['mode', 'pools', 'sellers' => [{name, agent_id, agent_name, active, langs, leave_today, leave_until, error, today, d7,
- *    d30, agency_d7, open, open_direct}], 'next' => {it, en, other: {agent, reason}|null}, 'runs' => [last 8],
+ *    d30, agency_d7, open, open_direct}], 'next' => {it, en, other, kili, kenya_it: {agent, reason}|null}, 'runs' => [last 8],
  *    'proposals' => [staging_id => {decision, agent_id, agent, language, direct_tag, reason, flags, evaluated_at}],
  *    'accuracy' => {days, compared, same, held_then_approved, assigned_then_dismissed}].
  */
@@ -898,7 +981,7 @@ function la_status(PDO $db, int $days = 30): array {
                         'agency_d7' => $l['agency_d7'] ?? 0, 'open' => $l['open'] ?? 0, 'open_direct' => $l['open_direct'] ?? 0];
     }
     $next = [];
-    foreach (['it', 'en', 'other'] as $g) {
+    foreach (['it', 'en', 'other', 'kili', 'kenya_it'] as $g) {
         $c = la_choose($g, $sellers, $loads, []);
         $next[$g] = $c['seller'] ? ['agent' => $c['seller']['agent_name'], 'reason' => $c['reason']] : null;
     }
