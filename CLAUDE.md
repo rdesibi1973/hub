@@ -211,7 +211,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
   counted as sold, unless "Include provisional" (`?prov=1`). Left `_PROVISIONAL` for `_PROGRESS` (7 Dec 2026, Roberto) = still provisional
   until the folder gets DEPOSIT / BALANCE / PAID (`sales_prov_history()` / `sales_prov_pending()` from timeline / ck_events renames; so
   `sales_is_provisional()` / `sales_prov_sql()` take the PDO, else `$GLOBALS['db']`). Sale date = that payment tag's day (else the exit day,
-  else `confirmation_date`). A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()`; commission lines are not made
+  else `confirmation_date`). A new reader of sales figures uses `sales_period()` / `sales_rows()` / `sales_sold_sql()` and never drops
+  deactivated sellers (`agents.active = 0`): what they sold stays in rows and totals, "(inactive)" (13 Dec 2026); commission lines are not made
   for provisional (`cl_provisional_sync()` on folder renames, after `sales_prov_history($db, true)`, + nightly). Out of `_PROGRESS` toward a payment tag, a booking
   born provisional with nothing paid (or with no invoice) gets "Provisional proposed" (`sales_prov_hints()`: BackOffice Change to,
   Agent API `update_folder_status` / `rename_folder` warning) — a hint, never a refusal.

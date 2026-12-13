@@ -92,15 +92,15 @@ $lost->execute([$start, $end]);
 $lostCount = (int)$lost->fetchColumn();
 
 // ── Per-agent breakdown — sorted by total requests received ──────
-// total/comm by date_received, booked by sale date (may exceed total), provisional apart
+// total/comm by date_received, booked by sale date (may exceed total), provisional apart. Deactivated sellers too
+// (what they sold stays counted): agents with nothing in the period are dropped below.
 $byAgent = $db->prepare("
-    SELECT a.id, a.name,
+    SELECT a.id, IF(a.active = 1, a.name, CONCAT(a.name, ' (inactive)')) AS name,
            (SELECT COUNT(*) FROM requests r
              WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS total,
            (SELECT COALESCE(SUM(r.commission_usd),0) FROM requests r
              WHERE r.agent_id = a.id AND r.date_received BETWEEN ? AND ?) AS comm
     FROM agents a
-    WHERE a.active = 1
 ");
 $byAgent->execute([$start, $end, $start, $end]);
 $soldBy = array_map('count', sales_group($salesPer['sold'], fn($r) => (int)$r['agent_id']));

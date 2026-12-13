@@ -158,8 +158,10 @@ $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-// Agents for filter dropdown
-$agents = $db->query("SELECT * FROM agents WHERE active=1 ORDER BY name")->fetchAll();
+// Agents for filter dropdown: the active ones + whoever left but has requests (the Reports rows link here)
+$agents = $db->query("SELECT a.* FROM agents a WHERE a.active = 1 OR EXISTS (SELECT 1 FROM requests r WHERE r.agent_id = a.id)
+                      ORDER BY a.active DESC, a.name")->fetchAll();
+foreach ($agents as $i => $a) if (!$a['active']) $agents[$i]['name'] .= ' (inactive)';
 
 // Year range for filter
 $years = $db->query("SELECT DISTINCT YEAR(date_received) y FROM requests ORDER BY y DESC")->fetchAll(PDO::FETCH_COLUMN);

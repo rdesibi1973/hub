@@ -62,8 +62,14 @@ $allowed_sort = $is_history
 if (!in_array($sort, $allowed_sort)) $sort = 'total';
 $dir = ($dir === 'asc') ? 'asc' : 'desc';
 
-// ── All active agents ─────────────────────────────────────────────
-$all_agents = $db->query("SELECT * FROM agents WHERE active=1 ORDER BY name")->fetchAll();
+// ── Agents: the active ones + whoever left but has requests (Roberto, 13 Dec 2026) ──
+// What a deactivated seller sold stays in the tables and in every total; their row ("… (inactive)") is shown only
+// for periods where they have something.
+$all_agents = $db->query("SELECT a.* FROM agents a
+    WHERE a.active = 1 OR EXISTS (SELECT 1 FROM requests r WHERE r.agent_id = a.id)
+       OR EXISTS (SELECT 1 FROM requests_import i WHERE i.agent_id = a.id)
+    ORDER BY a.active DESC, a.name")->fetchAll();
+foreach ($all_agents as $i => $a) if (!$a['active']) $all_agents[$i]['name'] .= ' (inactive)';
 $agents = $agent_filter > 0
     ? array_filter($all_agents, fn($a) => (int)$a['id'] === $agent_filter)
     : $all_agents;
@@ -112,6 +118,8 @@ function buildSummary(PDO $db, string $from, string $to, array $agents, array $d
         $confirmed        = $s['n'];
         $sales_amount     = $s['sales'];
         $booked_pax       = $s['pax'];
+
+        if (!$ag['active'] && !$total && !$confirmed && !$p['n']) continue;   // left, nothing in this period
 
         $rate = $total > 0 ? round($confirmed / $total * 100, 1) : 0;
         $rows[] = [
@@ -247,7 +255,7 @@ function buildSummaryHistory(PDO $db, string $from, string $to, array $agents): 
 
 // ── Helper: sales by channel / agency (live table) ───────────────
 // Same rows as the Sales Amount KPI: Booked, confirmation_date in the period, not STAFF,
-// sellers = the agents of the table (active agents, or the one filtered) + unassigned.
+// sellers = the agents of the table (all with requests, also inactive, or the one filtered) + unassigned.
 // requests.channel: agency | direct | sb (migration 067); SB counts as direct, shown as a sub-row.
 // $date_col: confirmation_date (Sales Report: sale date, sales_service.php) or start_date (Travel Period — same trips as its table).
 // Provisional bookings: 'prov' (totals), 'network_prov' / 'channel_prov' per row, agencies[].prov_*; counted in the
@@ -379,6 +387,7 @@ if ($report_type === 'travel' && !$is_history) {
     foreach ($all_agents as $ag) {
         $aid = (int)$ag['id'];
         if ($agent_filter > 0 && $aid !== $agent_filter) continue;
+        if (!$ag['active'] && !isset($tp_by_agent[$aid])) continue;   // left, nothing in this period
         $tp_agent_rows[] = ['name'=>$ag['name']] + ($tp_by_agent[$aid] ?? $tp_blank);
     }
     // Unassigned
@@ -649,7 +658,10 @@ if ($report_type === 'team') {
             $rows[] = $row;
             foreach (['assigned','inquiry','quoted','hot','booked','lost','parked','sales','provisional','prov_sales','r_today','r_2d','r_7d'] as $k) $tot[$k] += $row[$k];
         };
-        foreach ($all_agents as $ag) $push((int)$ag['id'], $ag['name'], $by[(int)$ag['id']] ?? []);
+        foreach ($all_agents as $ag) {
+            if (!$ag['active'] && empty($by[(int)$ag['id']])) continue;   // left, nothing this year
+            $push((int)$ag['id'], $ag['name'], $by[(int)$ag['id']] ?? []);
+        }
         if (!empty($by[0])) $push(0, '— Unassigned —', $by[0]);   // requests with no agent
 
         usort($rows, fn($a,$b) => $b['assigned'] <=> $a['assigned']);

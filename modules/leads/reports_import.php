@@ -17,7 +17,9 @@ $years = $db->query("SELECT DISTINCT YEAR(date_received) y FROM requests_import 
 if (!$years) $years = [date('Y')];
 
 // ── All agents (include historical NULL ones from import) ─────────
-$all_agents     = $db->query("SELECT * FROM agents WHERE active=1 ORDER BY name")->fetchAll();
+$all_agents     = $db->query("SELECT a.* FROM agents a WHERE a.active = 1 OR EXISTS (SELECT 1 FROM requests_import i WHERE i.agent_id = a.id)
+                              ORDER BY a.active DESC, a.name")->fetchAll();
+foreach ($all_agents as $i => $a) if (!$a['active']) $all_agents[$i]['name'] .= ' (inactive)';   // who left stays filterable
 $all_agents_map = $db->query("SELECT * FROM agents")->fetchAll(PDO::FETCH_ASSOC);
 
 // ── Sort helpers ─────────────────────────────────────────────────
