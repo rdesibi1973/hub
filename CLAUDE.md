@@ -210,7 +210,9 @@ outdated — this file wins where they disagree (PHP version, local lint).
   direct-client leads in `lead_staging` (HubSpot Form / iBot, info@ mails added by Cowork as source `Email`) evaluated once each
   (`lead_autoassign`): first by trip (`la_topic()`, 13 Dec 2026: Kilimanjaro trekking → Nuru; Kenya without Tanzania, Italian client → Daniela), then IT → Nuru / Anderson / Asia, EN → Agustin (+ Nuru / Anderson on overflow / leave; EN from an Italian client,
   `la_italian_origin()` = .it / +39 / IT form / name / IP, → least loaded of the three, 30 Nov 2026), other → Agustin / Nuru /
-  Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto. Shadow until
+  Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto.
+  Per seller (14 Dec 2026, `lead_seller_rules`, `la_rules_save()`, "Edit" in the panel / Agent API `incoming_seller_rules`): share % (also from
+  a date), maximum in 7 days, pause — no fake leave; a new reader of "who is available" uses `la_can_take()`. Shadow until
   `LEAD_AUTOASSIGN_LIVE`; live = `bs_create_request()` as Approve. Approve / merge / dismiss call `la_record_outcome()` (shadow accuracy).
 - **Provisional is not sold** (6 Dec 2026; logic `modules/leads/includes/sales_service.php`, Agent API `sales_report`): a Booked request whose
   folder is `_PROVISIONAL` (or a GRP member without its own payment tag in a `_PROVISIONAL` group, or status `Provisional`) is shown apart, not

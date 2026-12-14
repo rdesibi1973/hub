@@ -31,7 +31,7 @@ without driving the web UI.
 | HTTPS only | Plain HTTP → 403. |
 | Rate limit | 60 calls/min → 429. |
 | Audit | Every call (including failures and dry-runs) → `agent_audit_log` (action, request_id, user, HTTP code, dry_run, payload, result, IP). |
-| Dry-run by default | `update_request`, `confirm_booking`, `send_booking_email`, `rollback_booking`, `rename_folder`, `reopen_cancelled`, `import_group_folder`, `move_group_folder`, `set_request_status`, `reassign_request`, `pipeline_move`, `cancel_invoice_payment`, `cancel_invoice`, `restore_invoice`, `update_folder_status`, `import_zoho_invoice`, `create_invoice`, `update_invoice`, `send_invoice_email`, `memo_delete`, `create_agency`, `update_agency`, `save_agency_contact`, `delete_agency_contact`, `mail_send`, `mail_move`, `ck_request_check`, `ck_set_owners`, `ck_findings_upsert`, `followup_scan`, `followup_update`, `followup_upsert`, `staff_mail_save_eml`, `staff_mail_reply`, `drafts_cleanup`, `folder_ids_backfill`, `folders_orphans` (memo), `archive_cancelled`, `set_commission_split`, `commission_backfill`, `server_file_to_dropbox` and `server_file_delete` (among others) do nothing unless the body has `"confirm": true`. |
+| Dry-run by default | `update_request`, `confirm_booking`, `send_booking_email`, `rollback_booking`, `rename_folder`, `reopen_cancelled`, `import_group_folder`, `move_group_folder`, `set_request_status`, `reassign_request`, `pipeline_move`, `cancel_invoice_payment`, `cancel_invoice`, `restore_invoice`, `update_folder_status`, `import_zoho_invoice`, `create_invoice`, `update_invoice`, `send_invoice_email`, `memo_delete`, `create_agency`, `update_agency`, `save_agency_contact`, `delete_agency_contact`, `mail_send`, `mail_move`, `ck_request_check`, `ck_set_owners`, `ck_findings_upsert`, `followup_scan`, `followup_update`, `followup_upsert`, `staff_mail_save_eml`, `staff_mail_reply`, `drafts_cleanup`, `folder_ids_backfill`, `folders_orphans` (memo), `archive_cancelled`, `set_commission_split`, `commission_backfill`, `incoming_seller_rules`, `server_file_to_dropbox` and `server_file_delete` (among others) do nothing unless the body has `"confirm": true`. |
 | No deletes | No delete endpoint (mail included), except `memo_delete`, which is soft (`deleted_at`, the row stays), and `server_file_delete` (a server backup already verified in Dropbox, for good). Undo a confirm with `rollback_booking` (or BackOffice → Rollback). |
 | Mailbox | The key also reads `info@` (`mail_*`): keep `api.txt` as private as the mailbox password. |
 
@@ -576,7 +576,12 @@ mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoas
   text, HubSpot `ip_country` Italy, a 3xx mobile without prefix (US numbers look the same) = 1 each) → the least loaded of Agustin / Nuru / Anderson, reason and signals in the
   proposal (`it_origin`); **other languages** → Agustin / Nuru / Anderson (translator / AI).
   Inside a pool: the seller with the fewest direct requests assigned in the last 7 days, then fewest open requests.
-  Leave = `leave_entries` today. Daniela only for Kenya, Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS` (`it`, `en`, `en_help`, `other`, `kili`, `kenya_it`).
+  Leave = `leave_entries` today.
+- **Per seller** (14 Dec 2026, table `lead_seller_rules`, "Edit" in the Seller load panel of Incoming, admin only, or
+  `incoming_seller_rules`): **share %** (default 100; 50 = about half the leads of a colleague at 100: the load compared is
+  (direct requests in 7 days + 1) ÷ share), also from a future date; **maximum in 7 days**; **pause** from / to. Paused or at the
+  maximum = as on leave, in every pool, trips included; nobody left → held. A pool of one seller (Kilimanjaro, Kenya) ignores the
+  share. Only the automatic assignment: a person can still give them a lead. Daniela only for Kenya, Roberto never. Weekends too. Pools: `LEAD_AUTOASSIGN_POOLS` (`it`, `en`, `en_help`, `other`, `kili`, `kenya_it`).
 - Language: the client's text (stop words), else the Italian / English form fields, else the email domain / +39; iBot uses
   the form fields first (the conversation holds the bot's questions). `"Eleonora Ongaro"` in the text → folder tag `EleonoraOngaro`.
 - **Held** (stays in Incoming, Roberto gets a mail): duplicate / same email on a request, agency (agency email domain,
@@ -604,10 +609,21 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=incoming_add" -d '{"customer_name":"An
 
 #### `incoming_assign_status` (GET)
 `days` (default 30, for the accuracy). → `{ok, mode (shadow|live), pools, sellers [{name, agent_id, agent_name, active, langs,
-leave_today, leave_until, error, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other, kili, kenya_it:
+leave_today, leave_until, error, share_pct, next_share_pct, next_share_from, max_7d, pause_from, pause_to, paused_today,
+capped, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other, kili, kenya_it:
 {agent, reason}|null}, runs [last 8 lead_autoassign_run rows], proposals {staging_id: {decision assign|hold, agent_id, agent,
 language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
 held_then_removed, assigned_then_removed}}`.
+
+#### `incoming_seller_rules` (POST)
+**Dry-run unless `"confirm": true`.** `agent_id`* (a seller of the pools) and at least one of: `share_pct` (10–100), `next_share_pct` +
+`next_share_from` (a share that starts by itself on that date), `max_7d` (≥ 1), `pause_from` / `pause_to` (both days included;
+without `pause_from` it starts today). Only the keys given change; `""` or `null` clears (share → 100).
+→ `{ok, agent, before, after, dry_run}`; **400** on invalid values or an agent outside the pools.
+
+```bash
+curl -sA "$UA" -H "$H" -X POST "$U?action=incoming_seller_rules" -d '{"agent_id":12,"next_share_pct":50,"next_share_from":"2027-01-01"}'   # dry run
+```
 
 #### `incoming_italian_backtest` (GET, read-only)
 `months` (default 12, ≤ 36), `all` (1 = every row, else the English ones). The language and Italian-client rules applied

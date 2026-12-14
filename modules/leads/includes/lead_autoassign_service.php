@@ -8,7 +8,9 @@
  *   la_evaluate()       rules for one lead → assign (seller + reason) or hold (flags: duplicate, agency, spam, …)
  *   la_detect_language()it / en / other from the free text, the form fields, the email domain / phone prefix
  *   la_topic()          Kilimanjaro trekking / Kenya from the form fields and the text
- *   la_pick()           seller in a pool with the lowest load (direct requests assigned in the last 7 days), not on leave
+ *   la_pick()           seller in a pool with the lowest load (direct requests assigned in the last 7 days ÷ share), not on
+ *                       leave / paused / at the weekly maximum
+ *   la_rules_save()     share %, weekly maximum and pause of a seller (14 Dec 2026; table lead_seller_rules)
  *   la_status()         page / API: mode, last runs, seller load, proposals per Incoming lead, shadow accuracy
  *   la_incoming_add()   a lead from a mail (Cowork reads info@) → lead_staging, source Email, waits for the job
  *   la_record_outcome() Incoming approve / merge / dismiss by a person → compared with the shadow proposal
@@ -25,6 +27,9 @@
  * By trip, before the language rules (Roberto, 13 Dec 2026; la_topic()): Kilimanjaro trekking, any language → Nuru;
  * Kenya from an Italian client (Italian text, or English + la_italian_origin()) → Daniela, not when Tanzania is asked too.
  * The seller of the trip on leave / inactive → the language rules.
+ * Per seller (Roberto, 14 Dec 2026; lead_seller_rules, no row = 100 %, no maximum, no pause): share % (50 = half the leads of a
+ * colleague at 100), also from a future date; maximum of direct requests in 7 days; pause from / to. Paused or at the
+ * maximum = as on leave, for every pool; nobody left → held. Only the automatic assignment: a person can still pick them.
  *
  * Requires the leads config.php (db()) and booking_service.php.
  */
@@ -58,7 +63,7 @@ const LA_FLAGS = [
     'name'          => 'Nome cliente non valido',
     'empty'         => 'Richiesta senza dati (destinazione, periodo, persone, testo)',
     'language'      => 'Lingua non riconosciuta',
-    'no_seller'     => 'Nessun venditore disponibile (ferie / non attivi)',
+    'no_seller'     => 'Nessun venditore disponibile (ferie / pausa / massimo settimanale / non attivi)',
     'create_failed' => 'Creazione della richiesta fallita',
 ];
 
@@ -181,6 +186,17 @@ function la_schema(PDO $db): void {
         error        VARCHAR(500) DEFAULT NULL,
         KEY idx_started (started_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $db->exec("CREATE TABLE IF NOT EXISTS lead_seller_rules (
+        agent_id        INT          NOT NULL PRIMARY KEY,
+        share_pct       INT          NOT NULL DEFAULT 100,
+        next_share_pct  INT          DEFAULT NULL,
+        next_share_from DATE         DEFAULT NULL,
+        max_7d          INT          DEFAULT NULL,
+        pause_from      DATE         DEFAULT NULL,
+        pause_to        DATE         DEFAULT NULL,
+        updated_at      DATETIME     DEFAULT NULL,
+        updated_by      VARCHAR(80)  DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 function la_live(): bool {
@@ -201,11 +217,86 @@ function la_hs_lib(): bool {
     return true;
 }
 
+// ── Share, weekly maximum, pause per seller ──────────────────────────────────
+
+const LA_RULE_DEFAULT = ['share_pct' => 100, 'next_share_pct' => null, 'next_share_from' => null, 'max_7d' => null,
+                         'pause_from' => null, 'pause_to' => null];
+const LA_SHARE_MIN = 10;   // less than this = a pause
+
+/** A lead_seller_rules row as it stands on $today: a next share already started is the share, a pause already over is gone. */
+function la_rule_on(?array $row, string $today): array {
+    $r = array_merge(LA_RULE_DEFAULT, array_intersect_key($row ?: [], LA_RULE_DEFAULT));
+    foreach (['share_pct', 'next_share_pct', 'max_7d'] as $k) if ($r[$k] !== null) $r[$k] = (int)$r[$k];
+    if ($r['next_share_pct'] !== null && $r['next_share_from'] !== null && $r['next_share_from'] <= $today) {
+        $r['share_pct'] = $r['next_share_pct'];
+        $r['next_share_pct'] = $r['next_share_from'] = null;
+    }
+    if ($r['pause_to'] !== null && $r['pause_to'] < $today) $r['pause_from'] = $r['pause_to'] = null;
+    return $r;
+}
+
+/**
+ * $cur (la_rule_on()) with the changes of $in: only the keys given, '' / null clears (share_pct → 100).
+ * → ['rule' => array, 'error' => string|null].
+ */
+function la_rule_merge(array $cur, array $in, string $today): array {
+    $bad = function (string $e) use ($cur) { return ['rule' => $cur, 'error' => $e]; };
+    $r = $cur;
+    foreach (array_keys(LA_RULE_DEFAULT) as $k) {
+        if (!array_key_exists($k, $in)) continue;
+        if ($in[$k] !== null && !is_scalar($in[$k])) return $bad("$k is not valid");
+        $v = trim((string)$in[$k]);
+        if ($v === '') { $r[$k] = LA_RULE_DEFAULT[$k]; continue; }
+        if (in_array($k, ['next_share_from', 'pause_from', 'pause_to'], true)) {
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return $bad("$k must be a date (YYYY-MM-DD)");
+            $r[$k] = $v;
+            continue;
+        }
+        if (!preg_match('/^\d{1,3}$/', $v)) return $bad("$k must be a whole number");
+        $r[$k] = (int)$v;
+    }
+    foreach (['share_pct', 'next_share_pct'] as $k) {
+        if ($r[$k] !== null && ($r[$k] < LA_SHARE_MIN || $r[$k] > 100)) return $bad('The share must be between ' . LA_SHARE_MIN . ' and 100 % (for no leads at all use the pause)');
+    }
+    if ($r['max_7d'] !== null && $r['max_7d'] < 1) return $bad('The maximum in 7 days must be at least 1 (for no leads at all use the pause)');
+    if (($r['next_share_pct'] === null) !== ($r['next_share_from'] === null)) return $bad('A future share needs both the % and the start date');
+    if ($r['pause_to'] !== null && $r['pause_from'] === null) $r['pause_from'] = $today;
+    if ($r['pause_from'] !== null && $r['pause_to'] === null) return $bad('The pause needs an end date');
+    if ($r['pause_from'] !== null && $r['pause_to'] < $r['pause_from']) return $bad('The pause ends before it starts');
+    if ($r['pause_to'] !== null && $r['pause_to'] < $today) return $bad('The pause is already over');
+    return ['rule' => la_rule_on($r, $today), 'error' => null];
+}
+
+/**
+ * Saves the rules of one seller of the pools ($in: share_pct, next_share_pct + next_share_from, max_7d, pause_from, pause_to;
+ * only the keys given change). Nothing written unless $confirm. → ['ok', 'error', 'agent', 'before', 'after'].
+ */
+function la_rules_save(PDO $db, int $agentId, array $in, string $by, bool $confirm): array {
+    la_schema($db);
+    $name = null;
+    foreach (la_sellers($db) as $s) if ($s['agent_id'] && $s['agent_id'] === $agentId) $name = $s['agent_name'];
+    if ($name === null) return ['ok' => false, 'error' => 'This agent is not a seller of the automatic assignment'];
+    $today = date('Y-m-d');
+    $st = $db->prepare("SELECT * FROM lead_seller_rules WHERE agent_id = ?");
+    $st->execute([$agentId]);
+    $before = la_rule_on($st->fetch(PDO::FETCH_ASSOC) ?: null, $today);
+    $m = la_rule_merge($before, $in, $today);
+    if ($m['error']) return ['ok' => false, 'error' => $m['error']];
+    $r = $m['rule'];
+    if ($confirm) {
+        $db->prepare("REPLACE INTO lead_seller_rules (agent_id, share_pct, next_share_pct, next_share_from, max_7d, pause_from, pause_to, updated_at, updated_by)
+                      VALUES (?,?,?,?,?,?,?,?,?)")
+           ->execute([$agentId, $r['share_pct'], $r['next_share_pct'], $r['next_share_from'], $r['max_7d'], $r['pause_from'], $r['pause_to'],
+                      date('Y-m-d H:i:s'), mb_substr($by, 0, 80)]);
+    }
+    return ['ok' => true, 'error' => null, 'agent' => $name, 'before' => $before, 'after' => $r];
+}
+
 // ── Sellers, leave, load ─────────────────────────────────────────────────────
 
 /**
  * Sellers of all pools: name => ['name', 'agent_id', 'agent_name', 'active', 'langs' => ['it', …], 'leave_today',
- * 'leave_until', 'error']. agents.name exact (case-insensitive), else "<name> …" when unique; LEAD_AUTOASSIGN_AGENT_IDS
+ * 'leave_until', 'error', + the rules of la_rule_on() and 'paused_today']. agents.name exact (case-insensitive), else "<name> …" when unique; LEAD_AUTOASSIGN_AGENT_IDS
  * (name => agent id) fixes a wrong match. Leave: leave_entries.employee_name the same way, today's date (EAT).
  */
 function la_sellers(PDO $db): array {
@@ -214,12 +305,16 @@ function la_sellers(PDO $db): array {
     foreach (la_pools() as $pool => $names) {
         foreach ($names as $n) {
             if (!isset($out[$n])) $out[$n] = ['name' => $n, 'agent_id' => null, 'agent_name' => null, 'active' => false,
-                                              'langs' => [], 'leave_today' => false, 'leave_until' => null, 'error' => null];
+                                              'langs' => [], 'leave_today' => false, 'leave_until' => null, 'error' => null]
+                                              + LA_RULE_DEFAULT + ['paused_today' => false];
             $lang = $pool === 'en_help' ? 'en (aiuto)' : $pool;
             if (!in_array($lang, $out[$n]['langs'], true)) $out[$n]['langs'][] = $lang;
         }
     }
     $today = date('Y-m-d');
+    la_schema($db);
+    $rules = [];
+    foreach ($db->query("SELECT * FROM lead_seller_rules")->fetchAll(PDO::FETCH_ASSOC) as $r) $rules[(int)$r['agent_id']] = $r;
     foreach ($out as $n => &$s) {
         if (isset($ids[$n])) {
             $st = $db->prepare("SELECT id, name, active FROM agents WHERE id = ?");
@@ -242,6 +337,8 @@ function la_sellers(PDO $db): array {
         } else {
             $s['error'] = $rows ? 'più agenti per "' . $n . '"' : 'nessun agente "' . $n . '"';
         }
+        $s = array_merge($s, la_rule_on($rules[(int)$s['agent_id']] ?? null, $today));
+        $s['paused_today'] = $s['pause_from'] !== null && $s['pause_from'] <= $today && $s['pause_to'] >= $today;
         try {
             $st = $db->prepare("SELECT MAX(end_date) FROM leave_entries
                                 WHERE (LOWER(TRIM(employee_name)) = LOWER(?) OR employee_name LIKE ?) AND start_date <= ? AND end_date >= ?");
@@ -294,30 +391,53 @@ function la_loads(PDO $db, array $agentIds): array {
     return $out;
 }
 
+/** Direct requests of the last 7 days + what this run already gave. */
+function la_load7(array $s, array $loads, array $extra): int {
+    return (int)($loads[$s['agent_id']]['d7'] ?? 0) + (int)($extra[$s['agent_id']] ?? 0);
+}
+
+/** At the weekly maximum (max_7d). */
+function la_capped(array $s, array $loads, array $extra): bool {
+    return ($s['max_7d'] ?? null) !== null && la_load7($s, $loads, $extra) >= (int)$s['max_7d'];
+}
+
+/** Known, active, not on leave, not paused, below the weekly maximum. */
+function la_can_take(?array $s, array $loads, array $extra): bool {
+    return $s && $s['agent_id'] && $s['active'] && !$s['leave_today'] && empty($s['paused_today']) && !la_capped($s, $loads, $extra);
+}
+
+/** Share as a factor: 1 = 100 %. */
+function la_share(array $s): float {
+    return max(LA_SHARE_MIN, (int)($s['share_pct'] ?? 100)) / 100;
+}
+
+/** "Asia" / "Asia (quota 50%)" for the reasons. */
+function la_seller_label(array $s): string {
+    return $s['name'] . ((int)($s['share_pct'] ?? 100) !== 100 ? ' (quota ' . (int)$s['share_pct'] . '%)' : '');
+}
+
 /**
- * The seller of $names with the lowest load: direct requests of the last 7 days (+ what this run already gave),
- * then open requests, then name. Skips unknown / inactive / on leave. null when nobody is available.
+ * The seller of $names with the lowest load: (direct requests of the last 7 days + what this run already gave + the new
+ * one) ÷ share, then open requests, then name. With every share at 100 % = the fewest requests. null when nobody is available.
  */
 function la_pick(array $names, array $sellers, array $loads, array $extra): ?array {
     $best = null; $bestKey = null;
     foreach ($names as $n) {
         $s = $sellers[$n] ?? null;
-        if (!$s || !$s['agent_id'] || !$s['active'] || $s['leave_today']) continue;
-        $l = $loads[$s['agent_id']] ?? ['d7' => 0, 'open' => 0];
-        $key = [(int)$l['d7'] + (int)($extra[$s['agent_id']] ?? 0), (int)$l['open'], $n];
-        if ($bestKey === null || $key < $bestKey) { $bestKey = $key; $best = $s + ['load' => $key[0], 'open' => $key[1]]; }
+        if (!la_can_take($s, $loads, $extra)) continue;
+        $load = la_load7($s, $loads, $extra);
+        $open = (int)($loads[$s['agent_id']]['open'] ?? 0);
+        $key = [round(($load + 1) / la_share($s), 4), $open, $n];
+        if ($bestKey === null || $key < $bestKey) { $bestKey = $key; $best = $s + ['load' => $load, 'open' => $open]; }
     }
     return $best;
 }
 
 /** Available sellers of a pool (names). */
-function la_available(array $names, array $sellers): array {
-    $out = [];
-    foreach ($names as $n) {
-        $s = $sellers[$n] ?? null;
-        if ($s && $s['agent_id'] && $s['active'] && !$s['leave_today']) $out[] = $n;
-    }
-    return $out;
+function la_available(array $names, array $sellers, array $loads, array $extra): array {
+    return array_values(array_filter($names, function ($n) use ($sellers, $loads, $extra) {
+        return la_can_take($sellers[$n] ?? null, $loads, $extra);
+    }));
 }
 
 /**
@@ -331,40 +451,37 @@ function la_choose(string $group, array $sellers, array $loads, array $extra, st
         $s = la_pick($pools[$group], $sellers, $loads, $extra);
         return ['seller' => $s, 'reason' => $s ? LA_TOPIC_LABELS[$group] . " → {$s['name']}, carico 7 gg {$s['load']}" : ''];
     }
-    $load = function ($n) use ($sellers, $loads, $extra) {
-        $id = $sellers[$n]['agent_id'];
-        return (int)($loads[$id]['d7'] ?? 0) + (int)($extra[$id] ?? 0);
-    };
+    $load = function ($n) use ($sellers, $loads, $extra) { return la_load7($sellers[$n], $loads, $extra) / la_share($sellers[$n]); };
     if ($group === 'en' && $itOrigin !== '') {
-        $names = la_available(array_values(array_unique(array_merge($pools['en'], $pools['en_help']))), $sellers);
+        $names = la_available(array_values(array_unique(array_merge($pools['en'], $pools['en_help']))), $sellers, $loads, $extra);
         $s = la_pick($names, $sellers, $loads, $extra);
         return ['seller' => $s, 'reason' => $s ? sprintf('inglese, cliente italiano (%s) → %s, il meno carico fra %s (7 gg %d, aperte %d)',
-                                                        $itOrigin, $s['name'], implode(' / ', $names), $s['load'], $s['open']) : ''];
+                                                        $itOrigin, la_seller_label($s), implode(' / ', $names), $s['load'], $s['open']) : ''];
     }
     if ($group === 'en') {
-        $main = la_available($pools['en'], $sellers);
-        $help = la_available($pools['en_help'], $sellers);
+        $main = la_available($pools['en'], $sellers, $loads, $extra);
+        $help = la_available($pools['en_help'], $sellers, $loads, $extra);
         if (!$main) {
             $s = la_pick($help, $sellers, $loads, $extra);
             $who = implode(' / ', $pools['en']);
-            return ['seller' => $s, 'reason' => $s ? "inglese: $who in ferie / non disponibile → {$s['name']}, carico 7 gg {$s['load']}" : ''];
+            return ['seller' => $s, 'reason' => $s ? "inglese: $who in ferie / non disponibile → " . la_seller_label($s) . ", carico 7 gg {$s['load']}" : ''];
         }
         $m = la_pick($main, $sellers, $loads, $extra);
         if ($help) {
             $avg = array_sum(array_map($load, $help)) / count($help);
-            if ($m['load'] > LA_OVERFLOW_RATIO * $avg + LA_OVERFLOW_MARGIN) {
+            if ($load($m['name']) > LA_OVERFLOW_RATIO * $avg + LA_OVERFLOW_MARGIN) {
                 $s = la_pick($help, $sellers, $loads, $extra);
                 return ['seller' => $s, 'reason' => sprintf('inglese: %s ha %d richieste dirette in 7 gg, gli aiuti in media %.1f → %s (%d)',
-                                                             $m['name'], $m['load'], $avg, $s['name'], $s['load'])];
+                                                             la_seller_label($m), $m['load'], $avg, la_seller_label($s), $s['load'])];
             }
         }
-        return ['seller' => $m, 'reason' => "inglese → {$m['name']}, carico 7 gg {$m['load']}"];
+        return ['seller' => $m, 'reason' => 'inglese → ' . la_seller_label($m) . ", carico 7 gg {$m['load']}"];
     }
     $names = $group === 'it' ? $pools['it'] : $pools['other'];
     $s = la_pick($names, $sellers, $loads, $extra);
     if (!$s) return ['seller' => null, 'reason' => ''];
     $label = $group === 'it' ? 'italiano' : 'altra lingua (serve traduttore / AI)';
-    return ['seller' => $s, 'reason' => "$label → {$s['name']}, il meno carico (7 gg {$s['load']}, aperte {$s['open']})"];
+    return ['seller' => $s, 'reason' => "$label → " . la_seller_label($s) . ", il meno carico (7 gg {$s['load']}, aperte {$s['open']})"];
 }
 
 // ── Reading the lead ─────────────────────────────────────────────────────────
@@ -965,8 +1082,8 @@ function la_backtest(PDO $db, int $months = 12, bool $all = false): array {
 }
 
 /**
- * → ['mode', 'pools', 'sellers' => [{name, agent_id, agent_name, active, langs, leave_today, leave_until, error, today, d7,
- *    d30, agency_d7, open, open_direct}], 'next' => {it, en, other, kili, kenya_it: {agent, reason}|null}, 'runs' => [last 8],
+ * → ['mode', 'pools', 'sellers' => [{name, agent_id, agent_name, active, langs, leave_today, leave_until, error, share_pct,
+ *    next_share_pct, next_share_from, max_7d, pause_from, pause_to, paused_today, capped, today, d7, d30, agency_d7, open, open_direct}], 'next' => {it, en, other, kili, kenya_it: {agent, reason}|null}, 'runs' => [last 8],
  *    'proposals' => [staging_id => {decision, agent_id, agent, language, direct_tag, reason, flags, evaluated_at}],
  *    'accuracy' => {days, compared, same, held_then_approved, assigned_then_dismissed}].
  */
@@ -978,7 +1095,7 @@ function la_status(PDO $db, int $days = 30): array {
     foreach ($sellers as $s) {
         $l = $s['agent_id'] ? ($loads[$s['agent_id']] ?? []) : [];
         $list[] = $s + ['today' => $l['today'] ?? 0, 'd7' => $l['d7'] ?? 0, 'd30' => $l['d30'] ?? 0,
-                        'agency_d7' => $l['agency_d7'] ?? 0, 'open' => $l['open'] ?? 0, 'open_direct' => $l['open_direct'] ?? 0];
+                        'capped' => $s['agent_id'] && la_capped($s, $loads, []), 'agency_d7' => $l['agency_d7'] ?? 0, 'open' => $l['open'] ?? 0, 'open_direct' => $l['open_direct'] ?? 0];
     }
     $next = [];
     foreach (['it', 'en', 'other', 'kili', 'kenya_it'] as $g) {

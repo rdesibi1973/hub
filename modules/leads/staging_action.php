@@ -122,6 +122,22 @@ if ($action === 'autoassign_run') {
     exit;
 }
 
+// Seller load panel "Edit" (admin): share %, maximum in 7 days and pause of one seller.
+if ($action === 'seller_rules_save') {
+    ob_start();
+    $out = ['ok' => false, 'error' => 'Admins only.'];
+    if (($currentUser['role_name'] ?? '') === 'admin') {
+        try {
+            $out = la_rules_save($db, (int)($_POST['agent_id'] ?? 0), array_intersect_key($_POST, LA_RULE_DEFAULT),
+                                 (string)($currentUser['username'] ?? ''), true);
+        } catch (Throwable $e) { $out = ['ok' => false, 'error' => 'Not saved: ' . $e->getMessage()]; }
+    }
+    ob_end_clean();
+    header('Content-Type: application/json');
+    echo json_encode($out, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 if (!$stagingId) { flash('Invalid request.','error'); header('Location: staging.php'); exit; }

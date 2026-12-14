@@ -4865,6 +4865,18 @@ try {
         agent_out(['ok' => true] + la_status($db, max(1, min(180, (int)($in['days'] ?? 30)))));
     }
 
+    // Share % (now / from a date), maximum in 7 days and pause of one seller of the automatic assignment.
+    case 'incoming_seller_rules': {
+        agent_require_method('POST');
+        require_once __DIR__ . '/includes/lead_autoassign_service.php';
+        $set = array_intersect_key($in, LA_RULE_DEFAULT);
+        if (!$set) agent_fail('Nothing to change: give ' . implode(', ', array_keys(LA_RULE_DEFAULT)), 400);
+        $res = la_rules_save($db, (int)($in['agent_id'] ?? 0), $set, (string)$agentUser['username'], !empty($in['confirm']));
+        if (!$res['ok']) agent_fail($res['error'], 400);
+        agent_out($res + ['dry_run' => empty($in['confirm'])]
+                  + (empty($in['confirm']) ? ['message' => 'Dry run — nothing written. Resend with "confirm": true.'] : []));
+    }
+
     // Read-only: language / Italian-client rules applied to past direct requests (no names of fields beyond the email domain).
     case 'incoming_italian_backtest': {
         require_once __DIR__ . '/includes/lead_autoassign_service.php';
@@ -5087,7 +5099,7 @@ try {
             'commissions_ledger', 'commissions_monthly', 'commission_beneficiaries', 'commission_beneficiary_save', 'commission_settings', 'commission_set', 'commission_approve',
             'commission_fixed_postpone', 'commission_line_add', 'commission_payment_add', 'commission_payment_cancel', 'commission_network_backfill',
             'commission_seller_backfill',
-            'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_italian_backtest',
+            'incoming_add', 'incoming_assign_status', 'incoming_assign_run', 'incoming_seller_rules', 'incoming_italian_backtest',
             'server_file_to_dropbox', 'server_file_to_dropbox_status', 'server_file_delete',
         ]]);
     }

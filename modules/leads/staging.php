@@ -113,6 +113,16 @@ include 'includes/header.php';
 .la-next{margin-top:12px;font-size:.78rem;color:#444;display:flex;gap:16px;flex-wrap:wrap;}
 .la-note{margin-top:8px;font-size:.74rem;color:#6B7280;line-height:1.5;}
 .la-btn{border:none;border-radius:6px;padding:6px 13px;font-size:.75rem;font-weight:700;cursor:pointer;background:#059669;color:#fff;}
+.la-link{background:none;border:none;padding:0 0 0 6px;color:#0062B1;font-size:.74rem;font-weight:700;cursor:pointer;}
+.la-table tr.la-edit{display:none;}
+.la-table tr.la-edit.open{display:table-row;}
+.la-table tr.la-edit td{background:#F7FBF9;padding:12px 14px;}
+.la-form{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end;}
+.la-form fieldset{border:none;padding:0;margin:0;}
+.la-form legend{font-size:.7rem;font-weight:700;color:#065F46;padding:0;margin-bottom:4px;}
+.la-form input{width:auto;padding:5px 7px;border:1px solid #D1D5DB;border-radius:6px;font-size:.78rem;font-family:inherit;}
+.la-form input[type=number]{width:64px;text-align:right;}
+.la-err{color:#C0211B;font-size:.76rem;margin-top:8px;}
 .la-btn:disabled{opacity:.6;cursor:default;}
 .auto-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:.68rem;font-weight:700;white-space:nowrap;}
 .auto-assign{background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;}
@@ -258,11 +268,14 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
         <th class="num">Direct 30 days</th>
         <th class="num" title="Agency requests assigned in the last 7 days">Agency 7 days</th>
         <th class="num" title="Open requests (all channels): not Booked, Lost, Cancelled or Parked">Open</th>
+        <th class="num" title="Share of the leads: 50% = half of a colleague at 100%">Share</th>
+        <th class="num" title="Maximum direct requests in 7 days: at the maximum the seller gets no more">Max 7 days</th>
         <th>Status</th>
       </tr></thead>
       <tbody>
-      <?php foreach ($la['sellers'] as $s):
-          $off = !$s['agent_id'] || !$s['active'] || $s['leave_today']; ?>
+      <?php $laAdmin = ($currentUser['role_name'] ?? '') === 'admin';
+      foreach ($la['sellers'] as $s):
+          $off = !$s['agent_id'] || !$s['active'] || $s['leave_today'] || $s['paused_today'] || $s['capped']; ?>
         <tr class="<?= $off ? 'off' : '' ?>">
           <td><strong><?= h($s['agent_name'] ?: $s['name']) ?></strong></td>
           <td><?php foreach ($s['langs'] as $lg): ?><span class="la-lang"><?= h($langLabel[$lg] ?? $lg) ?></span><?php endforeach; ?></td>
@@ -271,13 +284,39 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
           <td class="num"><?= (int)$s['d30'] ?></td>
           <td class="num"><?= (int)$s['agency_d7'] ?></td>
           <td class="num"><?= (int)$s['open'] ?></td>
+          <td class="num" style="white-space:nowrap"><?= $s['share_pct'] !== 100 ? '<strong>' . (int)$s['share_pct'] . '%</strong>' : '100%' ?>
+            <?php if ($s['next_share_from']): ?><div class="la-sub"><?= (int)$s['next_share_pct'] ?>% from <?= h(date('d M Y', strtotime($s['next_share_from']))) ?></div><?php endif; ?></td>
+          <td class="num"><?= $s['max_7d'] !== null ? (int)$s['max_7d'] : '—' ?></td>
           <td>
             <?php if ($s['error']): ?><span style="color:#C0211B"><?= h($s['error']) ?></span>
             <?php elseif (!$s['active']): ?>Inactive
             <?php elseif ($s['leave_today']): ?><span class="la-leave">On leave until <?= h(date('d M', strtotime($s['leave_until']))) ?></span>
+            <?php elseif ($s['paused_today']): ?><span class="la-leave">Paused until <?= h(date('d M', strtotime($s['pause_to']))) ?></span>
+            <?php elseif ($s['capped']): ?><span class="la-leave">At the 7-day maximum</span>
             <?php else: ?><span style="color:#059669">Available</span><?php endif; ?>
+            <?php if ($s['pause_from'] && !$s['paused_today']): ?><div class="la-sub">Pause <?= h(date('d M', strtotime($s['pause_from']))) ?> – <?= h(date('d M', strtotime($s['pause_to']))) ?></div><?php endif; ?>
+            <?php if ($laAdmin && $s['agent_id']): ?><button type="button" class="la-link" onclick="laEdit(<?= (int)$s['agent_id'] ?>)">Edit</button><?php endif; ?>
           </td>
         </tr>
+        <?php if ($laAdmin && $s['agent_id']): ?>
+        <tr class="la-edit" id="laEdit<?= (int)$s['agent_id'] ?>"><td colspan="10">
+          <form class="la-form" onsubmit="return laSaveRules(this)">
+            <input type="hidden" name="agent_id" value="<?= (int)$s['agent_id'] ?>">
+            <fieldset><legend>Share now</legend>
+              <input type="number" name="share_pct" min="<?= LA_SHARE_MIN ?>" max="100" required value="<?= (int)$s['share_pct'] ?>" aria-label="Share now, %"> %</fieldset>
+            <fieldset><legend>Then, from a date (optional)</legend>
+              <input type="number" name="next_share_pct" min="<?= LA_SHARE_MIN ?>" max="100" value="<?= h((string)$s['next_share_pct']) ?>" aria-label="Future share, %"> % from
+              <input type="date" name="next_share_from" value="<?= h((string)$s['next_share_from']) ?>" aria-label="Future share from"></fieldset>
+            <fieldset><legend>Maximum in 7 days (empty = none)</legend>
+              <input type="number" name="max_7d" min="1" max="999" value="<?= h((string)$s['max_7d']) ?>" aria-label="Maximum direct requests in 7 days"></fieldset>
+            <fieldset><legend>Pause: no new leads (both days included)</legend>
+              <input type="date" name="pause_from" value="<?= h((string)$s['pause_from']) ?>" aria-label="Pause from"> –
+              <input type="date" name="pause_to" value="<?= h((string)$s['pause_to']) ?>" aria-label="Pause to"></fieldset>
+            <button type="submit" class="la-btn">Save</button>
+          </form>
+          <div class="la-err" role="alert"></div>
+        </td></tr>
+        <?php endif; ?>
       <?php endforeach; ?>
       </tbody>
     </table>
@@ -294,11 +333,13 @@ select:focus,input:focus{outline:none;border-color:#C0211B;box-shadow:0 0 0 2px 
     </div>
     <div class="la-note">
       Rules: Kilimanjaro trekking → <?= h(implode(' / ', $la['pools']['kili'])) ?>; Kenya (without Tanzania) from Italian clients →
-      <?= h(implode(' / ', $la['pools']['kenya_it'])) ?>; on leave → the rules by language. Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
-      (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is on leave;
+      <?= h(implode(' / ', $la['pools']['kenya_it'])) ?>; on leave, paused or at the maximum → the rules by language. Italian → <?= h(implode(' / ', $la['pools']['it'])) ?>; English → <?= h(implode(' / ', $la['pools']['en'])) ?>
+      (<?= h(implode(' / ', $la['pools']['en_help'])) ?> help when he has many more or is not available;
       Italian clients writing in English — email .it, +39, Italian form, name, IP — go to the least loaded of
       <?= h(implode(' / ', array_unique(array_merge($la['pools']['en'], $la['pools']['en_help'])))) ?>);
       other languages → <?= h(implode(' / ', $la['pools']['other'])) ?>. Agencies, spam, duplicates and unclear leads stay here and Roberto gets a mail.
+      <br>The lead goes to the fewest direct requests in 7 days, weighed by the share: 50% = about half the leads of a colleague at 100%.
+      A trip with one seller only (Kilimanjaro, Kenya) ignores the share, not the maximum or the pause. Leads assigned by hand are never blocked.
       <?php if ($la['mode'] === 'shadow'): ?>
         <br><b>Shadow mode</b>: the job creates nothing, it only proposes (column "Auto").
         <?php if (!empty($acc['compared'])): ?>
@@ -586,6 +627,19 @@ function laToggle(force) {
   try { localStorage.setItem('laPanelOpen', open ? '1' : '0'); } catch (e) {}
 }
 try { if (localStorage.getItem('laPanelOpen') === '0') laToggle(false); } catch (e) {}
+// Share / weekly maximum / pause of a seller (admin): la_rules_save() through staging_action.php.
+function laEdit(id) { document.getElementById('laEdit' + id).classList.toggle('open'); }
+function laSaveRules(form) {
+  const btn = form.querySelector('button'), err = form.parentNode.querySelector('.la-err');
+  const body = new URLSearchParams(new FormData(form));
+  body.set('action', 'seller_rules_save');
+  btn.disabled = true; err.textContent = '';
+  fetch('staging_action.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
+    .then(r => r.json())
+    .then(j => { if (!j.ok) throw new Error(j.error || 'Not saved'); location.reload(); })
+    .catch(e => { err.textContent = e.message; btn.disabled = false; });
+  return false;
+}
 function laRunNow(btn) {
   btn.disabled = true; btn.textContent = 'Running…';
   fetch('staging_action.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
