@@ -59,9 +59,8 @@ then with `"confirm": true`. A 409 "already in Incoming / already handled" → s
 The job runs every hour at minute 10: Italian → Nuru / Anderson / Asia, English → Agustin (Nuru / Anderson when he has many
 more or is on leave; an Italian client writing in English → the least loaded of Agustin / Nuru / Anderson: the job
 recognises them from the email / phone / name, so `language` stays the language the mail is written in), other languages →
-Agustin / Nuru / Anderson. In **shadow mode** it only proposes (column "Auto" in
-Incoming) and Roberto approves; once live it creates the request and notifies the seller. Never `create_request` for a lead
-you put in Incoming.
+Agustin / Nuru / Anderson. It creates the request and notifies the seller; doubtful leads (duplicate, agency, spam,
+unclear) stay in Incoming and Roberto gets a mail. Never `create_request` for a lead you put in Incoming.
 
 ## 5. Whole inbox — only when Roberto asks ("controlla tu info@")
 
