@@ -868,6 +868,7 @@ function hs_ensure_table(PDO $db): void {
         raw_data        JSON          DEFAULT NULL,
         dup_flag        ENUM('clean','possible','definite') NOT NULL DEFAULT 'clean',
         dup_refs        JSON          DEFAULT NULL,
+        stuck_alerted_at DATETIME     DEFAULT NULL,
         UNIQUE KEY uk_hubspot (hubspot_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }

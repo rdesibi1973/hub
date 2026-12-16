@@ -17,7 +17,9 @@
  *
  * Shadow mode until LEAD_AUTOASSIGN_LIVE (includes/config.php): the job only records what it would do and mails
  * Roberto; nothing is created. Live: bs_create_request() as the Approve button (channel direct, agent notified).
- * Every lead is evaluated once (lead_autoassign.staging_id); a held lead stays in Incoming for a person.
+ * Every lead is evaluated once (lead_autoassign.lead_key = LA_KEY_SQL, never staging_id: those ids come back); a held lead
+ * stays in Incoming for a person. Exception: a shadow "assign" nobody acted on is evaluated again once live (16 Dec 2026).
+ * Live, a lead still in Incoming after LA_STUCK_HOURS without a "hold" is mailed once (lead_staging.stuck_alerted_at).
  *
  * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia; English → Agustin, Nuru and Anderson help when he
  * has many more than them or is on leave; English from an Italian client (la_italian_origin(): email .it, +39, Italian
@@ -37,6 +39,13 @@
 require_once __DIR__ . '/booking_service.php';
 
 const LA_PAGE_URL = 'https://hub.savannahexplorers.com/modules/leads/staging.php';
+
+/**
+ * Stable identity of a lead (lead_autoassign.lead_key), for a query with lead_staging aliased "s". lead_staging.id is NOT
+ * one: handled rows are deleted and the ids come back, so a new lead would find the evaluation of an old one.
+ */
+const LA_KEY_SQL = "COALESCE(NULLIF(s.hubspot_id, ''), CONCAT('s', s.id, '_', DATE_FORMAT(s.created_at, '%Y%m%d%H%i%s')))";
+const LA_STUCK_HOURS = 2;
 
 /** Seller pools (agents.name). LEAD_AUTOASSIGN_POOLS in includes/config.php replaces them (same keys). */
 const LA_POOLS_DEFAULT = [
@@ -168,7 +177,8 @@ function la_schema(PDO $db): void {
         outcome_agent_id   INT          DEFAULT NULL,
         outcome_request_id INT          DEFAULT NULL,
         outcome_at         DATETIME     DEFAULT NULL,
-        UNIQUE KEY uk_staging (staging_id),
+        UNIQUE KEY uk_lead_key (lead_key),
+        KEY idx_staging (staging_id),
         KEY idx_eval (evaluated_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $db->exec("CREATE TABLE IF NOT EXISTS lead_autoassign_run (
@@ -901,11 +911,20 @@ function la_run(PDO $db, array $opt = []): array {
 
         $sellers = la_sellers($db);
         $ctx = ['sellers' => $sellers, 'loads' => la_loads($db, array_column($sellers, 'agent_id')), 'extra' => []];
-        $rows = $db->query("SELECT s.* FROM lead_staging s LEFT JOIN lead_autoassign la ON la.staging_id = s.id
-                            WHERE la.id IS NULL ORDER BY s.created_at, s.id LIMIT " . LA_BATCH)->fetchAll(PDO::FETCH_ASSOC);
+        // Never evaluated, or (live) proposed in shadow mode and still waiting. A shadow "hold" stays held: a person looks at it.
+        $again = $mode === 'live' ? "OR (la.mode = 'shadow' AND la.decision = 'assign' AND la.outcome IS NULL)" : '';
+        $rows = $db->query("SELECT s.*, " . LA_KEY_SQL . " AS la_key
+                            FROM lead_staging s LEFT JOIN lead_autoassign la ON la.lead_key = " . LA_KEY_SQL . "
+                            WHERE la.id IS NULL $again ORDER BY s.created_at, s.id LIMIT " . LA_BATCH)->fetchAll(PDO::FETCH_ASSOC);
         $ins = $db->prepare("INSERT INTO lead_autoassign (staging_id, lead_key, customer_name, email, source, run_id, evaluated_at, mode,
                                  decision, agent_id, language, direct_tag, reason, flags, request_id, outcome, outcome_agent_id, outcome_request_id, outcome_at)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                             ON DUPLICATE KEY UPDATE staging_id = VALUES(staging_id), customer_name = VALUES(customer_name),
+                                 email = VALUES(email), source = VALUES(source), run_id = VALUES(run_id), evaluated_at = VALUES(evaluated_at),
+                                 mode = VALUES(mode), decision = VALUES(decision), agent_id = VALUES(agent_id), language = VALUES(language),
+                                 direct_tag = VALUES(direct_tag), reason = VALUES(reason), flags = VALUES(flags), request_id = VALUES(request_id),
+                                 outcome = VALUES(outcome), outcome_agent_id = VALUES(outcome_agent_id),
+                                 outcome_request_id = VALUES(outcome_request_id), outcome_at = VALUES(outcome_at), alerted_at = NULL");
         $assigned = 0; $held = 0;
         foreach ($rows as $lead) {
             $raw = json_decode((string)($lead['raw_data'] ?? ''), true);
@@ -914,6 +933,7 @@ function la_run(PDO $db, array $opt = []): array {
             if ($ev['decision'] === 'assign') {
                 $ctx['extra'][$ev['agent_id']] = ($ctx['extra'][$ev['agent_id']] ?? 0) + 1;
                 if ($mode === 'live' && !$dry) {
+                    // Deletes the lead from Incoming before the row below is written: if that write fails, no second request.
                     $c = la_create($db, $lead, $ev);
                     if ($c['ok']) {
                         $rid = $c['request_id']; $outcome = 'auto';
@@ -932,7 +952,7 @@ function la_run(PDO $db, array $opt = []): array {
                                  'flags' => array_keys($ev['flags']), 'reason' => $ev['reason'], 'request_id' => $rid];
             if ($dry) continue;
             $now = date('Y-m-d H:i:s');
-            $ins->execute([(int)$lead['id'], $lead['hubspot_id'] ?: ('s' . $lead['id']), mb_substr((string)$lead['customer_name'], 0, 200),
+            $ins->execute([(int)$lead['id'], $lead['la_key'], mb_substr((string)$lead['customer_name'], 0, 200),
                            $lead['email'] ? mb_substr((string)$lead['email'], 0, 200) : null, $lead['source'], $out['run_id'], $now, $mode,
                            $ev['decision'], $ev['agent_id'], $ev['language'] ?: null, $ev['direct_tag'] ?: null, $ev['reason'],
                            $ev['flags'] ? json_encode($ev['flags'], JSON_UNESCAPED_UNICODE) : null, $rid,
@@ -973,8 +993,22 @@ function la_alert_to(PDO $db): array {
 }
 
 /**
- * One mail per run when there is something new: held leads (to look at), and the shadow proposals / live assignments
- * not mailed yet; a HubSpot sync error only when the run before synced fine. → 1 if a mail was sent.
+ * Leads waiting in Incoming for more than LA_STUCK_HOURS that the job neither assigned nor held (held ones were mailed),
+ * not mailed yet. Live only: in shadow mode every lead waits for a person. created_at = NOW() of an EAT session, as date().
+ */
+function la_stuck(PDO $db): array {
+    if (!la_live()) return [];
+    $st = $db->prepare("SELECT s.id, s.customer_name, s.email, s.source, s.created_at
+                        FROM lead_staging s LEFT JOIN lead_autoassign la ON la.lead_key = " . LA_KEY_SQL . " AND la.decision = 'hold'
+                        WHERE la.id IS NULL AND s.stuck_alerted_at IS NULL AND s.created_at < ? ORDER BY s.created_at, s.id");
+    $st->execute([date('Y-m-d H:i:s', time() - LA_STUCK_HOURS * 3600)]);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * One mail per run when there is something new: held leads (to look at), the shadow proposals / live assignments
+ * not mailed yet, and the leads left behind (la_stuck()); a HubSpot sync error only when the run before synced fine.
+ * → 1 if a mail was sent.
  */
 function la_alert(PDO $db, array $run): int {
     $rows = $db->query("SELECT la.*, a.name AS agent_name FROM lead_autoassign la LEFT JOIN agents a ON a.id = la.agent_id
@@ -986,7 +1020,8 @@ function la_alert(PDO $db, array $run): int {
         $prev = $st->fetch(PDO::FETCH_ASSOC);
         if (!$prev || $prev['sync_error'] === null) $syncErr = (string)$run['sync_error'];
     }
-    if (!$rows && $syncErr === '') return 0;
+    $stuck = la_stuck($db);
+    if (!$rows && !$stuck && $syncErr === '') return 0;
 
     $hold = []; $assign = [];
     foreach ($rows as $r) { if ($r['decision'] === 'hold') $hold[] = $r; else $assign[] = $r; }
@@ -1010,31 +1045,51 @@ function la_alert(PDO $db, array $run): int {
         }
         $lines[] = '';
     }
+    if ($stuck) {
+        $lines[] = 'FERME IN INCOMING — non valutate dal job (' . count($stuck) . '), da assegnare a mano:';
+        foreach ($stuck as $r) {
+            $lines[] = '- ' . $r['customer_name'] . ($r['email'] ? ' <' . $r['email'] . '>' : '') . ' · ' . $r['source'] . ' · arrivata il '
+                     . date('d/m/Y H:i', strtotime($r['created_at']));
+        }
+        $lines[] = '  ' . LA_PAGE_URL;
+        $lines[] = '';
+    }
     $lines[] = 'Incoming e carico dei venditori: ' . LA_PAGE_URL;
     if (!$live) $lines[] = 'Modalità ombra: il job non crea richieste finché LEAD_AUTOASSIGN_LIVE non è attivo.';
-    $subject = 'Incoming' . ($live ? '' : ' (ombra)') . ': '
-             . ($hold ? count($hold) . ' da guardare' : '')
-             . ($hold && $assign ? ', ' : '')
-             . ($assign ? count($assign) . ($live ? ' assegnate' : ' proposte') : '')
-             . (!$hold && !$assign ? 'sincronizzazione HubSpot fallita' : '');
+    $bits = [];
+    if ($hold)   $bits[] = count($hold) . ' da guardare';
+    if ($stuck)  $bits[] = count($stuck) . ' ferme';
+    if ($assign) $bits[] = count($assign) . ($live ? ' assegnate' : ' proposte');
+    $subject = 'Incoming' . ($live ? '' : ' (ombra)') . ': ' . ($bits ? implode(', ', $bits) : 'sincronizzazione HubSpot fallita');
     $res = bs_send_mail(la_alert_to($db), [], $subject, implode("\n", $lines), 0);
     if (empty($res['success'])) return 0;
     if ($rows) {
         $ids = implode(',', array_map('intval', array_column($rows, 'id')));
         $db->prepare("UPDATE lead_autoassign SET alerted_at = ? WHERE id IN ($ids)")->execute([date('Y-m-d H:i:s')]);
     }
+    if ($stuck) {
+        $ids = implode(',', array_map('intval', array_column($stuck, 'id')));
+        $db->prepare("UPDATE lead_staging SET stuck_alerted_at = ? WHERE id IN ($ids)")->execute([date('Y-m-d H:i:s')]);
+    }
     return 1;
 }
 
 // ── Outcome of a person's action (shadow accuracy) ───────────────────────────
 
-/** Incoming approve / merge / dismiss: what the person did with a lead the job had evaluated. Never throws. */
+/**
+ * Incoming approve / merge / dismiss: what the person did with a lead the job had evaluated. Never throws.
+ * Call it before the lead_staging row is deleted: the key is read from there.
+ */
 function la_record_outcome(PDO $db, int $stagingId, string $action, ?int $agentId = null, ?int $requestId = null): void {
     try {
         la_schema($db);
+        $st = $db->prepare("SELECT " . LA_KEY_SQL . " FROM lead_staging s WHERE s.id = ?");
+        $st->execute([$stagingId]);
+        $key = $st->fetchColumn();
+        if ($key === false) { error_log("la_record_outcome: lead $stagingId is no longer in Incoming"); return; }
         $db->prepare("UPDATE lead_autoassign SET outcome = ?, outcome_agent_id = ?, outcome_request_id = ?, outcome_at = ?
-                      WHERE staging_id = ? AND outcome IS NULL")
-           ->execute([$action, $agentId ?: null, $requestId ?: null, date('Y-m-d H:i:s'), $stagingId]);
+                      WHERE lead_key = ? AND outcome IS NULL")
+           ->execute([$action, $agentId ?: null, $requestId ?: null, date('Y-m-d H:i:s'), $key]);
     } catch (Throwable $e) {
         error_log('la_record_outcome: ' . $e->getMessage());
     }
@@ -1104,9 +1159,10 @@ function la_status(PDO $db, int $days = 30): array {
     }
     $runs = $db->query("SELECT * FROM lead_autoassign_run ORDER BY id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC);
     $props = [];
-    foreach ($db->query("SELECT la.*, a.name AS agent_name FROM lead_autoassign la LEFT JOIN agents a ON a.id = la.agent_id
-                         JOIN lead_staging s ON s.id = la.staging_id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $props[(int)$r['staging_id']] = ['decision' => $r['decision'], 'agent_id' => $r['agent_id'] ? (int)$r['agent_id'] : null,
+    foreach ($db->query("SELECT la.*, a.name AS agent_name, s.id AS current_staging_id FROM lead_autoassign la
+                         JOIN lead_staging s ON la.lead_key = " . LA_KEY_SQL . "
+                         LEFT JOIN agents a ON a.id = la.agent_id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $props[(int)$r['current_staging_id']] = ['decision' => $r['decision'], 'agent_id' => $r['agent_id'] ? (int)$r['agent_id'] : null,
             'agent' => $r['agent_name'], 'language' => $r['language'], 'direct_tag' => $r['direct_tag'], 'reason' => $r['reason'],
             'flags' => array_keys(json_decode((string)$r['flags'], true) ?: []), 'evaluated_at' => $r['evaluated_at'], 'mode' => $r['mode']];
     }

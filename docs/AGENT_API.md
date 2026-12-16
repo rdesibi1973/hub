@@ -563,7 +563,11 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=notify_request_agent" -d '{"request_id
 ### Incoming: direct-client leads and automatic assignment (29 Nov 2026)
 Direct-client leads wait in **Incoming** (`lead_staging`, page `staging.php`): Form / iBot from HubSpot, and — new — client
 mails on info@ that Cowork adds with `incoming_add`. An hourly job (`lead_autoassign_cron.php` from cron-job.org, logic
-`includes/lead_autoassign_service.php`, `la_run()`) syncs HubSpot, evaluates every new lead once and assigns it:
+`includes/lead_autoassign_service.php`, `la_run()`) syncs HubSpot, evaluates every new lead once and assigns it.
+A lead is recognised by its **lead key** (HubSpot id, or `m_…` for a mail: `LA_KEY_SQL`), never by `staging_id`: ids of handled
+leads come back on new ones (16 Dec 2026). A lead proposed in shadow mode and still waiting is evaluated again once live; a held
+one is not. Live, a lead still in Incoming after 2 hours that the job neither assigned nor held is mailed to Roberto once
+("FERME IN INCOMING"). The rules:
 
 - **By trip first** (13 Dec 2026, `la_topic()`): **Kilimanjaro trekking**, any language → Nuru (a climb in the text, a route name,
   or "trekking" in the form / iBot activities for Tanzania — not the airport or the view); **Kenya from an Italian client**
@@ -611,8 +615,8 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=incoming_add" -d '{"customer_name":"An
 `days` (default 30, for the accuracy). → `{ok, mode (shadow|live), pools, sellers [{name, agent_id, agent_name, active, langs,
 leave_today, leave_until, error, share_pct, next_share_pct, next_share_from, max_7d, pause_from, pause_to, paused_today,
 capped, today, d7, d30 (direct assigned), agency_d7, open, open_direct}], next {it, en, other, kili, kenya_it:
-{agent, reason}|null}, runs [last 8 lead_autoassign_run rows], proposals {staging_id: {decision assign|hold, agent_id, agent,
-language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
+{agent, reason}|null}, runs [last 8 lead_autoassign_run rows], proposals {staging_id (of the lead now in Incoming): {decision assign|hold,
+agent_id, agent, language, direct_tag, reason, flags[], evaluated_at, mode}}, accuracy {days, compared, same, held_then_approved,
 held_then_removed, assigned_then_removed}}`.
 
 #### `incoming_seller_rules` (POST)
@@ -633,7 +637,7 @@ en, en_it_origin, other, unknown}}, rows [{id, agent, status, date_received, cus
 it_score, it_why}]}`.
 
 #### `incoming_assign_run` (POST)
-Dry run: evaluates the Incoming leads not checked yet and returns the decisions — nothing written, no HubSpot sync.
+Dry run: evaluates the Incoming leads not checked yet (live: also the shadow proposals still waiting) and returns the decisions — nothing written, no HubSpot sync.
 `"confirm": true`: a real run now (sync, record, mail; creates requests only with `LEAD_AUTOASSIGN_LIVE`).
 → `{ok, msg, run_id, mode, synced, sync_error, results [{staging_id, customer_name, email, source, decision, agent_id, agent,
 language, direct_tag, flags[], reason, request_id}]}`; **409** when another run is in progress.

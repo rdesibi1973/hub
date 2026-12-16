@@ -20,6 +20,16 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-16 — Incoming auto-assign: new leads skipped (staging_id reused)
+
+- A new lead could get the `lead_staging.id` of an old, deleted one and was skipped as "already evaluated" (#39: evaluation
+  17 days older than the lead), with no error and no mail. Evaluations are now tied to the lead key (`LA_KEY_SQL`: HubSpot id /
+  `m_…`, else id + arrival time) in `la_run()`, `la_status()` and `la_record_outcome()`. Migration 095, **before** the code.
+- A lead proposed in shadow mode and never handled is evaluated again once live (same row updated); shadow "hold" stays held.
+- Live, leads in Incoming for more than 2 hours that the job neither assigned nor held are mailed once, section "FERME IN
+  INCOMING" (`la_stuck()`, `lead_staging.stuck_alerted_at`).
+- Test `tools/tests/lead_autoassign_key_test.php`.
+
 ## 2026-12-01 — ITI: no airline on domestic flights until ticketed
 
 - Client programme outputs (magazine web, Word, PDF, neutral PDF, public link `itinerary.php`, legacy `export_word.php`,
