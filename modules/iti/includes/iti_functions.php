@@ -15,6 +15,7 @@ require_once dirname(__FILE__, 4) . '/includes/timezone.php';
 static $_iti_pdo = null;
 
 require_once __DIR__ . '/iti_texts.php';   // translatable texts, day transfers (iti_transfers_replace)
+require_once __DIR__ . '/iti_map_airports.php';   // airport of a transfer text / route: map start + end pins (17 Dec 2026)
 require_once __DIR__ . '/iti_rooms.php';   // room category of a night + a lodge's category list
 require_once __DIR__ . '/iti_shared_service.php';   // shared data: admin only, per-booking mappings, history (16 Nov 2026)
 
@@ -660,74 +661,26 @@ function iti_haversine(float $lat1, float $lng1, float $lat2, float $lng2): floa
     return $R * 2 * atan2(sqrt($a), sqrt(1 - $a));
 }
 
-/** Known airports used for the trip start/end pins: IATA => [lat, lng, name]. */
-function iti_map_airports(): array {
-    return [
-        'JRO' => [-3.4294, 37.0745, 'Kilimanjaro International Airport'],
-        'ARK' => [-3.3677, 36.6333, 'Arusha Airport'],
-        'ZNZ' => [-6.2220, 39.2249, 'Zanzibar Airport'],
-        'DAR' => [-6.8781, 39.2026, 'Dar es Salaam Airport'],
-        'MWZ' => [-2.4444, 32.9327, 'Mwanza Airport'],
-        'SEU' => [-2.4581, 34.8222, 'Seronera Airstrip'],
-        'LKY' => [-3.3763, 35.8183, 'Lake Manyara Airport'],
-    ];
-}
-
 /**
- * Identify an airport from an explicit IATA code and/or free text (transfer
- * description, flight label). Returns ['code','name','lat','lng'] or null.
- */
-function iti_match_airport(?string $text, ?string $code = null): ?array {
-    $A = iti_map_airports();
-    $mk = fn(string $c) => ['code' => $c, 'name' => $A[$c][2], 'lat' => $A[$c][0], 'lng' => $A[$c][1]];
-    if ($code) {
-        $c = strtoupper(trim($code));
-        if (isset($A[$c])) return $mk($c);
-    }
-    if ($text === null || $text === '') return null;
-    if (preg_match_all('/\b([A-Z]{3})\b/', $text, $m)) {
-        foreach ($m[1] as $c) if (isset($A[$c])) return $mk($c);
-    }
-    $low = function_exists('mb_strtolower') ? mb_strtolower($text) : strtolower($text);
-    $kw = [
-        'kilimanjaro'   => 'JRO',
-        'arusha airport'=> 'ARK', 'arusha airstrip' => 'ARK',
-        'zanzibar'      => 'ZNZ', 'abeid amani' => 'ZNZ',
-        'dar es salaam' => 'DAR', 'julius nyerere' => 'DAR', 'nyerere' => 'DAR',
-        'mwanza'        => 'MWZ',
-        'seronera'      => 'SEU',
-        'manyara airport'=> 'LKY', 'manyara airstrip' => 'LKY',
-    ];
-    foreach ($kw as $k => $c) if (strpos($low, $k) !== false) return $mk($c);
-    return null;
-}
-
-/**
- * Find the arrival ('from') or departure ('to') airport of a day, scanning its
- * transfers (free-text descriptions) then its flights (route codes / text).
- * Returns ['code','name','lat','lng'] or null.
+ * Find the arrival ('from') or departure ('to') airport of a day, scanning its transfers then its
+ * flights (route codes / text). A catalogue transfer is read from its route (same in every language,
+ * and a route that ends in a town has no airport there); a free text from its places.
+ * A flight that goes on from that airport moves the pin ("Karatu – Arusha Airport" + flight Arusha →
+ * Zanzibar = ends in Zanzibar), see iti_airport_with_flights().
+ * Returns ['code','name','lat','lng'] (+ 'alt' => [other airport] when two are given) or null.
  */
 function iti_day_airport(array $day, string $dir): ?array {
+    $hit = null;
     $tr = iti_get_day_transfers((int)$day['id']);
     if ($tr) {
-        $row  = $dir === 'from' ? reset($tr) : end($tr);
-        $desc = (string)($row['description'] ?? '');
-        // Split on a directional/dash separator; take the origin or destination half.
-        $parts = preg_split('/\s*(?:→|=>|->|–|—|\bto\b|\ba\b)\s*/ui', $desc, 2);
-        $seg   = $dir === 'from' ? ($parts[0] ?? $desc) : ($parts[count($parts) - 1] ?? $desc);
-        $hit   = iti_match_airport($seg) ?? iti_match_airport($desc);
-        if ($hit) return $hit;
+        $row   = $dir === 'from' ? reset($tr) : end($tr);
+        $rid   = (int)($row['transfer_route_id'] ?? 0);
+        $route = $rid ? (iti_tr_routes(db())[$rid] ?? null) : null;
+        $hit   = $route
+            ? iti_dest_airport(iti_tr_dests(db())[(int)$route[$dir === 'from' ? 'from_destination' : 'to_destination']] ?? null)
+            : iti_text_airport((string)($row['description'] ?? ''), $dir);
     }
-    $fl = iti_get_day_flights((int)$day['id']);
-    if ($fl) {
-        $row   = $dir === 'from' ? reset($fl) : end($fl);
-        $code  = $dir === 'from' ? ($row['from_code'] ?? null) : ($row['to_code'] ?? null);
-        $label = $dir === 'from' ? ($row['from_airport'] ?? '') : ($row['to_airport'] ?? '');
-        if ($label === '' || $label === null) $label = (string)($row['flight_custom'] ?? $row['flight_label'] ?? '');
-        $hit = iti_match_airport($label, $code);
-        if ($hit) return $hit;
-    }
-    return null;
+    return iti_airport_with_flights($hit, iti_get_day_flights((int)$day['id']), $dir);
 }
 
 /**
@@ -740,6 +693,8 @@ function iti_day_airport(array $day, string $dir): ?array {
  *                                  'name'=>str,'lat'=>float,'lng'=>float,'code'=>?str],
  *    'markers' => grouped pins     ['lat','lng','name','label'=>'2 & 4'|'','airport'=>bool],
  *    'legend'  => ordered rows     ['role','num'=>?,'name','code'=>?,'dist'=>?float(km)] ]
+ * Two airports given as alternatives ("JRO or Arusha Airport"): one pin, at the first; the legend row
+ * names both ("… / …", "JRO / ARK").
  */
 function iti_get_program_map(array $days): array {
     $days  = array_values($days);
@@ -804,11 +759,12 @@ function iti_get_program_map(array $days): array {
     // Legend rows carry the straight-line leg distance from the previous point.
     $legend = []; $prev = null;
     foreach ($route as $p) {
+        $alt = $p['alt'] ?? [];
         $legend[] = [
             'role' => $p['role'],
             'num'  => $p['num'] ?? null,
-            'name' => $p['name'],
-            'code' => $p['code'] ?? null,
+            'name' => implode(' / ', array_merge([$p['name']], array_column($alt, 'name'))),
+            'code' => $alt ? implode(' / ', array_merge([$p['code']], array_column($alt, 'code'))) : ($p['code'] ?? null),
             'dist' => $prev ? iti_haversine($prev['lat'], $prev['lng'], $p['lat'], $p['lng']) : null,
         ];
         $prev = $p;

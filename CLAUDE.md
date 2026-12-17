@@ -66,6 +66,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `iti_if_program()` (`includes/iti_intl_flights.php`; vouchers, `iti_doc_data()` ✈ lines, `iti_program`, `iti_update_program`).
   Header line "Zanzibar, Dar es Salaam & Pemba transfers" only when `iti_voucher_beach_contact_needed()`; numbers from ITI settings
   (`voucher_contacts()`). No master voucher (dropped by Roberto, 1 Dec 2026): agencies get the final program + the vouchers.
+- **Start / end airport of the itinerary map** (17 Dec 2026; `modules/iti/includes/iti_map_airports.php`, used by `iti_day_airport()`):
+  catalogue transfer = its route's destination; free text = its first / last place, in 5 languages ("Arusha" / "Manyara" alone are
+  never the airport); a flight that goes on from there moves the pin. Two alternatives ("JRO o di Arusha") = one pin, both in the
+  legend. Test: `tools/tests/iti_map_airport_test.php`.
 - **Confirmed program of a request** (2 Dec 2026; logic `modules/iti/includes/iti_confirmed_service.php`, Agent API
   `iti_confirmed_program`): `iti_programs.status = 'confirmed'`, at most one per request (`iti_conf_set()` unmarks the others).
   Request page "Itineraries shortcut" lists confirmed → active → older versions / cancelled, with kind / Calc / date; "☆ Confirmed"
