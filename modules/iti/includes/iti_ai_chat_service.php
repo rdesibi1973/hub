@@ -268,7 +268,24 @@ function iti_chat_tools(): array {
     );
 }
 
+/**
+ * A tool called without parameters (get_status) has input {}: json_decode() makes it an empty PHP array, which would
+ * go back as [] and the API refuses it (HTTP 400). Done on every request, so conversations already saved work too.
+ */
+function iti_chat_api_messages(array $messages): array {
+    foreach ($messages as &$m) {
+        if (($m['role'] ?? '') !== 'assistant' || !is_array($m['content'] ?? null)) continue;
+        foreach ($m['content'] as &$b) {
+            if (is_array($b) && ($b['type'] ?? '') === 'tool_use' && empty($b['input'])) $b['input'] = new stdClass();
+        }
+        unset($b);
+    }
+    unset($m);
+    return $messages;
+}
+
 function iti_chat_request(array $messages): array {
+    $messages = iti_chat_api_messages($messages);
     return array(
         'model'         => ITI_AI_CHAT_MODEL,
         'max_tokens'    => 8000,
