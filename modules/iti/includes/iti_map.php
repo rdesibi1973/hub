@@ -22,6 +22,8 @@ function iti_map_font(bool $bold = false): ?string {
         : ['DejaVuSans.ttf','LiberationSans-Regular.ttf','FreeSans.ttf','arial.ttf'];
     $dirs = [
         __DIR__ . '/../assets/',
+        dirname(__DIR__, 3) . '/vendor/dompdf/dompdf/lib/fonts/',   // DejaVu shipped with Dompdf: does not depend on the server's fonts
+        '/usr/share/fonts/dejavu-sans-fonts/',                      // BlueHost
         '/usr/share/fonts/truetype/dejavu/',
         '/usr/share/fonts/dejavu/',
         '/usr/share/fonts/truetype/liberation/',
