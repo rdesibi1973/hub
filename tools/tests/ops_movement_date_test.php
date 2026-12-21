@@ -67,6 +67,9 @@ $eq('GDS line', ops_flight_facts("ET 815 Y 22DEC 2 ADDJRO HK2 0820 1040")['fligh
 $eq('words are no airline', ops_flight_facts("arrivo il 21 alle 10:40, NP 22")['flights'], []);
 $eq('Calc group text: both flights', ops_flight_facts($arr)['flights'], ['ET815', 'TK']);
 $eq('ops ET 0815 matches ET815', ops_flight_matches('ET 0815', ['ET815']), true);
+$eq('1217 ops "by ET 815" matches ET815', ops_flight_matches('by ET 815', ['ET815']), true);
+$eq('TUI BY 1234 stays BY1234', ops_norm_flight('BY 1234'), 'BY1234');
+$eq('1219 ops "ET" vs Calc ET855 = diff (number missing)', ops_flight_matches('ET', ['ET855']), false);
 
 // Night movement (change 5).
 $eq('night arrival 00:15', ops_is_night_movement('Arrival', '00:15'), true);

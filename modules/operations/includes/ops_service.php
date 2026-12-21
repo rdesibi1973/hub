@@ -521,7 +521,7 @@ function ops_move_date_check(string $moveDate, string $time, string $text, array
 
 function ops_norm_flight(?string $f): string {
     $f = strtoupper(preg_replace('/\s+/', '', (string)$f));
-    $f = preg_replace('/^BY(?=[A-Z0-9]{2}$)/', '', $f);   // "by TK" → TK
+    $f = preg_replace('/^BY(?=(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d*$)/', '', $f);   // "by TK" → TK, "by ET 815" → ET815 (BY1234 stays)
     return preg_match('/^([A-Z0-9]{2})0*(\d+)$/', $f, $m) ? $m[1] . $m[2] : $f;
 }
 
