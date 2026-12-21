@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  Night confirmation (modules/operations/night_confirm.js): dialog lines, one dialog for a batch, the
+  server-driven save (mocked fetch). Serve over http (launch.json "movement-extractor-test", then
+  /tools/tests/night_confirm_test.html): every line must say PASS. "Show" buttons open the dialog to look at.
+-->
+<html><head><meta charset="utf-8"><title>night_confirm test</title>
+<style>body{font:13px monospace;padding:12px}.f{color:#b42318;font-weight:bold}button{margin:4px}</style>
+<script src="../../modules/operations/night_confirm.js"></script>
+</head><body>
+<button id="showOne">Show: Marioni arrival (date ok)</button>
+<button id="showBatch">Show: batch of 3 (one wrong date)</button>
+<pre id="out"></pre>
+<script>
+const out=[];let fails=0;
+function eq(name,got,want){const g=JSON.stringify(got),w=JSON.stringify(want);const ok=g===w;if(!ok)fails++;out.push((ok?'PASS ':'<span class="f">FAIL</span> ')+name+(ok?'':'   got '+g+', want '+w));}
+const click=sel=>{const b=document.querySelector('.mxn-overlay '+sel);if(b)b.click();return !!b;};
+const marioni={client:'Flavio Marioni',pax:'1',type:'Arrival',date:'22/12/2026',time:'00:15',flight:'TK',calc:'JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)',flightDate:'2026-12-22'};
+const wrong={...marioni,date:'21/12/2026'};
+const florio={client:'Fabrizio Florio',pax:'2',type:'Departure',date:'28/12/2026',time:'01:55',flight:'ET 855',calc:'JRO 28 DEC 01:55 ET855 (JRO-ADD)',flightDate:'2026-12-28'};
+const marDep={client:'Flavio Marioni',pax:'1',type:'Departure',date:'29/12/2026',time:'01:15',flight:'TK',calc:'Flavio Marioni 1 pax: 29DEC TK JRO-IST 01:15',flightDate:'2026-12-29'};
+
+(async()=>{
+  eq('night 00:15',mxIsNight('Arrival','00:15'),true);
+  eq('night 0.15',mxIsNight('Departure','0.15'),true);
+  eq('06:00 day',mxIsNight('Arrival','06:00'),false);
+  eq('transfer',mxIsNight('Transfer','01:00'),false);
+  eq('no time',mxIsNight('Arrival',''),false);
+  const l=mxnLine(marioni);
+  eq('line text',l.html.replace(/<[^>]+>/g,''),'Flavio Marioni (1 pax) — ARRIVAL Tue 22 Dec 00:15 TK. Driver goes on the night of Mon 21 Dec. Calc says: “JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)”.');
+  eq('line ok',l.mismatch,false);
+  eq('line mismatch',mxnLine(wrong).mismatch,true);
+  eq('extractor row → dialog row (sub-group name)',mxExtNightRow({type:'Arrival',time:'00:15',date:'22/12/2026',client:'Fabrizio Florio',notes:'Flavio Marioni',pax:'1',flight:'TK',_note:'Main arrival (sub-group)',_calc:'x',_flightDate:'2026-12-22'}).client,'Flavio Marioni');
+  eq('extractor day row → null',mxExtNightRow({type:'Arrival',time:'10:40'}),null);
+
+  // Batch: one dialog, three lines, "Save anyway" when one date is wrong; cancel → false.
+  let p=mxNightConfirm([wrong,florio,marDep]);
+  eq('batch: one dialog',document.querySelectorAll('.mxn-overlay').length,1);
+  eq('batch: three lines',document.querySelectorAll('.mxn-overlay .mxn-line').length,3);
+  eq('batch: Save anyway',document.querySelector('.mxn-overlay .mxn-ok').textContent,'Save anyway');
+  eq('batch: highlighted',document.querySelectorAll('.mxn-overlay .mxn-mismatch').length,1);
+  click('.mxn-cancel');eq('cancel → false',await p,false);
+  eq('dialog closed',document.querySelectorAll('.mxn-overlay').length,0);
+  p=mxNightConfirm([marioni]);eq('ok: Confirm',document.querySelector('.mxn-overlay .mxn-ok').textContent,'Confirm');
+  click('.mxn-ok');eq('confirm → true',await p,true);
+  // Two handlers of one form ask together: one dialog.
+  const a=mxNightConfirm([marioni]),b=mxNightConfirm([marioni]);
+  eq('same rows share one dialog',document.querySelectorAll('.mxn-overlay').length,1);
+  click('.mxn-ok');eq('both get the answer',[await a,await b],[true,true]);
+  // Escape cancels.
+  p=mxNightConfirm([marioni]);document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));eq('Escape → false',await p,false);
+
+  // mxSaveMovement against a mocked save_movement.php.
+  const posts=[];
+  window.fetch=async(url,o)=>{const conf=o.body.get('night_confirmed')==='1';posts.push(conf);
+    const t=o.body.get('move_time');const night=t&&t<'06:00';
+    const body=night&&!conf?{ok:false,need_night_confirm:true,night:{client:o.body.get('client_name'),type:o.body.get('movement_type'),date:o.body.get('move_date'),time:t,flight:o.body.get('flight')}}:{ok:true,id:1};
+    return{json:async()=>body};};
+  const fd=()=>{const f=new FormData();f.set('client_name','Marioni');f.set('movement_type','Arrival');f.set('move_date','2026-12-22');f.set('move_time','00:15');f.set('flight','TK');return f;};
+  let s=mxSaveMovement(fd());await new Promise(r=>setTimeout(r,0));
+  eq('server asks → dialog',document.querySelectorAll('.mxn-overlay').length,1);
+  eq('manual row: no Calc text',/No Calc flight text/.test(document.querySelector('.mxn-overlay .mxn-line').textContent),true);
+  click('.mxn-cancel');eq('cancel = nothing saved',await s,{cancelled:true});eq('one post only',posts,[false]);
+  posts.length=0;s=mxSaveMovement(fd());await new Promise(r=>setTimeout(r,0));click('.mxn-ok');
+  eq('confirm = saved with flag',[await s,posts],[{ok:true,id:1},[false,true]]);
+  posts.length=0;const day=fd();day.set('move_time','10:40');eq('day row: no dialog',[await mxSaveMovement(day),posts],[{ok:true,id:1},[false]]);
+
+  out.push('',fails?fails+' FAILED':'ALL PASS');
+  document.getElementById('out').innerHTML=out.join('\n');window.__result=fails?'FAIL':'PASS';
+})();
+document.getElementById('showOne').onclick=()=>mxNightConfirm([marioni]);
+document.getElementById('showBatch').onclick=()=>mxNightConfirm([wrong,florio,marDep]);
+</script></body></html>

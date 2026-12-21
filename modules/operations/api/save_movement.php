@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/../../../includes/db.php';
 require_once __DIR__ . '/../../../includes/auth.php';
+require_once __DIR__ . '/../includes/ops_service.php';   // night confirmation: ops_is_night_movement(), ops_movements_schema()
 require_permission('operations');
 
+ob_start();
 header('Content-Type: application/json');
 
 function normalise_time($v) {
@@ -54,13 +56,43 @@ try {
         exit;
     }
 
+    // Night shift (00:00–06:00, 21 Dec 2026): the daily list shows the row on the evening before, so a person
+    // confirms the flight date and the night the driver goes (dialog night_confirm.js) before it is saved.
+    // An edit that keeps an already confirmed date / time / type needs no new confirmation.
+    ops_movements_schema($pdo);
+    $nightBy = $nightAt = null;
+    if (ops_is_night_movement($movement_type, $move_time)) {
+        $old = null;
+        if ($id) {
+            $st = $pdo->prepare('SELECT move_date, move_time, movement_type, night_confirmed_by, night_confirmed_at FROM movements WHERE id = ?');
+            $st->execute([$id]);
+            $old = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        $same = $old && $old['night_confirmed_at'] && $old['move_date'] === $move_date
+             && substr((string)$old['move_time'], 0, 5) === $move_time && $old['movement_type'] === $movement_type;
+        if ($same) {
+            [$nightBy, $nightAt] = [$old['night_confirmed_by'], $old['night_confirmed_at']];
+        } elseif (($_POST['night_confirmed'] ?? '') !== '1') {
+            ob_end_clean();
+            echo json_encode(['ok' => false, 'need_night_confirm' => true,
+                'night' => ['client' => $client_name, 'type' => $movement_type, 'date' => $move_date, 'time' => $move_time, 'flight' => $flight]]);
+            exit;
+        } else {
+            $u = current_user();
+            $nightBy = mb_substr($u['full_name'] ?: $u['username'] ?: 'unknown', 0, 100);
+            $nightAt = date('Y-m-d H:i:s');
+        }
+    }
+
     if ($id) {
-        $pdo->prepare('UPDATE movements SET move_date=?,movement_type=?,client_name=?,pax=?,flight=?,move_time=?,pickup=?,dropoff=?,driver=?,notes=?,dropbox_folder=? WHERE id=?')
-            ->execute([$move_date,$movement_type,$client_name,$pax,$flight?:null,$move_time,$pickup,$dropoff,$driver,$notes?:null,$dropbox_folder?:null,$id]);
+        $pdo->prepare('UPDATE movements SET move_date=?,movement_type=?,client_name=?,pax=?,flight=?,move_time=?,pickup=?,dropoff=?,driver=?,notes=?,dropbox_folder=?,night_confirmed_by=?,night_confirmed_at=? WHERE id=?')
+            ->execute([$move_date,$movement_type,$client_name,$pax,$flight?:null,$move_time,$pickup,$dropoff,$driver,$notes?:null,$dropbox_folder?:null,$nightBy,$nightAt,$id]);
+        ob_end_clean();
         echo json_encode(['ok' => true, 'action' => 'updated', 'id' => $id]);
     } else {
-        $stmt = $pdo->prepare('INSERT INTO movements (move_date,movement_type,client_name,pax,flight,move_time,pickup,dropoff,driver,notes,dropbox_folder) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
-        $stmt->execute([$move_date,$movement_type,$client_name,$pax,$flight?:null,$move_time,$pickup,$dropoff,$driver,$notes?:null,$dropbox_folder?:null]);
+        $stmt = $pdo->prepare('INSERT INTO movements (move_date,movement_type,client_name,pax,flight,move_time,pickup,dropoff,driver,notes,dropbox_folder,night_confirmed_by,night_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([$move_date,$movement_type,$client_name,$pax,$flight?:null,$move_time,$pickup,$dropoff,$driver,$notes?:null,$dropbox_folder?:null,$nightBy,$nightAt]);
+        ob_end_clean();
         echo json_encode(['ok' => true, 'action' => 'created', 'id' => $pdo->lastInsertId()]);
     }
 } catch (Exception $e) {

@@ -81,6 +81,32 @@ function ops_movement_dates(PDO $pdo, bool $shift): array {
     return $pdo->query("SELECT DISTINCT $disp AS d FROM movements ORDER BY d")->fetchAll(PDO::FETCH_COLUMN);
 }
 
+/**
+ * movements.night_confirmed_by / _at (migration 096; 21 Dec 2026): an arrival / departure between 00:00 and
+ * OPS_NIGHT_CUTOFF is saved only after a person confirms the flight date and the night the driver goes
+ * (api/save_movement.php, dialog night_confirm.js). Lazy, as memo_schema(): checked once per request.
+ */
+function ops_movements_schema(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $n = (int)$pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                           AND TABLE_NAME = 'movements' AND COLUMN_NAME = 'night_confirmed_at'")->fetchColumn();
+    if ($n > 0) return;
+    foreach (["ALTER TABLE movements ADD COLUMN night_confirmed_by VARCHAR(100) NULL",
+              "ALTER TABLE movements ADD COLUMN night_confirmed_at DATETIME NULL"] as $q) {
+        try { $pdo->exec($q); } catch (PDOException $ignored) {}
+    }
+}
+
+/** An arrival / departure at a night-shift time (HH:MM or HH:MM:SS): shown on the previous day's list. */
+function ops_is_night_movement(string $type, ?string $time): bool {
+    $t = trim((string)$time);
+    if ($t === '' || !in_array(strtolower($type), ['arrival', 'departure'], true)) return false;
+    if (strlen($t) === 5) $t .= ':00';
+    return $t < OPS_NIGHT_CUTOFF;
+}
+
 function ops_display_date_sql(bool $shift): string {
     return $shift
         ? "CASE WHEN move_time IS NOT NULL AND move_time < '" . OPS_NIGHT_CUTOFF . "'
@@ -363,18 +389,59 @@ function ops_match_request(array $reqs, string $text, ?string $date, string $fie
     return $best;
 }
 
+/**
+ * IATA codes of the airlines in our Calcs. A code + number is a flight only with one of these: "il 21/12"
+ * (Italian "il" + day) is not flight IL21 (21 Dec 2026, row 1218). Same list in movement_extractor.js MX_AIRLINES.
+ */
+const OPS_AIRLINES = ['ET', 'TK', 'KQ', 'QR', 'EK', 'EY', 'FZ', 'G9', 'KL', 'AF', 'LH', 'LX', 'SN', 'OS', 'AZ', 'IB', 'BA', 'MS',
+                      'WB', 'TC', 'PW', 'XY', 'J9', 'WY', 'GF', 'SV', 'RJ', 'MK', 'HM', 'UM', 'TM', 'KP', '5H', 'DY', 'DE', 'X3',
+                      'OR', 'NO', 'V7', 'W6', 'W4', 'EW', 'HV', 'LO', 'AI', '6E', 'SQ', 'CX', 'DL', 'UA', 'AA', 'AC', 'VY', 'U2',
+                      'FR', 'JE', 'PC', 'A3', 'TP', 'SK', 'AY', 'EI', 'UX', 'LY', 'B5', 'QZ', 'SA', 'FN', '8Q', 'TB'];
+/** Of those, the codes also read alone ("… 00:15 TK", "by TK"), written in capitals: not words. */
+const OPS_AIRLINES_BARE = ['ET', 'TK', 'KQ', 'QR', 'EK', 'EY', 'FZ', 'KL', 'AF', 'LH', 'LX', 'SN', 'OS', 'AZ', 'IB', 'BA',
+                           'WB', 'TC', 'PW', 'WY', 'GF', 'SV', 'MK', 'HM', 'TM', 'KP', 'V7', 'W6', 'W4', 'EW'];
+
+/**
+ * Flights of a text: airline + number ("ET815", "ET 815") with a known code, the airline alone before a
+ * route ("TK IST-JRO") or after "by", and a capital airline code alone ("JRO 22 DEC 00:15 TK"). Text in
+ * parentheses ("(IST-JRO, da MXP il 21/12)") is read only when the rest has no flight.
+ */
+function ops_text_flights(string $text): array {
+    $text = str_replace("\xC2\xA0", ' ', $text);
+    $read = function (string $t): array {
+        $up = strtoupper($t);
+        $out = [];
+        if (preg_match_all('/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s{0,2}(\d{2,4})\b(?![:.,;\/H]\d)/', $up, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) if (in_array($x[1], OPS_AIRLINES, true)) $out[] = $x[1] . ltrim($x[2], '0');
+        }
+        $alone = [];
+        if (preg_match_all('/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s+[A-Z]{3}\s?[-–\/>]\s?[A-Z]{3}\b/u', $up, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) if (in_array($x[1], OPS_AIRLINES, true)) $alone[] = $x[1];
+        }
+        if (preg_match_all('/\bBY\s+([A-Z]{2}|[A-Z]\d|\d[A-Z])\b/', $up, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) if (in_array($x[1], OPS_AIRLINES, true)) $alone[] = $x[1];
+        }
+        if (preg_match_all('/(?<![A-Za-z0-9])(' . implode('|', OPS_AIRLINES_BARE) . ')(?![A-Za-z0-9])(?!\s{0,2}\d)/', $t, $m)) {
+            foreach ($m[1] as $x) $alone[] = $x;
+        }
+        // An airline alone only when no numbered flight of it is written.
+        foreach ($alone as $a) {
+            $has = false;
+            foreach ($out as $f) if (strncmp($f, $a, strlen($a)) === 0) $has = true;
+            if (!$has) $out[] = $a;
+        }
+        return array_values(array_unique($out));
+    };
+    return $read(preg_replace('/\([^)]*\)/', ' ', $text)) ?: $read($text);
+}
+
 /** Flight codes, times, DDMMM dates and TBA in a Calc ARRIVAL / DEPARTURE text. */
 function ops_flight_facts(string $text): array {
     // GDS lines pasted from mails carry non-breaking spaces.
     $up = strtoupper(str_replace("\xC2\xA0", ' ', $text));
-    // Words / weekday codes ("MO/TU 10") that look like an airline code before a number.
-    $skip = ['AT', 'ON', 'BY', 'IN', 'TO', 'OF', 'OR', 'AM', 'PM', 'NO', 'IS', 'IT', 'UP', 'BE', 'DO', 'GO', 'ME', 'MY', 'SO', 'WE', 'US', 'AN', 'NR',
-             'MO', 'TU', 'TH', 'FR', 'SA', 'SU', 'HK', 'OK'];
     $mon = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
-    $flights = $times = $dates = [];
-    if (preg_match_all('/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s{0,2}(\d{2,4})\b(?![:.,;H]\d)/', $up, $m, PREG_SET_ORDER)) {
-        foreach ($m as $x) if (!in_array($x[1], $skip, true)) $flights[] = $x[1] . ltrim($x[2], '0');
-    }
+    $flights = ops_text_flights($text);
+    $times = $dates = [];
     if (preg_match_all('/\b(\d{1,2})[:.,;H](\d{2})\b/', $up, $m, PREG_SET_ORDER)) {
         foreach ($m as $x) if ((int)$x[1] < 24 && (int)$x[2] < 60) $times[] = sprintf('%02d:%02d', (int)$x[1], (int)$x[2]);
     }
@@ -454,7 +521,19 @@ function ops_move_date_check(string $moveDate, string $time, string $text, array
 
 function ops_norm_flight(?string $f): string {
     $f = strtoupper(preg_replace('/\s+/', '', (string)$f));
+    $f = preg_replace('/^BY(?=[A-Z0-9]{2}$)/', '', $f);   // "by TK" → TK
     return preg_match('/^([A-Z0-9]{2})0*(\d+)$/', $f, $m) ? $m[1] . $m[2] : $f;
+}
+
+/** Operations flight against the Calc flights: same flight, or the Calc names the airline only ("TK"). */
+function ops_flight_matches(?string $ops, array $calcFlights): bool {
+    $f = ops_norm_flight($ops);
+    if ($f === '') return false;
+    foreach ($calcFlights as $c) {
+        $c = ops_norm_flight($c);
+        if ($c === $f || (strlen($c) === 2 && strncmp($f, $c, 2) === 0)) return true;
+    }
+    return false;
 }
 
 function ops_ddmmm(string $iso, int $plusDays = 0): string {
@@ -470,6 +549,7 @@ function ops_ddmmm(string $iso, int $plusDays = 0): string {
  */
 function ops_movements_report(PDO $db, string $from, string $to, bool $withCalc = true, ?string $today = null): array {
     $today = $today ?? date('Y-m-d');
+    ops_movements_schema($db);
     $st = $db->prepare("SELECT * FROM movements WHERE move_date BETWEEN ? AND ? AND movement_type IN ('Arrival','Departure')
                         ORDER BY move_date, move_time, id");
     $st->execute([$from, $to]);
@@ -506,6 +586,12 @@ function ops_movements_report(PDO $db, string $from, string $to, bool $withCalc 
             'source' => trim((string)$m['dropbox_folder']) !== '' ? 'calc' : 'manual',
             'calc_value' => null, 'match' => 'manual_only', 'diffs' => [],
         ];
+        $isNight = ops_is_night_movement($type, $time);
+        if ($isNight) {
+            $row['night'] = true;
+            $row['night_confirmed'] = !empty($m['night_confirmed_at'])
+                ? ['by' => $m['night_confirmed_by'], 'at' => $m['night_confirmed_at']] : null;
+        }
         if ($req) {
             $seen[$type . ':' . $req['id']] = true;
             $row['match'] = 'ok';
@@ -536,8 +622,7 @@ function ops_movements_report(PDO $db, string $from, string $to, bool $withCalc 
                 }
             }
             if ($facts['flights']) {
-                $f = ops_norm_flight($m['flight']);
-                if ($f === '' || !in_array($f, array_map('ops_norm_flight', $facts['flights']), true)) {
+                if (!ops_flight_matches($m['flight'], $facts['flights'])) {
                     $row['diffs'][] = ['field' => 'flight', 'ops' => $m['flight'] ?: null, 'calc' => implode(', ', $facts['flights'])];
                 }
             }
@@ -554,6 +639,11 @@ function ops_movements_report(PDO $db, string $from, string $to, bool $withCalc 
             if ($time === '') $miss[] = 'time';
             if ($miss) $warnings[] = ['date' => $m['move_date'], 'type' => $type, 'movement_id' => (int)$m['id'], 'customer' => $m['client_name'],
                                       'msg' => ucfirst(implode(' and ', $miss)) . ' missing / TBA'];
+            if ($isNight && empty($m['night_confirmed_at'])) {
+                $warnings[] = ['date' => $m['move_date'], 'type' => $type, 'movement_id' => (int)$m['id'], 'customer' => $m['client_name'],
+                               'msg' => 'Night movement not confirmed: ' . $m['move_date'] . ' ' . $time . ', driver goes on the night of '
+                                      . date('D d M', strtotime($m['move_date'] . ' -1 day'))];
+            }
         }
         $rows[] = $row;
     }

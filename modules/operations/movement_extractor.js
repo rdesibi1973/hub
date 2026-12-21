@@ -23,8 +23,13 @@ const MX_NIGHT_CUTOFF='06:00';
 /** A flight-text date further than this from the Calc day is a typo, not the flight day. */
 const MX_MAX_DATE_GAP=7;
 const MX_MONTHS={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12,GEN:1,MAG:5,GIU:6,LUG:7,AGO:8,SET:9,OTT:10,DIC:12};
-/** Words / weekday codes that look like an airline code before a number (as ops_flight_facts()). */
-const MX_NOT_AIRLINE=['AT','ON','BY','IN','TO','OF','OR','AM','PM','NO','IS','IT','UP','BE','DO','GO','ME','MY','SO','WE','US','AN','NR','MO','TU','TH','FR','SA','SU','HK','OK','NP'];
+/**
+ * IATA codes of the airlines in our Calcs (same list as ops_service.php OPS_AIRLINES): a code + number is a
+ * flight only with one of these — "il 21/12" is not flight IL 21 (21 Dec 2026, row 1218).
+ */
+const MX_AIRLINES=['ET','TK','KQ','QR','EK','EY','FZ','G9','KL','AF','LH','LX','SN','OS','AZ','IB','BA','MS','WB','TC','PW','XY','J9','WY','GF','SV','RJ','MK','HM','UM','TM','KP','5H','DY','DE','X3','OR','NO','V7','W6','W4','EW','HV','LO','AI','6E','SQ','CX','DL','UA','AA','AC','VY','U2','FR','JE','PC','A3','TP','SK','AY','EI','UX','LY','B5','QZ','SA','FN','8Q','TB'];
+/** Of those, the codes also read alone ("… 00:15 TK"), written in capitals: not words (OPS_AIRLINES_BARE). */
+const MX_AIRLINES_BARE=['ET','TK','KQ','QR','EK','EY','FZ','KL','AF','LH','LX','SN','OS','AZ','IB','BA','WB','TC','PW','WY','GF','SV','MK','HM','TM','KP','V7','W6','W4','EW'];
 
 function pad(n){return String(n).padStart(2,'0');}
 function isNumeric(v){return v!==null&&v!==''&&v!==' '&&!isNaN(parseFloat(String(v)));}
@@ -112,16 +117,25 @@ function mxRoute(line){
   while((m=re.exec(up)))if(SAFARI_IATA.includes(m[1])||SAFARI_IATA.includes(m[2]))return{origin:m[1],dest:m[2]};
   return null;
 }
-/** Flight of a line: "ET815", "ET 815", "TK IST-JRO" (airline before the route), "by TK". */
+function mxFlightIn(text){
+  const up=text.toUpperCase();
+  const re=/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{2,4})\b(?![:.,\/H]\d)/g;let m;
+  while((m=re.exec(up)))if(MX_AIRLINES.includes(m[1]))return m[1]+' '+m[2];
+  m=up.match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s+[A-Z]{3}\s?[-–\/>]\s?[A-Z]{3}\b/);
+  if(m&&MX_AIRLINES.includes(m[1]))return m[1];
+  m=up.match(/\bBY\s+([A-Z]{2}|[A-Z]\d|\d[A-Z])\b/);
+  if(m&&MX_AIRLINES.includes(m[1]))return m[1];
+  m=text.match(new RegExp('(?:^|[^A-Za-z0-9])('+MX_AIRLINES_BARE.join('|')+')(?![A-Za-z0-9])(?!\\s{0,2}\\d)'));
+  return m?m[1]:'';
+}
+/**
+ * Flight of a line: "ET815", "ET 815" (known airline code), "TK IST-JRO" (airline before the route), "by TK",
+ * "… 00:15 TK". Text in parentheses ("(IST-JRO, da MXP il 21/12)") only when the rest has no flight.
+ */
 function mxFlight(line){
   const g=parseIataLine(line);if(g)return g.flight;
-  const up=String(line||'').replace(/\xa0/g,' ').toUpperCase();
-  const re=/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{2,4})\b(?![:.,H]\d)/g;let m;
-  while((m=re.exec(up)))if(!MX_NOT_AIRLINE.includes(m[1])&&!/^\d+$/.test(m[1]))return m[1]+' '+m[2];
-  m=up.match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s+[A-Z]{3}\s?[-–\/>]\s?[A-Z]{3}\b/);
-  if(m&&!MX_NOT_AIRLINE.includes(m[1])&&!/^\d+$/.test(m[1]))return m[1];
-  m=up.match(/\bBY\s+([A-Z]{2}|[A-Z]\d|\d[A-Z])\b/);
-  return m?m[1]:'';
+  const s=String(line||'').replace(/\xa0/g,' ');
+  return mxFlightIn(s.replace(/\([^)]*\)/g,' '))||mxFlightIn(s);
 }
 /** Times of a line, in order ("08:20-10:40", "8.20", "1305 1440" in a GDS line). */
 function mxTimes(line){
@@ -147,7 +161,7 @@ function mxResolve(lines,kind,refIso){
   else leg=legs.find(l=>l.route&&SAFARI_IATA.includes(l.route.origin))||null;
   const atSafari=!!leg;
   if(!leg)leg=legs.find(l=>l.times.length||l.flight)||legs[0]||null;
-  if(!leg)return{flight:'',time:'',airport:'',date:'',dateGuess:false};
+  if(!leg)return{flight:'',time:'',airport:'',date:'',dateGuess:false,line:''};
   let time='';
   if(leg.times.length)time=(kind==='arr'&&atSafari&&leg.times.length>1)?leg.times[leg.times.length-1]:leg.times[0];
   let date=leg.date,dateGuess=false;
@@ -160,7 +174,7 @@ function mxResolve(lines,kind,refIso){
   let airport='';
   if(atSafari)airport=matchAirport(kind==='arr'?leg.route.dest:leg.route.origin)||'';
   if(!airport)airport=matchAirport(leg.line)||'';
-  return{flight:leg.flight||extractFlight(leg.line),time,airport,date,dateGuess};
+  return{flight:leg.flight||extractFlight(leg.line),time,airport,date,dateGuess,line:leg.line.replace(/\xa0/g,' ').trim()};
 }
 // Old names, kept for any caller.
 function resolveArrivalFlight(lines){const r=mxResolve(lines,'arr','');return{flight:r.flight,time:r.time,airport:r.airport};}
@@ -185,6 +199,55 @@ function parseFlightSubGroups(lines){
     }else if(cur)cur.flightLines.push(line);
   }
   return groups;
+}
+
+/** ARRIVAL / DEPARTURE DETAILS lines (column A) of a sheet, from row $from. */
+function mxDetailLines(data,from){
+  const arr=[],dep=[];let inArr=false,inDep=false;
+  for(let i=from||0;i<data.length;i++){const r=data[i];if(!r)continue;const cell=String(r[0]||'').toUpperCase().trim();if(cell.includes('ARRIVAL')&&cell.includes('DETAIL')){inArr=true;inDep=false;continue;}if(cell.includes('DEPARTURE')&&cell.includes('DETAIL')){inDep=true;inArr=false;continue;}const v=r[0]&&String(r[0]).trim();if(!v)continue;if(inArr)arr.push(v);if(inDep)dep.push(v);}
+  return{arr,dep};
+}
+function mxNorm(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
+/** Words of a client name that identify its tab ("Fabrizio Florio" → FABRIZIO, FLORIO). */
+function mxNameWords(name){return mxNorm(name).split(' ').filter(w=>w.length>=3&&!/^\d/.test(w)&&w!=='PAX');}
+
+/**
+ * Flight lines of a sub-group that has none in RECAP (21 Dec 2026, GRP2212: Florio's departure is only on
+ * his tab "2PAX Fabrizio Florio"): the ARRIVAL / DEPARTURE DETAILS of the tab whose name holds every word
+ * of the client name — that client's own block when the tab has several. Never another group's lines.
+ * tabs: [{name, rows: array | () => array}] (mxWorkbookTabs()). → {tab, lines} or null.
+ */
+function mxOwnTabLines(tabs,name,kind){
+  const words=mxNameWords(name);
+  if(!words.length||!tabs||!tabs.length)return null;
+  for(const t of tabs){
+    const tn=' '+mxNorm(t.name)+' ';
+    if(!words.every(w=>tn.includes(w)))continue;
+    const rows=typeof t.rows==='function'?t.rows():t.rows;
+    const d=mxDetailLines(rows||[],0);const lines=kind==='arr'?d.arr:d.dep;
+    if(!lines.length)continue;
+    const sgs=parseFlightSubGroups(lines);
+    if(sgs.length>1){const own=sgs.find(s=>words.every(w=>mxNorm(s.name).includes(w)));if(own&&own.flightLines.length)return{tab:t.name,lines:own.flightLines};continue;}
+    const ls=sgs.length===1?sgs[0].flightLines:lines;
+    if(ls.length)return{tab:t.name,lines:ls};
+  }
+  return null;
+}
+
+/** The workbook's other visible tabs, each read only when asked: [{name, rows()}]. Needs SheetJS (XLSX). */
+function mxWorkbookTabs(wb,skipName){
+  const meta=(wb.Workbook&&wb.Workbook.Sheets)||[];
+  return wb.SheetNames.filter((n,i)=>n!==skipName&&!(meta[i]&&meta[i].Hidden)).map(n=>{let c=null;return{name:n,rows:()=>c||(c=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null,raw:false}))};});
+}
+
+/**
+ * One "N pax" sub-group's flight: its own RECAP lines, else its own tab, else none (row with no time and
+ * "flight missing in Calc"). → {info, lines, src}.
+ */
+function mxSubGroupFlight(sg,kind,refIso,tabs){
+  let lines=sg.flightLines,src='';
+  if(!lines.length){const own=mxOwnTabLines(tabs,sg.name,kind);if(own){lines=own.lines;src='flight from tab "'+own.tab+'"';}}
+  return{info:mxResolve(lines,kind,refIso),lines,src};
 }
 
 /**
@@ -212,7 +275,13 @@ function mxMainDate(info,calcDmy,kind){
   return out;
 }
 
-function extractMovements(data,clientName,dropboxFile){
+/**
+ * opts.tabs: the workbook's other tabs (mxWorkbookTabs()), read for a sub-group with no flight line in RECAP.
+ * Main rows also carry _calc (the Calc flight line) and _flightDate (its date, yyyy-mm-dd) for the
+ * night confirmation (night_confirm.js).
+ */
+function extractMovements(data,clientName,dropboxFile,opts){
+  const tabs=(opts&&opts.tabs)||[];
   let headerIdx=-1;
   for(let i=0;i<data.length;i++){const r=data[i];if(r&&r.some(c=>String(c||'').toUpperCase().trim()==='DATE')&&r.some(c=>String(c||'').toUpperCase().includes('PARK'))){headerIdx=i;break;}}
   if(headerIdx<0)return[];
@@ -229,8 +298,7 @@ function extractMovements(data,clientName,dropboxFile){
   if(!dataRows.length)return[];
   while(dataRows.length>1&&!dataRows[dataRows.length-1].park)dataRows.pop();
   if(!dataRows.length)return[];
-  let arrLines=[],depLines=[];let inArr=false,inDep=false;
-  for(let i=headerIdx;i<data.length;i++){const r=data[i];if(!r)continue;const cell=String(r[0]||'').toUpperCase().trim();if(cell.includes('ARRIVAL')&&cell.includes('DETAIL')){inArr=true;inDep=false;continue;}if(cell.includes('DEPARTURE')&&cell.includes('DETAIL')){inDep=true;inArr=false;continue;}const v=r[0]&&String(r[0]).trim();if(!v)continue;if(inArr)arrLines.push(v);if(inDep)depLines.push(v);}
+  const det=mxDetailLines(data,headerIdx);const arrLines=det.arr,depLines=det.dep;
   const depDetail=depLines[0]||'';
   const firstHotel=cleanHotelName(dataRows.find(r=>r.hotel&&r.hotel.trim()&&r.hotel.trim()!==' ')?.hotel.trim()||'');
   const base={client:clientName,pax:totalPax,driver:guide,dropbox:dropboxFile};
@@ -240,16 +308,16 @@ function extractMovements(data,clientName,dropboxFile){
   const arrFallbackPickup=arrLines.map(l=>matchAirport(l)).find(Boolean)||matchAirportFromPark(dataRows[0].park)||'JRO Kilimanjaro Airport';
   if(arrSubGroups.length>1){
     for(const sg of arrSubGroups){
-      const info=mxResolve(sg.flightLines,'arr',firstIso);
+      const{info,lines,src}=mxSubGroupFlight(sg,'arr',firstIso,tabs);
       const d=mxMainDate(info,firstDay,'arr');
-      const pickup=info.airport||sg.flightLines.map(l=>matchAirport(l)).find(Boolean)||arrFallbackPickup;
+      const pickup=info.airport||lines.map(l=>matchAirport(l)).find(Boolean)||arrFallbackPickup;
       const notes=[sg.name,sg.label].filter(Boolean).join(' ');
-      movements.push(newRow({...base,type:'Arrival',date:d.date,pax:sg.pax,flight:info.flight,time:info.time,pickup,dropoff:firstHotel,notes,_note:'Main arrival (sub-group)',_info:d.info,_warn:[sg.flightLines.length?'':'no flight line for this group',d.warn].filter(Boolean).join(' · ')}));
+      movements.push(newRow({...base,type:'Arrival',date:d.date,pax:sg.pax,flight:info.flight,time:info.time,pickup,dropoff:firstHotel,notes,_note:'Main arrival (sub-group)',_info:[src,d.info].filter(Boolean).join(' · '),_warn:[lines.length?'':'flight missing in Calc',d.warn].filter(Boolean).join(' · '),_calc:info.line,_flightDate:info.date}));
     }
   }else{
     const arrInfo=mxResolve(arrLines,'arr',firstIso);
     const d=mxMainDate(arrInfo,firstDay,'arr');
-    movements.push(newRow({...base,type:'Arrival',date:d.date,flight:arrInfo.flight,time:arrInfo.time,pickup:arrInfo.airport||arrFallbackPickup,dropoff:firstHotel,_note:'Main arrival',_info:d.info,_warn:d.warn}));
+    movements.push(newRow({...base,type:'Arrival',date:d.date,flight:arrInfo.flight,time:arrInfo.time,pickup:arrInfo.airport||arrFallbackPickup,dropoff:firstHotel,_note:'Main arrival',_info:d.info,_warn:d.warn,_calc:arrInfo.line,_flightDate:arrInfo.date}));
   }
   for(let i=0;i<dataRows.length-1;i++){
     const row=dataRows[i];
@@ -307,15 +375,15 @@ function extractMovements(data,clientName,dropboxFile){
   let mainDepInfo=null,mainDepDate=lastRow.date;
   if(depSubGroups.length>1){
     for(const sg of depSubGroups){
-      const info=mxResolve(sg.flightLines,'dep',lastIso);
+      const{info,lines,src}=mxSubGroupFlight(sg,'dep',lastIso,tabs);
       const d=mxMainDate(info,lastRow.date,'dep');
       const notes=[sg.name,sg.label].filter(Boolean).join(' ');
-      movements.push(newRow({...base,type:'Departure',date:d.date,pax:sg.pax,flight:info.flight,time:info.time,pickup:lastNightHotel,dropoff:mainDropoff,driver:mainDepDriver,notes,_note:'Main departure (sub-group)',_info:d.info,_warn:[sg.flightLines.length?'':'no flight line for this group',d.warn].filter(Boolean).join(' · ')}));
+      movements.push(newRow({...base,type:'Departure',date:d.date,pax:sg.pax,flight:info.flight,time:info.time,pickup:lastNightHotel,dropoff:mainDropoff,driver:mainDepDriver,notes,_note:'Main departure (sub-group)',_info:[src,d.info].filter(Boolean).join(' · '),_warn:[lines.length?'':'flight missing in Calc',d.warn].filter(Boolean).join(' · '),_calc:info.line,_flightDate:info.date}));
     }
   }else{
     mainDepInfo=mxResolve(depLines,'dep',lastIso);
     const d=mxMainDate(mainDepInfo,lastRow.date,'dep');mainDepDate=d.date;
-    movements.push(newRow({...base,type:'Departure',date:d.date,flight:mainDepInfo.flight,time:mainDepInfo.time,pickup:lastNightHotel,dropoff:mainDropoff,driver:mainDepDriver,_note:'Main departure',_info:d.info,_warn:d.warn}));
+    movements.push(newRow({...base,type:'Departure',date:d.date,flight:mainDepInfo.flight,time:mainDepInfo.time,pickup:lastNightHotel,dropoff:mainDropoff,driver:mainDepDriver,_note:'Main departure',_info:d.info,_warn:d.warn,_calc:mainDepInfo.line,_flightDate:mainDepInfo.date}));
   }
   const _parkParts=lastRow.park.toUpperCase().split('-').map(s=>s.trim()).filter(Boolean);
   if(_parkParts.length===3){const _mid=_parkParts[1];const _end=_parkParts[2];if((_mid.includes('ARK')||_mid.includes('ARUSHA'))&&(_end.includes('JRO')||_end.includes('KILI')||_end.includes('KILIMANJARO'))){movements.push(newRow({...base,type:'Departure',date:lastRow.date,flight:'road transfer',time:'',pickup:'Arusha airport',dropoff:'JRO Kilimanjaro Airport',driver:guide,notes:'Road transfer ARK → JRO',_note:'Road transfer ARK → JRO'}));}}

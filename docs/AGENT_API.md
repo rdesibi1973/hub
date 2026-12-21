@@ -2863,7 +2863,11 @@ Arrivals and departures saved in Operations (real dates, not the 06:00 night shi
 with the bookings. `from`, `to` (default today → +14 days), `calc=0`.
 → `counts`, `rows[]` `{date, type (arrival|departure), movement_id, request_id, folder, customer, pax, flight,
 time, from_to, transfer (driver), hotel, notes, source (calc = saved from the Calc extractor | manual),
-calc_value (Calc ARRIVAL / DEPARTURE DETAILS text), match, diffs[] {field (date|flight|time), ops, calc, night?}}`:
+calc_value (Calc ARRIVAL / DEPARTURE DETAILS text), match, diffs[] {field (date|flight|time), ops, calc, night?},
+night? (time 00:00–06:00), night_confirmed? ({by, at} | null: confirmed in the Hub's night dialog before saving)}`.
+Calc flights = known airline code + number (`OPS_AIRLINES`; "il 21/12" is no flight), the airline alone ("TK IST-JRO",
+"… 00:15 TK"), parentheses read only when the rest has none; a Calc airline alone matches any Operations flight of
+that airline, "by TK" = TK (21 Dec 2026):
 - `ok` — matched to a booking (customer name, date ± 7 days) and consistent with the Calc;
 - `diff` — date beyond ± 1 day (a time 00:00–06:00, the night shift of the daily list: not the flight date
   exactly — the date on the Calc line of that time, +1 for an overnight leg; `night: true`, since 21 Dec 2026),
@@ -2871,7 +2875,8 @@ calc_value (Calc ARRIVAL / DEPARTURE DETAILS text), match, diffs[] {field (date|
 - `missing_in_ops` — a booking starting / ending in the period with no arrival / departure row;
 - `manual_only` — an Operations row with no booking (or a name the match did not recognise).
 `warnings[]`: within 7 days, flight / time empty or TBA, a booking with no Operations row, or
-"Night movement date ≠ flight date" (the daily list shows it on the wrong night).
+"Night movement date ≠ flight date" (the daily list shows it on the wrong night), or "Night movement not confirmed"
+(a 00:00–06:00 row saved before the night dialog existed, or written outside the Hub pages).
 
 ### `ops_lunch_boxes` (GET)
 Lunch boxes (current + history tables) by safari date. `from`, `to` (default today → +14), `calc=0`.

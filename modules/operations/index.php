@@ -527,6 +527,7 @@ include __DIR__ . '/../../includes/layout_header.php';
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="movement_extractor.js?v=<?= @filemtime(__DIR__ . '/movement_extractor.js') ?>"></script>
+<script src="night_confirm.js?v=<?= @filemtime(__DIR__ . '/night_confirm.js') ?>"></script>
 <script>
 const BASE = '<?= BASE_URL ?>';
 
@@ -696,8 +697,9 @@ document.getElementById('movModalForm').addEventListener('submit',function(e){
   var msg=document.getElementById('mf-msg');
   var _savedOrigDriver=_editOrigDriver, _savedOrigClient=_editOrigClient;
   var _newDriver=document.getElementById('mf-driver').value.trim();
-  fetch(BASE+'/modules/operations/api/save_movement.php',{method:'POST',body:new FormData(this)})
-    .then(function(r){return r.json();}).then(function(d){
+  mxSaveMovement(new FormData(this))   // night_confirm.js: asks before a 00:00–06:00 arrival / departure
+    .then(function(d){
+      if(d.cancelled)return;
       if(d.ok){
         msg.innerHTML='<span style="color:var(--green);font-weight:700;">✓ Saved!</span>';
         closeAddModal();
@@ -862,7 +864,7 @@ renderGCal();
 // ═══════════════════════════════════════════════════
 // TAB 2 — MOVEMENT EXTRACTOR (client-side)
 // ═══════════════════════════════════════════════════
-let extRows=[], currentFileName='', currentFileBlob=null, sheetData=[];
+let extRows=[], currentFileName='', currentFileBlob=null, sheetData=[], extTabs=[];
 
 const FIELD_KEYS=['date','type','client','pax','flight','time','pickup','dropoff','driver','notes','dropbox'];
 
@@ -888,7 +890,8 @@ function loadExtFile(file){
       const data=XLSX.utils.sheet_to_json(ws,{header:1,defval:null,raw:false});
       const clientName=extractClientName(file.name);
       const dropboxFile=file.name.replace(/\.xlsx?$/i,'');
-      extRows=extractMovements(data,clientName,dropboxFile);
+      extTabs=mxWorkbookTabs(wb,sname);   // a sub-group's own tab, when RECAP has no flight for it
+      extRows=extractMovements(data,clientName,dropboxFile,{tabs:extTabs});
       currentFileName=file.name; currentFileBlob=file;
       sheetData=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
       document.getElementById('excelFileName').textContent='📄 '+file.name;
@@ -945,7 +948,7 @@ function extSetTime(idx,wrap){var sels=wrap.querySelectorAll('select');var h=sel
 function deleteExtRow(idx){extRows.splice(idx,1);renderExtractor();}
 function addExtRow(type){extRows.push(newRow({type}));renderExtractor();}
 function cancelExtractor(){
-  extRows=[];currentFileName='';currentFileBlob=null;sheetData=[];
+  extRows=[];currentFileName='';currentFileBlob=null;sheetData=[];extTabs=[];
   document.getElementById('extMain').innerHTML='';
   document.getElementById('excelActionBar').style.display='none';
   document.getElementById('extUploadZone').style.display='';
@@ -966,7 +969,7 @@ function reExtractAfterEdit(){
   if(!currentFileName){alert('No file loaded.');return;}
   const btn=document.getElementById('btnReextract');const orig=btn.textContent;
   btn.disabled=true;btn.textContent='Re-extracting...';
-  try{const clientName=extractClientName(currentFileName);const dropboxFile=currentFileName.replace(/\.xlsx?$/i,'');extRows=extractMovements(sheetData,clientName,dropboxFile);renderExtractor();}catch(e){alert('Re-extract error: '+e.message);}
+  try{const clientName=extractClientName(currentFileName);const dropboxFile=currentFileName.replace(/\.xlsx?$/i,'');extRows=extractMovements(sheetData,clientName,dropboxFile,{tabs:extTabs});renderExtractor();}catch(e){alert('Re-extract error: '+e.message);}
   btn.textContent='✓ Done!';setTimeout(()=>{btn.textContent=orig;btn.disabled=false;},1500);
 }
 
@@ -997,15 +1000,20 @@ function extRowToFormData(r){
   fd.append('driver',        r.driver||'');
   fd.append('notes',         r.notes||'');
   fd.append('dropbox_folder',r.dropbox||'');
+  if(mxIsNight(r.type,r.time)&&r._nightOk) fd.append('night_confirmed','1');   // confirmed in the night dialog
   return fd;
 }
 
-function saveExtRowToDB(idx){
+async function saveExtRowToDB(idx, nightDone){
   const r = readExtDOM(idx);
   const btn = document.getElementById('savebtn_'+idx);
   const card = document.getElementById('card_'+idx);
   if(!btn||!card) return;
   if(btn.classList.contains('saving')) return;
+  // Night row (00:00–06:00): confirm flight date + driver night first (night_confirm.js); cancel = not saved.
+  const night = mxExtNightRow(r);
+  if(night && !nightDone && !await mxNightConfirm([night])) return;
+  r._nightOk = true;
   btn.classList.add('saving');
   btn.textContent = 'Saving...';
 
@@ -1049,6 +1057,10 @@ function saveExtRowToDB(idx){
 async function saveAllExtToDB(){
   const total = extRows.length;
   if(!total){alert('No movements to save.');return;}
+  // One dialog for every night row still to save; cancel = nothing saved.
+  const nights=[];
+  for(let idx=0;idx<total;idx++){const c=document.getElementById('card_'+idx);if(c&&c.classList.contains('saved'))continue;const n=mxExtNightRow(readExtDOM(idx));if(n)nights.push(n);}
+  if(nights.length && !await mxNightConfirm(nights)) return;
   const btn = document.querySelector('.btn-copy-all2[onclick="saveAllExtToDB()"]');
   if(btn){btn.disabled=true;btn.textContent='Saving...';}
   let saved=0, skipped=0, errors=0;
@@ -1057,6 +1069,7 @@ async function saveAllExtToDB(){
     // Skip already saved rows
     if(card && card.classList.contains('saved')){skipped++;continue;}
     const r = readExtDOM(idx);
+    r._nightOk = true;   // confirmed above
     const rowBtn = document.getElementById('savebtn_'+idx);
     if(rowBtn){rowBtn.classList.add('saving');rowBtn.textContent='Saving...';}
     try{
@@ -1256,8 +1269,9 @@ function editGridRow(id){
     var m=document.getElementById("mf-min").value;
     document.getElementById("mf-time").value=(h!=="")?(h+":"+m):"";
     const msg=document.getElementById('mf-msg');
-    fetch(BASE+'/modules/operations/api/save_movement.php',{method:'POST',body:new FormData(this)})
-      .then(r=>r.json()).then(d=>{
+    mxSaveMovement(new FormData(this))
+      .then(d=>{
+        if(d.cancelled)return;
         if(d.ok){
           msg.innerHTML='<span style="color:var(--green);font-weight:700;">&#10003; Saved!</span>';
           closeAddModal();

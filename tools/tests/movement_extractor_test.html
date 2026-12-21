@@ -58,7 +58,29 @@ eq('overnight leg',pick(o,'Main arrival'),[['22/12/2026','01:10','ET 815','2',''
 // A sub-group with no flight line does not borrow the other group's flight.
 const e=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['Rossi 2 pax','21DEC ET815 ADD-JRO 08:20-10:40','Bianchi 2 pax'],['ET816']),'Rossi','x');
 eq('empty sub-group',pick(e,'Main arrival'),[['21/12/2026','10:40','ET 815','2','Rossi'],['21/12/2026','','','2','Bianchi']]);
-eq('empty sub-group warning',e.filter(r=>r._note.startsWith('Main arrival'))[1]._warn,'no flight line for this group');
+eq('empty sub-group warning',e.filter(r=>r._note.startsWith('Main arrival'))[1]._warn,'flight missing in Calc');
+
+// GRP2212 departure: Florio has nothing under his label in RECAP; his flight is on his own tab (A56).
+const grpDep=calc([['21/12/2026','ARUSHA','Planet Lodge'],['22/12/2026','ARUSHA NP','Planet Lodge'],['28/12/2026','ARUSHA','Planet Lodge'],['29/12/2026','ARUSHA-JRO','']],
+  ['Fabrizio Florio 2 pax','22DEC ET815 ADD-JRO 08:20-10:40','Flavio Marioni 1 pax (extra notte 21/12 + Arusha NP 22/12)','JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)'],
+  ['Fabrizio Florio 2 pax','Flavio Marioni 1 pax: 29DEC TK JRO-IST 01:15'],'3');
+const tabRows=[['TOT PAX','2'],[],['','DATE','PARK','FLIGHTS','HOTEL'],['','22/12/2026','ARUSHA NP','','Planet Lodge'],['TOTAL'],['ARRIVAL DETAILS'],['22DEC ET815 ADD-JRO 08:20-10:40'],['DEPARTURE DETAILS'],['JRO 28 DEC 01:55 ET855 (JRO-ADD)']];
+let tabReads=0;
+const tabs=[{name:'1PAX Flavio Marioni',rows:()=>{tabReads++;return[];}},{name:'2PAX Fabrizio Florio',rows:()=>tabRows}];
+const gd=extractMovements(grpDep,'Fabrizio Florio','12_21DEC_FabrizioFlorio_GRP2212',{tabs});
+eq('GRP2212 departures from own tab',pick(gd,'Main departure'),[['28/12/2026','01:55','ET 855','2','Fabrizio Florio'],['29/12/2026','01:15','TK','1','Flavio Marioni']]);
+const fl=gd.find(r=>r._note.startsWith('Main departure')&&r.pax==='2');
+eq('own tab hint',[fl._info,fl._warn],['flight from tab "2PAX Fabrizio Florio" · night movement: on the 27/12 daily list','departure 28/12 01:55, last Calc day 29/12']);
+eq('other client tab not read',tabReads,0);
+// Without the tabs: no borrowing, row with no time + red note.
+const gn=extractMovements(grpDep,'Fabrizio Florio','x');
+const fn=gn.find(r=>r._note.startsWith('Main departure')&&r.pax==='2');
+eq('no tab: no time, no flight',[fn.time,fn.flight,fn._warn.split(' · ')[0]],['','','flight missing in Calc']);
+// Change 7: Marioni's line "JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)" → TK, not IL 21.
+const ma=gd.find(r=>r._note.startsWith('Main arrival')&&r.pax==='1');
+eq('1218 flight TK, date 22/12',[ma.date,ma.time,ma.flight],['22/12/2026','00:15','TK']);
+eq('Calc line + flight date for the night dialog',[ma._calc,ma._flightDate],['JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)','2026-12-22']);
+eq('mxFlight words',[mxFlight('arrivo il 21 alle 10:40'),mxFlight('by TK'),mxFlight('ET 815 ADD-JRO'),mxFlight('NO 1234 MXP-ZNZ')],['','TK','ET 815','NO 1234']);
 
 // Typo far from the Calc day: Calc day kept + warning.
 const t=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['22NOV ET815 ADD-JRO 10:40'],['ET816']),'Gialli','x');

@@ -52,5 +52,28 @@ $eq('no Calc date, night, folder date', $check('2026-12-22', '00:15', "TK IST-JR
 // Year rollover.
 $eq('01JAN after 31/12', $check('2027-01-01', '01:30', "01JAN KQ 100 NBO-JRO 01:30")[0], true);
 
+// Flight numbers (change 7): known airline codes only, parentheses read last, airline alone matches.
+$t1218 = "JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)";
+$eq('1218 calc flight is TK, not IL21', ops_flight_facts($t1218)['flights'], ['TK']);
+$eq('1218 ops "by TK" matches', ops_flight_matches('by TK', ops_flight_facts($t1218)['flights']), true);
+$eq('1218 ops "TK" matches', ops_flight_matches('TK', ['TK']), true);
+$eq('ops TK 812 vs Calc TK alone', ops_flight_matches('TK 812', ['TK']), true);
+$eq('ops by TK vs Calc TK812 = diff', ops_flight_matches('by TK', ['TK812']), false);
+$eq('ET815 numbered', ops_flight_facts("22DEC ET815 ADD-JRO 08:20-10:40")['flights'], ['ET815']);
+$eq('ET 855 in parentheses route', ops_flight_facts("JRO 28 DEC 01:55 ET855 (JRO-ADD)")['flights'], ['ET855']);
+$eq('TK before route', ops_flight_facts("22DEC TK IST-JRO 00:15")['flights'], ['TK']);
+$eq('flight only inside parentheses', ops_flight_facts("JRO 22 DEC 10:40 (ET 815 from ADD)")['flights'], ['ET815']);
+$eq('GDS line', ops_flight_facts("ET 815 Y 22DEC 2 ADDJRO HK2 0820 1040")['flights'], ['ET815']);
+$eq('words are no airline', ops_flight_facts("arrivo il 21 alle 10:40, NP 22")['flights'], []);
+$eq('Calc group text: both flights', ops_flight_facts($arr)['flights'], ['ET815', 'TK']);
+$eq('ops ET 0815 matches ET815', ops_flight_matches('ET 0815', ['ET815']), true);
+
+// Night movement (change 5).
+$eq('night arrival 00:15', ops_is_night_movement('Arrival', '00:15'), true);
+$eq('night departure 05:59:00', ops_is_night_movement('Departure', '05:59:00'), true);
+$eq('06:00 is day', ops_is_night_movement('Arrival', '06:00'), false);
+$eq('transfer never', ops_is_night_movement('Transfer', '01:00'), false);
+$eq('no time', ops_is_night_movement('Arrival', ''), false);
+
 echo $fail ? "\n$fail FAILED\n" : "\nALL PASS\n";
 exit($fail ? 1 : 0);

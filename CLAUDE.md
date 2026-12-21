@@ -117,6 +117,13 @@ outdated — this file wins where they disagree (PHP version, local lint).
   sub-group keeps its own lines (a flight on the label line is its flight line). `ops_movements` checks a night-shift
   time (00:00–06:00) against the flight date exactly (`ops_move_date_check()`). Tests: `tools/tests/ops_movement_date_test.php`,
   `tools/tests/movement_extractor_test.html` (served over http, launch.json `movement-extractor-test`).
+  A sub-group with no flight line in RECAP reads the tab named after that client (`mxOwnTabLines()`), never another group's
+  lines; none → no time + "flight missing in Calc". Flight numbers only with a known airline code (`OPS_AIRLINES` /
+  `MX_AIRLINES`, same list in both files). **Night confirmation** (21 Dec 2026, `modules/operations/night_confirm.js`):
+  every arrival / departure saved at 00:00–06:00 shows a dialog (flight date, night the driver goes, Calc text; one dialog
+  for a batch); `api/save_movement.php` refuses it without `night_confirmed=1` and stores `night_confirmed_by` / `_at`
+  (migration 096 / `ops_movements_schema()`). A new path that saves a movement goes through `mxSaveMovement()` or the
+  same check. Test: `tools/tests/night_confirm_test.html`.
 - **Jeep demand** (`modules/operations/jeep_demand.php`, endpoint `api/jeep_demand.php`; logic `includes/jeep_service.php`, shared
   with the Agent API `jeep_demand` / `jeep_demand_day` / `jeep_demand_scan`; since 22 Nov 2026): jeeps per day = Calc JEEP ÷ Cost per
   Jeep, per `/001_Safari` folder (+ `00_YYYY` archives) in `ops_jeep_scan` / `ops_jeep_days` (keyed by Dropbox id; migration 087).
