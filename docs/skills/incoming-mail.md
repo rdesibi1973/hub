@@ -56,7 +56,7 @@ Then `mail_get` once more **with** `request_id` = the new request (logs the clie
 `mail_get`, mandatory: no doubles), `mail_date` (YYYY-MM-DD), `language` (`it`, `en`, `fr`…), `destination` / `period` / `pax`
 when clear. First without `confirm` (check `dup_flag`: possible / definite → add it anyway, the job holds it, say so),
 then with `"confirm": true`. A 409 "already in Incoming / already handled" → skip it.
-The job runs every hour at minute 10: Italian → Nuru / Anderson / Asia, English → Agustin (Nuru / Anderson when he has many
+The job runs every hour at minute 10: Italian → Nuru / Anderson / Asia / Paola, English → Agustin (Nuru / Anderson when he has many
 more or is on leave; an Italian client writing in English → the least loaded of Agustin / Nuru / Anderson: the job
 recognises them from the email / phone / name, so `language` stays the language the mail is written in), other languages →
 Agustin / Nuru / Anderson. It creates the request and notifies the seller; doubtful leads (duplicate, agency, spam,

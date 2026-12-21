@@ -21,10 +21,10 @@
  * stays in Incoming for a person. Exception: a shadow "assign" nobody acted on is evaluated again once live (16 Dec 2026).
  * Live, a lead still in Incoming after LA_STUCK_HOURS without a "hold" is mailed once (lead_staging.stuck_alerted_at).
  *
- * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia; English → Agustin, Nuru and Anderson help when he
+ * Rules (Roberto, 29 Nov 2026): Italian → Nuru / Anderson / Asia / Paola (since 20 Dec 2026); English → Agustin, Nuru and Anderson help when he
  * has many more than them or is on leave; English from an Italian client (la_italian_origin(): email .it, +39, Italian
- * form, name, IP …; 30 Nov 2026) → the least loaded of Agustin / Nuru / Anderson; other languages → Agustin / Nuru / Anderson (translator / AI); Asia Italian
- * only; Daniela only Kenya (below), Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
+ * form, name, IP …; 30 Nov 2026) → the least loaded of Agustin / Nuru / Anderson; other languages → Agustin / Nuru / Anderson (translator / AI); Asia and Paola
+ * Italian only; Daniela only Kenya (below), Roberto never; weekends assign too; leave from leave_entries; "Eleonora Ongaro" in the text →
  * folder tag EleonoraOngaro. Agencies, spam, duplicates, unknown language → held + mail.
  * By trip, before the language rules (Roberto, 13 Dec 2026; la_topic()): Kilimanjaro trekking, any language → Nuru;
  * Kenya from an Italian client (Italian text, or English + la_italian_origin()) → Daniela, not when Tanzania is asked too.
@@ -49,7 +49,7 @@ const LA_STUCK_HOURS = 2;
 
 /** Seller pools (agents.name). LEAD_AUTOASSIGN_POOLS in includes/config.php replaces them (same keys). */
 const LA_POOLS_DEFAULT = [
-    'it'      => ['Nuru', 'Anderson', 'Asia'],
+    'it'      => ['Nuru', 'Anderson', 'Asia', 'Paola'],
     'en'      => ['Agustin'],
     'en_help' => ['Nuru', 'Anderson'],
     'other'   => ['Agustin', 'Nuru', 'Anderson'],

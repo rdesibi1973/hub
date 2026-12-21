@@ -14,7 +14,7 @@ function check(string $what, $got, $want): void {
 }
 
 $today = '2026-12-14';
-$ids = ['Nuru' => 1, 'Anderson' => 2, 'Asia' => 3, 'Agustin' => 4, 'Daniela' => 5];
+$ids = ['Nuru' => 1, 'Anderson' => 2, 'Asia' => 3, 'Agustin' => 4, 'Daniela' => 5, 'Paola' => 6];
 $sellers = function (array $rules = []) use ($ids, $today) {
     $out = [];
     foreach ($ids as $n => $id) {
@@ -31,7 +31,7 @@ $loads = function (array $d7) use ($ids) {
 };
 $who = function (string $g, array $s, array $l, array $x = [], string $o = '') { return la_choose($g, $s, $l, $x, $o)['seller']['name'] ?? null; };
 $spread = function (array $s, int $n) use ($loads) {   // $n Italian leads from zero
-    $x = []; $by = ['Nuru' => 0, 'Anderson' => 0, 'Asia' => 0];
+    $x = []; $by = ['Nuru' => 0, 'Anderson' => 0, 'Asia' => 0, 'Paola' => 0];
     for ($i = 0; $i < $n; $i++) { $c = la_choose('it', $s, $loads([]), $x)['seller']; $x[$c['agent_id']] = ($x[$c['agent_id']] ?? 0) + 1; $by[$c['name']]++; }
     return $by;
 };
@@ -40,36 +40,38 @@ $spread = function (array $s, int $n) use ($loads) {   // $n Italian leads from 
 mt_srand(7);
 $same = true;
 for ($i = 0; $i < 3000; $i++) {
-    $l = $loads(['Nuru' => mt_rand(0, 15), 'Anderson' => mt_rand(0, 15), 'Asia' => mt_rand(0, 15), 'Agustin' => mt_rand(0, 15)]);
+    $l = $loads(['Nuru' => mt_rand(0, 15), 'Anderson' => mt_rand(0, 15), 'Asia' => mt_rand(0, 15), 'Agustin' => mt_rand(0, 15), 'Paola' => mt_rand(0, 15)]);
     $old = function (array $names) use ($l, $ids) {
         usort($names, function ($a, $b) use ($l, $ids) { return [$l[$ids[$a]]['d7'], $l[$ids[$a]]['open'], $a] <=> [$l[$ids[$b]]['d7'], $l[$ids[$b]]['open'], $b]; });
         return $names[0];
     };
     $help = $old(['Nuru', 'Anderson']);
     $en = $l[4]['d7'] > LA_OVERFLOW_RATIO * ($l[1]['d7'] + $l[2]['d7']) / 2 + LA_OVERFLOW_MARGIN ? $help : 'Agustin';
-    $same = $same && $who('it', $sellers(), $l) === $old(['Nuru', 'Anderson', 'Asia'])
+    $same = $same && $who('it', $sellers(), $l) === $old(['Nuru', 'Anderson', 'Asia', 'Paola'])
                   && $who('other', $sellers(), $l) === $old(['Agustin', 'Nuru', 'Anderson'])
                   && $who('en', $sellers(), $l) === $en
                   && $who('en', $sellers(), $l, [], 'x') === $old(['Agustin', 'Nuru', 'Anderson']);
 }
 check('all at 100 %: as before', $same, true);
-check('30 leads, all at 100 %', $spread($sellers(), 30), ['Nuru' => 10, 'Anderson' => 10, 'Asia' => 10]);
+check('40 leads, all at 100 %', $spread($sellers(), 40), ['Nuru' => 10, 'Anderson' => 10, 'Asia' => 10, 'Paola' => 10]);
+check('Paola: Italian only', array_map(function ($g) { return in_array('Paola', la_pools()[$g], true); }, ['it', 'en', 'en_help', 'other', 'kili', 'kenya_it']),
+      [true, false, false, false, false, false]);
 
 $b = $spread($sellers(['Asia' => ['share_pct' => 50]]), 30);
-check('30 leads, Asia at 50 % → 5 or 6', $b['Asia'] >= 5 && $b['Asia'] <= 6 && abs($b['Nuru'] - $b['Anderson']) <= 1, true);
+check('30 leads, Asia at 50 % → 4 or 5', $b['Asia'] >= 4 && $b['Asia'] <= 5 && abs($b['Nuru'] - $b['Anderson']) <= 1, true);
 $b = $spread($sellers(['Asia' => ['share_pct' => 30]]), 30);
-check('30 leads, Asia at 30 % → 3 or 4', $b['Asia'] >= 3 && $b['Asia'] <= 4, true);
+check('30 leads, Asia at 30 % → 2 or 3', $b['Asia'] >= 2 && $b['Asia'] <= 3, true);
 check('maximum 5 counts the leads of the same run', $spread($sellers(['Asia' => ['max_7d' => 5]]), 30)['Asia'], 5);
 check('paused today', $spread($sellers(['Asia' => ['pause_from' => '2026-12-14', 'pause_to' => '2026-12-15']]), 9)['Asia'], 0);
-check('pause not started', $spread($sellers(['Asia' => ['pause_from' => '2026-12-15', 'pause_to' => '2026-12-16']]), 9)['Asia'], 3);
-check('the reason shows the share', strpos(la_choose('it', $sellers(['Asia' => ['share_pct' => 50]]), $loads(['Nuru' => 9, 'Anderson' => 9]), [])['reason'], 'Asia (quota 50%)') !== false, true);
+check('pause not started', $spread($sellers(['Asia' => ['pause_from' => '2026-12-15', 'pause_to' => '2026-12-16']]), 12)['Asia'], 3);
+check('the reason shows the share', strpos(la_choose('it', $sellers(['Asia' => ['share_pct' => 50]]), $loads(['Nuru' => 9, 'Anderson' => 9, 'Paola' => 9]), [])['reason'], 'Asia (quota 50%)') !== false, true);
 $pause = ['pause_from' => $today, 'pause_to' => $today];
 check('Agustin paused → English to the helpers', $who('en', $sellers(['Agustin' => $pause]), $loads([])), 'Nuru');
 check('Agustin at the maximum → helpers', $who('en', $sellers(['Agustin' => ['max_7d' => 3]]), $loads(['Agustin' => 3])), 'Nuru');
 check('Agustin at 50 % overflows earlier', [$who('en', $sellers(), $loads(['Agustin' => 8, 'Nuru' => 5, 'Anderson' => 5])),
       $who('en', $sellers(['Agustin' => ['share_pct' => 50]]), $loads(['Agustin' => 8, 'Nuru' => 5, 'Anderson' => 5]))], ['Agustin', 'Nuru']);
 check('Nuru paused → no seller for Kilimanjaro (language rules follow)', $who('kili', $sellers(['Nuru' => $pause]), $loads([])), null);
-check('nobody left', $who('it', $sellers(['Nuru' => $pause, 'Anderson' => $pause, 'Asia' => $pause]), $loads([])), null);
+check('nobody left', $who('it', $sellers(['Nuru' => $pause, 'Anderson' => $pause, 'Asia' => $pause, 'Paola' => $pause]), $loads([])), null);
 
 // Rules over time.
 $next = ['share_pct' => '100', 'next_share_pct' => '50', 'next_share_from' => '2027-01-01'];

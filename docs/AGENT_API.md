@@ -573,7 +573,7 @@ one is not. Live, a lead still in Incoming after 2 hours that the job neither as
   or "trekking" in the form / iBot activities for Tanzania — not the airport or the view); **Kenya from an Italian client**
   (Italian text, or English with `la_italian_origin()`) → Daniela, not when Tanzania is asked too. Whatever their load; on
   leave / inactive → the language rules below.
-- **Italian** → Nuru / Anderson / Asia; **English** → Agustin, with Nuru / Anderson when he has many more direct requests
+- **Italian** → Nuru / Anderson / Asia / Paola (Paola since 20 Dec 2026; Asia and Paola Italian only); **English** → Agustin, with Nuru / Anderson when he has many more direct requests
   in 7 days (> 1.5 × their average + 2) or is on leave; **English from an Italian client** (30 Nov 2026,
   `la_italian_origin()`: 2 points needed — email `.it`, +39, Italian HubSpot form, "Italy / Italian" in
   the text, Italian first name + Italian-style surname = 2 each; first name or surname alone, Italian city / airport in the

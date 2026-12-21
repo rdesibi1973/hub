@@ -66,7 +66,7 @@ la_schema($db);
 preg_match('/CREATE TABLE IF NOT EXISTS lead_staging \(.*?ENGINE=InnoDB DEFAULT CHARSET=utf8mb4/s', file_get_contents($root . 'hubspot_sync.php'), $m);
 $db->exec($m[0]);
 $db->exec("CREATE TABLE agents (id INTEGER PRIMARY KEY, name TEXT, active INT)");
-$db->exec("INSERT INTO agents VALUES (1,'Nuru',1),(2,'Anderson',1),(3,'Asia',1),(4,'Agustin',1),(5,'Daniela',1)");
+$db->exec("INSERT INTO agents VALUES (1,'Nuru',1),(2,'Anderson',1),(3,'Asia',1),(4,'Agustin',1),(5,'Daniela',1),(6,'Paola',1)");
 $db->exec("CREATE TABLE requests (id INTEGER PRIMARY KEY, agent_id INT, customer_name TEXT, email TEXT, channel TEXT, practice_code TEXT, status TEXT, date_received TEXT)");
 
 // ── Helpers ──
