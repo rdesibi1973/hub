@@ -41,6 +41,9 @@ Rispondimi in italiano. Mail e documenti per clienti / agenzie nella lingua del 
   Corpo in HTML (con parte testo) e **firma HTML originale** dal file in `C:\Dropbox\001_Safari\99_office\`
   (`InfoSavannahExplorers.html` per info@, `OfficeGmail.html` per Gmail): prendila dal PC così com'è, non dal
   testo estratto dal connettore Dropbox (perde la formattazione).
+  Prima leggi la mail dal Hub, poi scrivi il file `.eml` direttamente (strumento di scrittura file), non con un
+  comando o uno script: il controllo privacy di Claude rifiuta quelli con la mia Gmail accanto allo `User-Agent`.
+  Se blocca ancora, fermati e riportami il messaggio esatto.
   Dettagli nello skill `agency-email` (vedi **Skill** in fondo).
 
 ## Regole fisse
