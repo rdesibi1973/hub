@@ -395,6 +395,63 @@ function ops_flight_facts(string $text): array {
             'dates' => array_values(array_unique($dates)), 'tba' => (bool)preg_match(OPS_TBA_RE, $text)];
 }
 
+/**
+ * Flight dates the Calc text gives for a movement at $time (HH:MM): for every place the time is written,
+ * the DDMMM date before it on the same line (else the first one after it), with plus = 1 when that time is
+ * the later time of a pair and earlier than the one before it (overnight leg: "23:30-01:10" lands next day).
+ * [] when the time is not in the text or its line has no date.
+ */
+function ops_time_dates(string $text, string $time): array {
+    if ($time === '' || $text === '') return [];
+    $mon = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
+    $out = [];
+    foreach (preg_split('/\R/', strtoupper(str_replace("\xC2\xA0", ' ', $text))) as $line) {
+        $dates = $times = [];   // [offset, value]
+        if (preg_match_all('/\b(\d{1,2})(?:ST|ND|RD|TH)?\s?(' . $mon . ')[A-Z]*\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            foreach ($m as $x) $dates[] = [$x[0][1], sprintf('%02d', (int)$x[1][0]) . $x[2][0]];
+        }
+        if (preg_match_all('/\b(\d{1,2})[:.,;H](\d{2})\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            foreach ($m as $x) if ((int)$x[1][0] < 24 && (int)$x[2][0] < 60) $times[] = [$x[0][1], sprintf('%02d:%02d', (int)$x[1][0], (int)$x[2][0])];
+        }
+        if (preg_match_all('/\b[A-Z]{6}\b[^\n]*?\b(\d{4})\s+#?(\d{4})\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            foreach ($m as $x) foreach ([$x[1], $x[2]] as $t) {
+                if ((int)substr($t[0], 0, 2) < 24 && (int)substr($t[0], 2) < 60) $times[] = [$t[1], substr($t[0], 0, 2) . ':' . substr($t[0], 2)];
+            }
+        }
+        if (!$dates || !$times) continue;
+        usort($times, fn($a, $b) => $a[0] <=> $b[0]);
+        foreach ($times as $i => [$pos, $t]) {
+            if ($t !== $time) continue;
+            $before = array_values(array_filter($dates, fn($d) => $d[0] < $pos));
+            $d = $before ? end($before) : $dates[0];
+            $prev = $i > 0 && $times[$i - 1][0] > $d[0] ? $times[$i - 1][1] : null;
+            $out[] = ['date' => $d[1], 'plus' => ($prev !== null && $t < $prev) ? 1 : 0];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Date of a saved arrival / departure against its Calc text: [ok, calc dates shown in the diff, night].
+ * Day time: a Calc flight date ± 1 (overnight flights), else the folder START / END ± 1 ($expected, null = no check).
+ * Night shift (00:00 – OPS_NIGHT_CUTOFF): one day off is the wrong night on the daily list, so the date
+ * must be the flight date exactly — the date on the Calc line of that time (+1 for an overnight leg),
+ * else any Calc flight date (21 Dec 2026, GRP2212 Marioni).
+ */
+function ops_move_date_check(string $moveDate, string $time, string $text, array $facts, ?string $expected): array {
+    $night = $time !== '' && $time . ':00' < OPS_NIGHT_CUTOFF && $facts['dates'];
+    if ($night) {
+        $want = ops_time_dates($text, $time) ?: array_map(fn($d) => ['date' => $d, 'plus' => 0], $facts['dates']);
+        $ok = false;
+        foreach ($want as $w) if (ops_ddmmm($moveDate, -$w['plus']) === $w['date']) $ok = true;
+        return [$ok, implode(', ', array_unique(array_map(fn($w) => $w['date'] . ($w['plus'] ? ' +1' : ''), $want))), true];
+    }
+    $ok = $facts['dates']
+        ? (bool)array_intersect([ops_ddmmm($moveDate), ops_ddmmm($moveDate, -1), ops_ddmmm($moveDate, 1)], $facts['dates'])
+        : ($expected === null || abs((strtotime($moveDate) - strtotime($expected)) / 86400) <= 1);
+    return [$ok, $facts['dates'] ? implode(', ', $facts['dates']) : $expected, false];
+}
+
 function ops_norm_flight(?string $f): string {
     $f = strtoupper(preg_replace('/\s+/', '', (string)$f));
     return preg_match('/^([A-Z0-9]{2})0*(\d+)$/', $f, $m) ? $m[1] . $m[2] : $f;
@@ -458,18 +515,26 @@ function ops_movements_report(PDO $db, string $from, string $to, bool $withCalc 
             $row['calc_value'] = $text !== '' ? mb_substr($text, 0, 400) : null;
             $facts = ops_flight_facts($text);
             // A bush-flight leg (Auric, Coastal …) or a move mid-trip is not in the Calc ARRIVAL /
-            // DEPARTURE text (international flights): nothing to compare.
-            $offEnds = $expected !== null && abs((strtotime($m['move_date']) - strtotime($expected)) / 86400) > 1;
+            // DEPARTURE text (international flights): nothing to compare. A row whose time is written
+            // in that text is the international flight, however far its date is (21 Dec 2026).
+            $inText = $time !== '' && in_array($time, $facts['times'], true);
+            $offEnds = $expected !== null && !$inText && abs((strtotime($m['move_date']) - strtotime($expected)) / 86400) > 1;
             if (ops_is_domestic_flight((string)$m['flight']) || $offEnds) {
                 $row['leg'] = $offEnds ? 'mid_trip' : 'domestic';
                 $facts = ['flights' => [], 'times' => [], 'dates' => [], 'tba' => false];
                 $expected = null;
             }
-            // Date: the Calc flight date (±1 day: overnight flights), else the folder START / END (±1).
-            $dateOk = $facts['dates']
-                ? (bool)array_intersect([ops_ddmmm($m['move_date']), ops_ddmmm($m['move_date'], -1), ops_ddmmm($m['move_date'], 1)], $facts['dates'])
-                : ($expected === null || abs((strtotime($m['move_date']) - strtotime($expected)) / 86400) <= 1);
-            if (!$dateOk) $row['diffs'][] = ['field' => 'date', 'ops' => $m['move_date'], 'calc' => $facts['dates'] ? implode(', ', $facts['dates']) : $expected];
+            // Date: Calc flight date ± 1, exact for a night-shift time (ops_move_date_check()).
+            [$dateOk, $calcDates, $night] = ops_move_date_check($m['move_date'], $time, $text, $facts, $expected);
+            if (!$dateOk) {
+                $row['diffs'][] = ['field' => 'date', 'ops' => $m['move_date'], 'calc' => $calcDates] + ($night ? ['night' => true] : []);
+                $soon = (strtotime($m['move_date']) - strtotime($today)) / 86400;
+                if ($night && $soon >= 0 && $soon <= OPS_WARN_DAYS) {
+                    $warnings[] = ['date' => $m['move_date'], 'type' => $type, 'movement_id' => (int)$m['id'], 'customer' => $m['client_name'],
+                                   'msg' => 'Night movement date ≠ flight date: ' . $m['move_date'] . ' ' . $time . ' vs Calc ' . $calcDates
+                                          . ' (the daily list shows it on the wrong night)'];
+                }
+            }
             if ($facts['flights']) {
                 $f = ops_norm_flight($m['flight']);
                 if ($f === '' || !in_array($f, array_map('ops_norm_flight', $facts['flights']), true)) {

@@ -110,6 +110,13 @@ outdated — this file wins where they disagree (PHP version, local lint).
   **Shorter list** (25 Nov 2026): a line closed by staff stays closed for every check until the finding changes (`followup_same_finding()`);
   one "provisional" line per supplier document (`followup_doc_id()`); `FU_PROV_UNTIL_PAID` (Heart and Soul) = provisional without expiry is no line;
   group Orangi "rooms still provisional" / SafariCheck "GRP unsold rooms" are no line before arrival − 60 days (`followup_group_rooms_wait()`).
+- **Movement extractor** (Operations → Calc → arrivals / departures; one copy `modules/operations/movement_extractor.js`,
+  loaded by `operations/index.php` and `leads/index.php`; 21 Dec 2026): main arrival / departure date = the date in the
+  flight text of the line landing at / leaving from a safari airport (`22DEC`, `22/12`; year from the Calc days), not the
+  first / last Calc day — kept with a red note when it differs, Calc day + hint when the text has none. Each "N pax"
+  sub-group keeps its own lines (a flight on the label line is its flight line). `ops_movements` checks a night-shift
+  time (00:00–06:00) against the flight date exactly (`ops_move_date_check()`). Tests: `tools/tests/ops_movement_date_test.php`,
+  `tools/tests/movement_extractor_test.html` (served over http, launch.json `movement-extractor-test`).
 - **Jeep demand** (`modules/operations/jeep_demand.php`, endpoint `api/jeep_demand.php`; logic `includes/jeep_service.php`, shared
   with the Agent API `jeep_demand` / `jeep_demand_day` / `jeep_demand_scan`; since 22 Nov 2026): jeeps per day = Calc JEEP ÷ Cost per
   Jeep, per `/001_Safari` folder (+ `00_YYYY` archives) in `ops_jeep_scan` / `ops_jeep_days` (keyed by Dropbox id; migration 087).

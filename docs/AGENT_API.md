@@ -2863,12 +2863,15 @@ Arrivals and departures saved in Operations (real dates, not the 06:00 night shi
 with the bookings. `from`, `to` (default today → +14 days), `calc=0`.
 → `counts`, `rows[]` `{date, type (arrival|departure), movement_id, request_id, folder, customer, pax, flight,
 time, from_to, transfer (driver), hotel, notes, source (calc = saved from the Calc extractor | manual),
-calc_value (Calc ARRIVAL / DEPARTURE DETAILS text), match, diffs[] {field (date|flight|time), ops, calc}}`:
+calc_value (Calc ARRIVAL / DEPARTURE DETAILS text), match, diffs[] {field (date|flight|time), ops, calc, night?}}`:
 - `ok` — matched to a booking (customer name, date ± 7 days) and consistent with the Calc;
-- `diff` — date (beyond ± 1 day), flight or time not in the Calc text;
+- `diff` — date beyond ± 1 day (a time 00:00–06:00, the night shift of the daily list: not the flight date
+  exactly — the date on the Calc line of that time, +1 for an overnight leg; `night: true`, since 21 Dec 2026),
+  flight or time not in the Calc text. A row whose time is in the Calc text is never skipped as a mid-trip leg;
 - `missing_in_ops` — a booking starting / ending in the period with no arrival / departure row;
 - `manual_only` — an Operations row with no booking (or a name the match did not recognise).
-`warnings[]`: within 7 days, flight / time empty or TBA, or a booking with no Operations row.
+`warnings[]`: within 7 days, flight / time empty or TBA, a booking with no Operations row, or
+"Night movement date ≠ flight date" (the daily list shows it on the wrong night).
 
 ### `ops_lunch_boxes` (GET)
 Lunch boxes (current + history tables) by safari date. `from`, `to` (default today → +14), `calc=0`.

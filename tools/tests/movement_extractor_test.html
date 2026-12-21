@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!--
+  Movement extractor (modules/operations/movement_extractor.js): main arrival / departure dates from the
+  flight text, "N pax" sub-groups. Open this file in a browser: every line must say PASS.
+  Case GRP2212 Florio / Marioni (21 Dec 2026).
+-->
+<html><head><meta charset="utf-8"><title>movement_extractor test</title>
+<style>body{font:13px monospace}.f{color:#b42318;font-weight:bold}</style>
+<script src="../../modules/operations/movement_extractor.js"></script>
+</head><body><pre id="out"></pre>
+<script>
+const out=[];let fails=0;
+function eq(name,got,want){const g=JSON.stringify(got),w=JSON.stringify(want);const ok=g===w;if(!ok)fails++;out.push((ok?'PASS ':'<span class="f">FAIL</span> ')+name+(ok?'':'   got '+g+', want '+w));}
+/** Calc sheet as sheet_to_json(header:1): days [date, park, hotel], then ARRIVAL / DEPARTURE DETAILS lines. */
+function calc(days,arr,dep,pax){
+  const d=[['TOT PAX',pax||'2'],[],['','DATE','PARK','FLIGHTS','HOTEL','ACTIVITIES','ACTIVITIES']];
+  for(const[dt,park,hotel]of days)d.push(['',dt,park,'',hotel||'','','']);
+  d.push(['TOTAL']);d.push(['ARRIVAL DETAILS']);for(const l of arr)d.push([l]);
+  d.push(['DEPARTURE DETAILS']);for(const l of dep)d.push([l]);
+  return d;
+}
+const pick=(rows,note)=>rows.filter(r=>r._note.startsWith(note)).map(r=>[r.date,r.time,r.flight,r.pax,r.notes]);
+
+// GRP2212 RECAP.
+const grp=calc([['21/12/2026','ARUSHA','Planet Lodge'],['22/12/2026','ARUSHA NP','Planet Lodge'],['23/12/2026','TARANGIRE','Tarangire Lodge'],
+  ['27/12/2026','NGORONGORO-ARUSHA','Planet Lodge'],['28/12/2026','ARUSHA','Planet Lodge'],['29/12/2026','ARUSHA-JRO','']],
+  ['Fabrizio Florio 2 pax','22DEC ET815 ADD-JRO 08:20-10:40','Flavio Marioni 1 pax (extra notte 21/12 + Arusha NP 22/12)','22DEC TK IST-JRO 00:15'],
+  ['Fabrizio Florio 2 pax','28DEC ET855 JRO-ADD 01:55-04:40','Flavio Marioni 1 pax: 29DEC TK JRO-IST 01:15'],'3');
+const g=extractMovements(grp,'Fabrizio Florio','12_21DEC_FabrizioFlorio_GRP2212');
+eq('GRP2212 arrivals',pick(g,'Main arrival'),[['22/12/2026','10:40','ET 815','2','Fabrizio Florio'],['22/12/2026','00:15','TK','1','Flavio Marioni (extra notte 21/12 + Arusha NP 22/12)']]);
+eq('GRP2212 departures',pick(g,'Main departure'),[['28/12/2026','01:55','ET 855','2','Fabrizio Florio'],['29/12/2026','01:15','TK','1','Flavio Marioni']]);
+const mar=g.find(r=>r._note.startsWith('Main arrival')&&r.pax==='1');
+eq('Marioni arrival note',mar._warn,'arrival 22/12 00:15, first Calc day 21/12');
+eq('Marioni arrival on the 21/12 list',mar._info,'night movement: on the 21/12 daily list');
+const fd=g.find(r=>r._note.startsWith('Main departure')&&r.pax==='2');
+eq('Florio departure note',[fd._warn,fd._info],['departure 28/12 01:55, last Calc day 29/12','night movement: on the 27/12 daily list']);
+
+// Single group, no date in the flight text: Calc days as before + hint.
+const s=extractMovements(calc([['10/03/2027','ARUSHA','Planet Lodge'],['11/03/2027','TARANGIRE','Tarangire Lodge'],['12/03/2027','ARUSHA-JRO','']],
+  ['ET815 ADD-JRO 14:40'],['ET816 JRO-ADD 16:20']),'Rossi','x');
+eq('single no date',[pick(s,'Main arrival'),pick(s,'Main departure')],[[['10/03/2027','14:40','ET 815','2','']],[['12/03/2027','16:20','ET 816','2','']]]);
+eq('single no date hint',s.filter(r=>r._note.startsWith('Main')).map(r=>r._info+'|'+r._warn),['date from Calc day, not from flight|','date from Calc day, not from flight|']);
+
+// Single group, date in the text one day after the first Calc day (landing after midnight).
+const n=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['22/12/2026','ARUSHA-JRO','']],['22 DEC TK IST-JRO 00:15'],['JRO 22/12 KL570 21:10']),'Bianchi','x');
+eq('single night arrival',pick(n,'Main arrival'),[['22/12/2026','00:15','TK','2','']]);
+eq('dd/mm departure date',pick(n,'Main departure'),[['22/12/2026','21:10','KL 570','2','']]);
+
+// Year rollover: 01JAN after a 31/12 start.
+const y=extractMovements(calc([['31/12/2026','ARUSHA','Planet Lodge'],['01/01/2027','TARANGIRE','Lodge'],['03/01/2027','ARUSHA-JRO','']],['01JAN KQ100 NBO-JRO 01:30'],['03/01/2027 KQ101 JRO-NBO 18:00']),'Verdi','x');
+eq('01JAN after 31/12',pick(y,'Main arrival'),[['01/01/2027','01:30','KQ 100','2','']]);
+eq('dd/mm/yyyy departure',pick(y,'Main departure'),[['03/01/2027','18:00','KQ 101','2','']]);
+
+// Overnight leg landing next day, written on one line.
+const o=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['21DEC ET815 ADD-JRO 23:30-01:10'],['ET816']),'Neri','x');
+eq('overnight leg',pick(o,'Main arrival'),[['22/12/2026','01:10','ET 815','2','']]);
+
+// A sub-group with no flight line does not borrow the other group's flight.
+const e=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['Rossi 2 pax','21DEC ET815 ADD-JRO 08:20-10:40','Bianchi 2 pax'],['ET816']),'Rossi','x');
+eq('empty sub-group',pick(e,'Main arrival'),[['21/12/2026','10:40','ET 815','2','Rossi'],['21/12/2026','','','2','Bianchi']]);
+eq('empty sub-group warning',e.filter(r=>r._note.startsWith('Main arrival'))[1]._warn,'no flight line for this group');
+
+// Typo far from the Calc day: Calc day kept + warning.
+const t=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['22NOV ET815 ADD-JRO 10:40'],['ET816']),'Gialli','x');
+eq('far date kept Calc',pick(t,'Main arrival')[0][0],'21/12/2026');
+
+out.push('',fails?fails+' FAILED':'ALL PASS');
+document.getElementById('out').innerHTML=out.join('\n');window.__result=fails?'FAIL':'PASS';
+</script></body></html>
