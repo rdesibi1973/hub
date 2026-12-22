@@ -490,6 +490,16 @@ $t('Gold Zanzibar 2 × DGV for 1 DBL + 1 TPL → rooms_unread, no stay_rooms',
    in_array('rooms_unread', $issues($res), true) && !array_intersect(['stay_rooms!', 'stay_rooms'], $issues($res)), $issues($res));
 $res = $gzRes([$rm('DGV')]);
 $t('Gold Zanzibar 1 × DGV for 1 DBL + 1 TPL → still stay_rooms', (bool)array_intersect(['stay_rooms!', 'stay_rooms'], $issues($res)), $issues($res));
+// Matarazzo, request 3529 (22 Dec 2026): Wellworth "Twin Room, Rms 1, Ad 3" for a Calc triple = a triple, no block.
+$mzRes = fn(string $calc, int $pax, ?int $docPax, array $rooms) => $issues(bg_evaluate(
+    $snap([$stay('Tarangire Kuro Treetops', '2026-12-22', '2026-12-24', 2)],
+          ['sheet' => $pax . 'PAX', 'pax' => ['adults' => $pax, 'teen' => 0, 'child' => 0], 'room_config' => $calc]),
+    [$doc('invoices/Wellworth-INV.pdf', [$dsStay('Tarangire Kuro Treetops Lodge', '2026-12-22', '2026-12-24', ['adults' => $docPax, 'rooms' => $rooms])], ['Matarazzo'])]));
+$sr = fn(array $i) => (bool)array_intersect(['stay_rooms!', 'stay_rooms'], $i);
+$t('Matarazzo #3529: 1 Twin / Double Room with 3 adults for 1 TPL → no stay_rooms', !$sr($mzRes('1 TPL', 3, 3, [$rm('Twin Room')]))
+   && !$sr($mzRes('1 TPL', 3, 3, [$rm('Double Room')])) && !$sr($mzRes('1 DBL + 1 TPL', 5, 5, [$rm('Twin Room', 2)])), $mzRes('1 TPL', 3, 3, [$rm('Twin Room')]));
+$t('Twin for a triple still blocks: guests not stated, a room missing, two guests over', $sr($mzRes('1 TPL', 3, null, [$rm('Twin Room')]))
+   && $sr($mzRes('1 DBL + 1 SGL', 3, 3, [$rm('Twin Room')])) && $sr($mzRes('1 FAM', 4, 4, [$rm('Twin Room')])));
 $t('guide rooms',bg_guide_room('Driver/Guide Room') && bg_guide_room('Guide (FB)') && bg_guide_room('Driver accommodation') && !bg_guide_room('Deluxe Double'));
 $bfSnap = $snap([], ['sheet' => '8PAX+1TL(9PAX)', 'pax' => ['adults' => 8, 'teen' => 0, 'child' => 0, 'tl' => 1, 'total_guests' => 9], 'jeeps' => 2,
                      'room_config' => '1 DOUBLE + 2 TWIN + 1 TRIPLE (3 separate beds)', 'start_date' => '2027-07-12', 'end_date' => '2027-07-24']);

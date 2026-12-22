@@ -1525,6 +1525,18 @@ function bg_rooms_fam_as_tpl(array $types): array {
     return $types;
 }
 
+/**
+ * A triple booked under the lodge's room name (ClaudiaMatarazzo, request 3529, 22 Dec 2026: Wellworth "Twin Room, Rms 1, Ad 3",
+ * three adults charged, Calc 1 TPL): the document itself puts all the guests in those rooms. True when $docPax (guests printed on
+ * the document, null = not stated) covers $need, every room type is known, there are as many rooms as in the Calc, and the guests over the
+ * capacity are at most one per double / twin booked and one per triple of the Calc.
+ */
+function bg_rooms_third_guest(array $dr, array $calc, ?int $docPax, int $need): bool {
+    if ($docPax === null || $docPax < $need || $dr['total'] !== $calc['total'] || array_sum($dr['types']) !== $dr['total']) return false;
+    $two = ($dr['types']['dbl'] ?? 0) + ($dr['types']['twn'] ?? 0) + ($dr['types']['dbl_twn'] ?? 0);
+    return $docPax - $dr['capacity'] <= min($two, ($calc['types']['tpl'] ?? 0) - ($dr['types']['tpl'] ?? 0));
+}
+
 /** Meal plan rank: RO 0, BB 1, HB 2, FB 3, AI 4; null = not stated. */
 function bg_meal_rank(?string $s): ?int {
     $s = strtolower((string)$s);
@@ -2424,6 +2436,8 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
                 // warning, not blocking (Roberto, 8 Dec 2026) — check the triple / extra bed is on the booking.
                 $add('rooms_unread', $s['name'] . ': ' . $roomsTxt . ' booked — room types not readable, the Calc has ' . bg_pax_text($pp)
                      . ' pax (' . bg_rooms_text($calcRooms) . '): check the rooms hold them (triple / extra bed).', $s, ['source_file' => $items[$k]['file']]);
+            } elseif ($dr['capacity'] < $need && bg_rooms_third_guest($dr, $calcRooms, $p, (int)$need)) {
+                $svcs[$i]['notes'][] = $roomsTxt . ' booked for ' . $p . ' guests on the document = ' . bg_rooms_text($calcRooms) . ' (third guest in the room).';
             } elseif ($dr['capacity'] < $need) {
                 $add('stay_rooms', $s['name'] . ': ' . $roomsTxt . ' booked hold about ' . $dr['capacity'] . ' guests, the Calc has ' . bg_pax_text($pp)
                      . ' pax (' . bg_rooms_text($calcRooms) . ').', $s, ['source_file' => $items[$k]['file']]);
