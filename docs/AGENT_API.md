@@ -3480,8 +3480,8 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=server_file_delete" -d '{"job_ids":[1]
 ## Pre-departure travel info
 
 The mail sent before the trip, also from Leads → Booked "✈ Travel info" (1 Nov 2026): Jambo PDF, map of the northern Tanzania
-parks (PDF, only with `tz`; 22 Dec 2026), passport, Tanzania visa
-(eservices.immigration.go.tz) / Kenya eTA, NIC / ZIC (+ insurance PDF) / Kenya health insurance, Ebola health form
+parks (PDF, only with `tz`; 22 Dec 2026), safari & trekking guide (smartphone + PC PDF, only `it` with `tz`), passport, Tanzania visa
+(visa.immigration.go.tz) / Kenya eTA, NIC / ZIC (+ insurance PDF) / Kenya health insurance, Ebola health form
 (afyamsafiri.moh.go.tz, Zanzibar healthtravelznz.mohz.go.tz), own travel insurance with evacuation, Zanzibar hotel tax.
 Logic `modules/leads/includes/predeparture_service.php`. Languages `it | en | fr | es`; countries `tz` (mainland Tanzania),
 `znz` (Zanzibar), `ke` (Kenya) — only those items go in. Defaults: language and country of the linked itinerary

@@ -231,6 +231,9 @@ function predep_texts(string $lang): array {
             'jambo_ke'=> 'la guida "Jambo" per il Kenya: %s',
             'map'     => 'la mappa dei parchi del nord della Tanzania: %s',
             'map_label' => 'Mappa (PDF)',
+            'guide'   => 'la nostra "Guida al Safari ed al Trekking in Tanzania" (animali, parchi, popoli e consigli pratici), da scaricare prima di partire: %s oppure %s',
+            'guide_phone' => 'versione per smartphone (PDF, 10 MB)',
+            'guide_pc'    => 'versione per PC e tablet (PDF, 20 MB)',
             'h_docs'  => 'Documenti:',
             'passport'=> 'passaporto con validità di almeno 6 mesi dalla data di ingresso e almeno 2 pagine libere;',
             'visa_tz' => 'visto per la Tanzania (anche per Zanzibar): da richiedere online 3-4 settimane prima della partenza, solo sul sito ufficiale %s (USD 50 per i cittadini italiani). In alternativa si può fare direttamente in aeroporto all\'arrivo, che a volte è la soluzione migliore;',
@@ -379,11 +382,15 @@ function predep_build(array $req, string $lang, array $countries, ?string $start
     if (($tz || $znz) && ($u = predep_doc_url('Travel info Tanzania (Jambo)', $lang)) !== '') $info[] = $L('jambo', $u, 'Jambo (PDF)');
     // The map covers the northern parks only: not on Zanzibar-only or Kenya-only trips.
     if ($tz && ($u = predep_doc_url('Map Tanzania (northern circuit)', $lang)) !== '') $info[] = $L('map', $u, $t['map_label']);
+    // Safari & trekking guide: only in the languages it exists in (Italian), only with mainland Tanzania.
+    $gPhone = predep_doc_url('Safari & trekking guide – smartphone', $lang);
+    $gPc    = predep_doc_url('Safari & trekking guide – PC / tablet', $lang);
+    if ($tz && isset($t['guide']) && $gPhone !== '' && $gPc !== '') $info[] = sprintf($e($t['guide']), predep_link($gPhone, $t['guide_phone']), predep_link($gPc, $t['guide_pc']));
     if ($ke && ($u = predep_doc_url('Travel info Kenya (Jambo)', $lang)) !== '') $info[] = $L($tz || $znz ? 'jambo_ke' : 'jambo', $u, 'Jambo Kenya (PDF)');
     $sections['h_info'] = $info;
 
     $docs = [$e($t['passport'])];
-    if ($tz || $znz) $docs[] = $L('visa_tz', 'https://eservices.immigration.go.tz');
+    if ($tz || $znz) $docs[] = $L('visa_tz', 'https://visa.immigration.go.tz');
     if ($ke)         $docs[] = $L('eta_ke', 'https://www.etakenya.go.ke');
     $sections['h_docs'] = $docs;
 

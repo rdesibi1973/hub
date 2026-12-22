@@ -20,6 +20,13 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-22 — Travel info mail: safari & trekking guide, visa site
+
+- Italian mails with mainland Tanzania link the "Guida al Safari ed al Trekking in Tanzania" (smartphone and PC PDF); also in
+  "Documents for clients" on the Itineraries page. Italian only: no link in the other languages. New version of the guide: same file
+  names, then `tools/upload_guida.bat`.
+- Visa link: `visa.immigration.go.tz` (the eVisa site, as in the guides) instead of the general immigration portal.
+
 ## 2026-12-22 — Travel info mail: only one of NIC / ZIC
 
 - Safari + Zanzibar trips: the mail asked for both insurances; only one is needed, that of the first point of entry (mainland

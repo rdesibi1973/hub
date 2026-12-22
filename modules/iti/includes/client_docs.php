@@ -21,6 +21,12 @@ return [
     'Map Tanzania (northern circuit)' => [   // one map for all languages; not TanzaniaMap.pdf (34 MB)
         'EN' => 'TanzaniaMap-compressed.pdf',
     ],
+    'Safari & trekking guide – smartphone' => [   // Italian only: other languages get no link
+        'IT' => 'Guida al Safari ed al Trekking in Tanzania - SMARTPHONE.pdf',
+    ],
+    'Safari & trekking guide – PC / tablet' => [
+        'IT' => 'Guida al Safari ed al Trekking in Tanzania.pdf',
+    ],
     'Insurance Tanzania & Zanzibar (NIC / ZIC)' => [
         'EN' => 'Tanzania and Zanzibar - insurance ENGLISH.pdf',
         'IT' => 'Tanzania e Zanzibar - assicurazione.pdf',
