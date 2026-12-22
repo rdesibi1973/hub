@@ -17,7 +17,7 @@ const ITI_LOCALITIES = array(
     'Nungwi' => 'nungwi', 'Kendwa' => 'kendwa', 'Matemwe' => 'matemwe', 'Pwani Mchangani' => 'pwani\s+mchangani',
     'Kiwengwa' => 'kiwengwa', 'Pongwe' => 'pongwe', 'Uroa' => 'uroa', 'Chwaka' => 'chwaka', 'Michamvi' => 'michamvi',
     'Pingwe' => 'pingwe', 'Dongwe' => 'dongwe', 'Bwejuu' => 'bwejuu', 'Paje' => 'paje', 'Jambiani' => 'jambiani',
-    'Makunduchi' => 'makunduchi', 'Kizimkazi' => 'kizimkazi', 'Fumba' => 'fumba', 'Stone Town' => 'stone\s?town',
+    'Makunduchi' => 'makunduchi', 'Kizimkazi' => 'kizimkazi', 'Fumba' => 'fumba', 'Mazizini' => 'mazizini', 'Stone Town' => 'stone\s?town',
     'Mnemba Island' => 'mnemba(\s+island)?', 'Bawe Island' => 'bawe(\s+island)?',
 );
 /** Named by many descriptions only as a reference ("20 minutes from Stone Town", "the Mnemba Atoll"): never read from there. */
