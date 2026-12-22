@@ -1,7 +1,7 @@
 <?php
 /**
  * predeparture_service.php — pre-departure travel-information mail for a booked request (Booked page,
- * "✈ Travel info"): Jambo PDF, passport, visa / Kenya eTA, NIC / ZIC / Kenya health insurance, Ebola health
+ * "✈ Travel info"): Jambo PDF, map of the northern parks (tz only), passport, visa / Kenya eTA, NIC / ZIC / Kenya health insurance, Ebola health
  * form, own travel insurance. Built per language (it, en, fr, es) and per country (tz = mainland Tanzania,
  * znz = Zanzibar, ke = Kenya); the seller edits it in the send modal before sending.
  * Facts: docs/skills/agency-email.md §5 (entry requirements, 26 Oct 2026). Jambo / insurance PDFs:
@@ -229,6 +229,8 @@ function predep_texts(string $lang): array {
             'h_info'  => 'Informazioni di viaggio:',
             'jambo'   => 'la nostra guida "Jambo" con tutte le informazioni pratiche (clima, abbigliamento, valuta, mance, cosa portare): %s',
             'jambo_ke'=> 'la guida "Jambo" per il Kenya: %s',
+            'map'     => 'la mappa dei parchi del nord della Tanzania: %s',
+            'map_label' => 'Mappa (PDF)',
             'h_docs'  => 'Documenti:',
             'passport'=> 'passaporto con validità di almeno 6 mesi dalla data di ingresso e almeno 2 pagine libere;',
             'visa_tz' => 'visto per la Tanzania (anche per Zanzibar): da richiedere online 3-4 settimane prima della partenza, solo sul sito ufficiale %s (USD 50 per i cittadini italiani). In alternativa si può fare direttamente in aeroporto all\'arrivo, che a volte è la soluzione migliore;',
@@ -258,6 +260,8 @@ function predep_texts(string $lang): array {
             'h_info'  => 'Travel information:',
             'jambo'   => 'our "Jambo" guide with all the practical information (weather, clothing, currency, tips, what to pack): %s',
             'jambo_ke'=> 'the "Jambo" guide for Kenya: %s',
+            'map'     => 'a map of the northern Tanzania parks: %s',
+            'map_label' => 'Map (PDF)',
             'h_docs'  => 'Documents:',
             'passport'=> 'passport valid for at least 6 months from the date of entry, with at least 2 blank pages;',
             'visa_tz' => 'Tanzania visa (Zanzibar included): apply online 3-4 weeks before departure, only on the official website %s (the fee depends on your nationality). Alternatively, you can get the visa at the airport on arrival, which is sometimes the better option;',
@@ -287,6 +291,8 @@ function predep_texts(string $lang): array {
             'h_info'  => 'Informations de voyage :',
             'jambo'   => 'notre guide « Jambo » avec toutes les informations pratiques (climat, vêtements, monnaie, pourboires, que mettre dans la valise) : %s',
             'jambo_ke'=> 'le guide « Jambo » pour le Kenya : %s',
+            'map'     => 'la carte des parcs du nord de la Tanzanie : %s',
+            'map_label' => 'Carte (PDF)',
             'h_docs'  => 'Documents :',
             'passport'=> 'passeport valable au moins 6 mois après la date d\'entrée, avec au moins 2 pages vierges ;',
             'visa_tz' => 'visa pour la Tanzanie (Zanzibar compris) : à demander en ligne 3 à 4 semaines avant le départ, uniquement sur le site officiel %s (le tarif dépend de la nationalité). Il est aussi possible de l\'obtenir à l\'aéroport à l\'arrivée, ce qui est parfois la meilleure solution ;',
@@ -316,6 +322,8 @@ function predep_texts(string $lang): array {
             'h_info'  => 'Información para el viaje:',
             'jambo'   => 'nuestra guía "Jambo" con toda la información práctica (clima, ropa, moneda, propinas, qué llevar): %s',
             'jambo_ke'=> 'la guía "Jambo" para Kenia: %s',
+            'map'     => 'el mapa de los parques del norte de Tanzania: %s',
+            'map_label' => 'Mapa (PDF)',
             'h_docs'  => 'Documentos:',
             'passport'=> 'pasaporte con validez mínima de 6 meses desde la fecha de entrada y al menos 2 páginas en blanco;',
             'visa_tz' => 'visado para Tanzania (también para Zanzíbar): se solicita online 3-4 semanas antes de salir, solo en la web oficial %s (el precio depende de la nacionalidad). También se puede obtener en el aeropuerto a la llegada, que a veces es la mejor opción;',
@@ -357,6 +365,8 @@ function predep_build(array $req, string $lang, array $countries, ?string $start
     $sections = [];
     $info = [];
     if (($tz || $znz) && ($u = predep_doc_url('Travel info Tanzania (Jambo)', $lang)) !== '') $info[] = $L('jambo', $u, 'Jambo (PDF)');
+    // The map covers the northern parks only: not on Zanzibar-only or Kenya-only trips.
+    if ($tz && ($u = predep_doc_url('Map Tanzania (northern circuit)', $lang)) !== '') $info[] = $L('map', $u, $t['map_label']);
     if ($ke && ($u = predep_doc_url('Travel info Kenya (Jambo)', $lang)) !== '') $info[] = $L($tz || $znz ? 'jambo_ke' : 'jambo', $u, 'Jambo Kenya (PDF)');
     $sections['h_info'] = $info;
 

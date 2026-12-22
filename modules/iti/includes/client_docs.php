@@ -18,6 +18,9 @@ return [
         'EN' => 'Jambo from Savannah Explorers KENYA.pdf',
         'IT' => 'Jambo da Savannah Explorers KENYA IT.pdf',
     ],
+    'Map Tanzania (northern circuit)' => [   // one map for all languages; not TanzaniaMap.pdf (34 MB)
+        'EN' => 'TanzaniaMap-compressed.pdf',
+    ],
     'Insurance Tanzania & Zanzibar (NIC / ZIC)' => [
         'EN' => 'Tanzania and Zanzibar - insurance ENGLISH.pdf',
         'IT' => 'Tanzania e Zanzibar - assicurazione.pdf',

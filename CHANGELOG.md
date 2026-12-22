@@ -20,6 +20,13 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-22 — Travel info mail: map of the northern Tanzania parks
+
+- The pre-departure mail links the map (`TanzaniaMap-compressed.pdf`) after the Jambo guide, in it / en / fr / es, when the trip
+  has mainland Tanzania (`tz`); not on Zanzibar-only or Kenya-only trips. Also in "Documents for clients" on the Itineraries page.
+- `tools/upload_jambo.bat` uploads it to www.savannahexplorers.com/pdf/: run it **before** the deploy, else the link gives a 404.
+- Test `tools/tests/predeparture_map_test.php`.
+
 ## 2026-12-22 — ITI: beach place follows a lodge change
 
 - Mvuvi (Kiwengwa) replaced by The Z Hotel (Nungwi) left "Kiwengwa" in day titles and subtitle: both lodges have the destination
