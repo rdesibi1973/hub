@@ -117,6 +117,9 @@ $calc3b = ['days' => [
 ], 'skipped_rows' => []];
 $acts3b = array_values(array_filter(bc_services($calc3b), fn($s) => $s['type'] === 'activity'));
 $t('Napuru waterfalls need no booking', $acts3b === [], $acts3b);
+// Guide / driver accommodation, paid by the guide on the spot (Roberto, 22 Dec 2026, Matarazzo #3529)
+$t('guide accommodation needs no booking, other activities still do', (bool)preg_match(BC_INTERNAL, 'guide accommodation TSL 2 nights')
+   && (bool)preg_match(BC_INTERNAL, 'Driver/guide accomodation') && !preg_match(BC_INTERNAL, 'Guided walking safari') && !preg_match(BC_INTERNAL, 'Night drive with guide'));
 
 // ── Evaluation ──
 $snap =fn(array $services, array $calcOver = []) => ['customer' => 'ArturoCavalli(VolaEVa-Roberto)', 'folder' => '/001_Safari/x',
