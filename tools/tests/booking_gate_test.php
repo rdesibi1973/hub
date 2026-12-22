@@ -110,6 +110,13 @@ $calc3 = ['days' => [
 ], 'skipped_rows' => []];
 $acts3 = array_map(fn($s) => $s['type'] . ':' . $s['text'], array_values(array_filter(bc_services($calc3), fn($s) => in_array($s['type'], ['activity', 'transfer'], true))));
 $t('guide activities skipped, transfers and balloon kept', $acts3 === ['transfer:Transfer to Lake Natron', 'activity:Balloon safari'], $acts3);
+// "Napuru" spelling, paid on the spot (Roberto, 22 Dec 2026)
+$calc3b = ['days' => [
+    $day(30, '2027-10-23', 'Natron', 'Lake Natron Camp', ['activity_desc' => 'Napuru waterfalls']),
+    $day(31, '2027-10-24', 'Arusha', ''),
+], 'skipped_rows' => []];
+$acts3b = array_values(array_filter(bc_services($calc3b), fn($s) => $s['type'] === 'activity'));
+$t('Napuru waterfalls need no booking', $acts3b === [], $acts3b);
 
 // ── Evaluation ──
 $snap =fn(array $services, array $calcOver = []) => ['customer' => 'ArturoCavalli(VolaEVa-Roberto)', 'folder' => '/001_Safari/x',
