@@ -54,7 +54,7 @@ Anderson and Harrison handle arrivals and departures: the report is for them too
 - From the Hub (Operations → Medivac): list of people + nationality for safaris in Tanzania.
 - Include: Tanzania safaris, and trekking + safari (the safari wins). Exclude: trekking only, other destinations (Kenya, Zanzibar-only, etc.).
 - Check every guest has a name and nationality; "TBA" names → flag. Never passport numbers.
-- Passport copies received from the agency / client: save the files in the booking folder's `passports/` subfolder (`mail_attachment` with `folder_path`, or `staff_mail_attachment`), keeping the original file names. Saving the files is fine; never read or transcribe the numbers (Roberto, 30 Nov 2026).
+- Passport copies received from the agency / client: save the files in the booking folder's `passports/` subfolder (`mail_attachment` with `folder_path`, or `staff_mail_attachment`), keeping the original file names. Saving the files is fine; never read or transcribe the numbers (Roberto, 30 Nov 2026). Passports that arrived on Gmail too: only through the Hub (`mail_get` / `mail_attachment` with `mailbox=gmail` + `folder_path`), never with the Gmail connector's attachment download, which shows the passport image in the chat (22 Dec 2026, Cutter6paxFeb27).
 - Sending to Medivac (Joleen) only after Roberto's ok.
 
 ## 6. Domestic flight tickets (weekly)
