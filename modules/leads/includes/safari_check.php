@@ -18,6 +18,8 @@
  * Nothing here echoes output or touches the DB; callers own that.
  */
 
+require_once __DIR__ . '/guide_activities.php';   // BC_TREK_CAMP
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  Minimal XLSX reader (self-contained — mirrors modules/iti voucher_lib.php)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -730,6 +732,27 @@ function sc_calc_day_rows(array $v, array $f, string $labelCol = 'B'): array {
 }
 
 /**
+ * Rows of a climb paid in one cell (Nadia Testa, request 2987, 22 Dec 2026): in the trekking Calcs the whole climb (park, camps,
+ * food, staff) is one H cost, usually on the first night. Climb row = B starts with the mountain / route and the day number
+ * ("Kili1 Machame Camp", "Meru2 Saddle Hut", "Marangu3"; not "Kili-Arusha" nor "JRO Kili"). A run of consecutive climb rows
+ * counts only with some H > 0: without it the cost is really missing. $rows = day rows in order. -> [row => true]
+ */
+function sc_trek_paid_rows(array $cells, array $rows): array {
+    $out = []; $run = []; $paid = false;
+    foreach (array_merge($rows, [0]) as $r) {
+        if ($r && preg_match('/^\s*(kili|meru|machame|marangu|lemosho|rongai|umbwe)\s*\d/i', sc_cell($cells, 'B', $r))) {
+            $run[$r] = true;
+            $h = sc_cell($cells, 'H', $r);
+            if (is_numeric($h) && (float)$h > 0) $paid = true;
+            continue;
+        }
+        if ($paid) $out += $run;
+        $run = []; $paid = false;
+    }
+    return $out;
+}
+
+/**
  * House-rule checks on a single-booking calc. Levels: 'error' (must fix — blocks
  * the Agent API confirm unless forced), 'warn', 'ok', 'info'.
  * $ctx: mid (Y-m-d of the last MIDT, i.e. first beach night, or null),
@@ -784,15 +807,18 @@ function sc_calc_rule_checks(string $path, array $ctx = []): array {
 
     // 4b) Hotel in K → its cost in J (ACCOMMODATION), not empty / 0. Only when the
     //     caller asks ($ctx['hotel_cost'] = 'error'|'warn': fill_calc), since older
-    //     Calcs sometimes carry the stay cost elsewhere. "Own arrangement" is exempt.
+    //     Calcs sometimes carry the stay cost elsewhere. "Own arrangement" is exempt, and so are the camps / huts
+    //     of a climb whose cost is in H (sc_trek_paid_rows()).
     if (!empty($ctx['hotel_cost'])) {
         $noCost = [];
+        $trekPaid = sc_trek_paid_rows($v, array_column($days, 'row'));
         foreach ($days as $i => $d) {
             if ($i === count($days) - 1) break;
             $k = sc_cell($v, 'K', $d['row']);
             if ($k === '') continue;
             $j = trim(sc_cell($v, 'J', $d['row']));
             if (preg_match('/own[\s_-]*arr?ang/i', $k . ' ' . $j)) continue;   // typos too ("OWN ARRANGMENT"), as iti_oa_text_says()
+            if (isset($trekPaid[$d['row']]) && preg_match(BC_TREK_CAMP, $k)) continue;
             if ($j === '' || (is_numeric($j) && (float)$j <= 0)) {
                 $noCost[] = ($d['date'] ? sc_fmt($d['date']) : 'row ' . $d['row']) . ' (J' . $d['row'] . ', ' . $k . ')';
             }

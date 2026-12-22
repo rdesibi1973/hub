@@ -66,7 +66,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | copy_program | POST | `request_id`, `program` / `programs[]`, `prognum`, `with_word` (default false: Calc only) | file `NN_<cliente>(<agenzia>-<agente>)_…` anche in cartella confermata; `2` → `02` | L365 |
 | get_rates | GET | `program`, `q`, `route`, `activity`, `date` | prezzi dal template Calc | L372 |
 | update_rate / add_flight_rates / replace_flight_rates | POST D | `type`, `id`, `cost`, `sale` / `routes[]` | | L394 |
-| fill_calc | POST D | `request_id`, righe / pax / date (vedi sezione), `keep_extra_rows`, `notes[]` | `null` = cella vuota su ogni campo del giorno; righe del modello dopo l'ultimo giorno svuotate (`cleared_rows`); `price_components` accetta `"90/6"`; 409 se il Calc è cambiato | L408 |
+| fill_calc | POST D | `request_id`, righe / pax / date (vedi sezione), `keep_extra_rows`, `notes[]` | `null` = cella vuota su ogni campo del giorno; righe del modello dopo l'ultimo giorno svuotate (`cleared_rows`); `price_components` accetta `"90/6"`; 409 se il Calc è cambiato. Solo `arrival` / `departure` = scrive solo i voli, niente prezzo né data (`changes[]`) | L408 |
 | read_calc | GET | `request_id`, `file`, `sheet` | pax, righe, totali, `notes[]`, `calc_rev`; Calc = `*_Calc.xlsx` o `*_Calc_FIXED.xlsx` (FIXED vince a parità di numero, warning) | L446 |
 | booking_check | GET | `request_id`, `file`, `sheet` | per lo skill booking-check | L471 |
 | gate_status / gate_run | GET / POST D | `request_id` | booking gate AI prima di uscire da _PROGRESS | L495 |

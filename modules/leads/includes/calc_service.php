@@ -14,6 +14,7 @@
  */
 
 require_once __DIR__ . '/calc_reader.php';   // calc_pick_file(), shared Calc reader
+require_once __DIR__ . '/calc_details_service.php';   // fill_calc with only arrival / departure
 require_once __DIR__ . '/calc_search.php';   // calc_search_where(): get_rates q / search
 
 /** Load PhpSpreadsheet or throw a clear error. */
@@ -404,10 +405,12 @@ function calc_is_beach_text(string $text): bool {
  *   rows after the last day are emptied A–K: cleared_rows[]), no_jeep? (clears D and E on every row),
  *   total_price? (F10), total_price_note? (G10), notes[]? (M1…), guests[] {name,title,country?}, room_type?,
  *   adults_teen_chd?, arrival?, departure?, mid_date? (first beach night), august_supplement?, confirm?
+ * Only arrival / departure (+ request_id, file, pax_sheet, confirm) → calc_fill_details(): those cells and nothing else.
  * $commit false → everything is built and verified on a temp copy, nothing uploaded.
  * The result lists every day row (B–K, "formula → value") with the columns this call changed.
  */
 function calc_fill(PDO $db, array $in, bool $commit): array {
+    if (calc_details_only($in)) return calc_fill_details($db, $in, $commit);
     calc_require_spreadsheet();
     $warnings = [];
 
@@ -830,6 +833,60 @@ function calc_fill(PDO $db, array $in, bool $commit): array {
                            . ($vf['to_price_pp'] !== null ? ' · TO price pp ' . number_format($vf['to_price_pp'], 2) : '')
                            . ($vf['passed'] ? '' : "\nVerification found errors."),
                  'refs' => ['calc_file' => basename($path), 'price_total' => $vf['total_price'], 'currency' => 'USD']]);
+        }
+        return $result;
+    } finally {
+        @unlink($tmpIn); @unlink($tmpOut);
+    }
+}
+
+/**
+ * fill_calc with only arrival / departure: the guests' flights of a booking already priced (calc_details_service.php).
+ * No price, date, pax or sheet is touched. Checked on the local copy before the upload, and again on the file read back.
+ * @throws DomainException (several pax sheets, title not found: 422) | InvalidArgumentException | RuntimeException
+ */
+function calc_fill_details(PDO $db, array $in, bool $commit): array {
+    $st = $db->prepare("SELECT * FROM requests WHERE id = ?");
+    $st->execute([(int)($in['request_id'] ?? 0)]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) throw new InvalidArgumentException('Request not found.');
+    $token = dropbox_get_access_token();
+    $loc  = calc_locate_request($token, $r, (string)($in['file'] ?? ''));   // GRP member: else the group folder
+    $path = $loc['dir'] . '/' . $loc['pick']['file'];
+    $warnings = $loc['pick']['warnings'];
+    if ($loc['in_group']) $warnings[] = 'No Calc in the client folder — this is the group Calc ' . $path . '.';
+    $dl = calc_dbx_download($token, $path);
+    if ($dl === null) throw new RuntimeException('Could not download ' . $path);
+
+    $tmpIn  = tempnam(sys_get_temp_dir(), 'calcin_');
+    $tmpOut = tempnam(sys_get_temp_dir(), 'calcout_');
+    try {
+        file_put_contents($tmpIn, $dl['bytes']);
+        $b = calc_details_build($tmpIn, $tmpOut, $in, ['flight_costs' => bs_known_flight_costs(), 'hotel_cost' => 'error']);
+        $result = ['ok' => true, 'dry_run' => !$commit, 'mode' => 'details', 'file' => $path, 'sheet' => $b['sheet'], 'changes' => $b['changes'],
+                   'warnings' => array_merge($warnings, $b['warnings']), 'verify' => $b['verify']];
+        if (!$b['changes']) {
+            $result['message'] = 'The Calc already holds these details — nothing to write.';
+            return $result;
+        }
+        if (!$b['verify']['passed']) {
+            $result['message'] = 'Check failed on the copy — nothing uploaded.';
+            return $result;
+        }
+        if (!$commit) {
+            $result['message'] = 'Dry run — only the cells in changes[] would be written. Resend with "confirm": true to write them.';
+            return $result;
+        }
+        $meta = calc_dbx_upload_update($token, $path, (string)file_get_contents($tmpOut), $dl['rev']);
+        $result['rev'] = (string)($meta['rev'] ?? '');
+        $back = calc_dbx_download($token, $path);
+        file_put_contents($tmpOut, $back ? $back['bytes'] : '');
+        $result['verify']  = calc_details_verify($tmpIn, $tmpOut, $b['sheet'], array_column($b['changes'], 'to', 'cell'));
+        $result['message'] = 'Calc written to Dropbox and re-verified: only the cells in changes[].';
+        if (function_exists('timeline_log')) {
+            $body = [];
+            foreach ($b['changes'] as $c) $body[] = ucfirst($c['field']) . ' (' . $c['cell'] . '): ' . $c['to'];
+            timeline_log((int)$r['id'], 'calc_update', 'Flights updated in the Calc', ['body' => implode("\n", $body), 'refs' => ['calc_file' => basename($path)]]);
         }
         return $result;
     } finally {

@@ -1995,6 +1995,8 @@ try {
         require_once __DIR__ . '/dropbox_helper.php';
         try {
             $res = calc_fill($db, $in, !empty($in['confirm']));
+        } catch (DomainException $e) {   // only arrival / departure: several pax sheets, title not found
+            agent_fail($e->getMessage(), 422);
         } catch (InvalidArgumentException $e) {
             agent_fail($e->getMessage(), 400);
         } catch (RuntimeException $e) {

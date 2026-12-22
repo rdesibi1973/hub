@@ -858,7 +858,7 @@ changed meanwhile, e.g. saved from Excel), re-downloaded and re-verified.
 | `guests[]` `{name,title,country}` | rows 43+ A/B/F, upper case; country ITALY inferred for -PS/-LAM/-ELE agencies |
 | `room_type` | A37; default `1 DBL` for MR+MRS |
 | `adults_teen_chd` | A35; default "2 adults" |
-| `arrival`, `departure` | A51, A56 |
+| `arrival`, `departure` | A51, A56. **Only these two** → details-only mode, below |
 | `mid_date` | first beach night, for the hotel-on-every-beach-night check |
 | `file` | which Calc if the folder has several (GRP member with no Calc of its own: the group folder's Calc, warning) |
 
@@ -868,7 +868,16 @@ and the columns this call changed, to review before `confirm` —, `cleared_rows
 e.g. `[24,25,26,27]`), `notes[]` (when given) and `verify`: `passed`, `checks[]` (see below),
 `price_to_customer`, `total_price`, `total_costs`, `margin` (B10), `to_price_pp` (D10) — all read on the filled pax sheet,
 also when RECAP is kept. HTTP 422 if a check has level `error`.
-fill_calc adds two checks: `error` a night with a hotel in K but J empty or 0 (except "own arrangement");
+**Only the flights (22 Dec 2026).** A body with just `arrival` and / or `departure` (+ `request_id`, `file`, `pax_sheet`, `confirm`) writes those
+cells and nothing else, for a booking already priced: no `price_components` / `start_date`, no H6:I14 clearing, no sheet deleted, no
+recalculation (written in the sheet XML, `calc_details_service.php`). E.g. `{"request_id":2987,"arrival":"ET 815 ADD-JRO 07FEB 10:45","departure":"ET 814 JRO-ADD 16FEB 19:10"}`.
+Row = the one below the title "ARRIVAL … DETAILS" / "DEPARTURE … DETAILS". Returns `mode: "details"`, `sheet`, `changes[]` `{field, cell, from, to}` and
+`verify` (the cells hold the text, every other cell and formula unchanged; checked before the upload and on the file read back). Dry-run unless
+`confirm`. 422: more than one pax sheet or a group Calc without `pax_sheet` (the sheets are listed), title not found; 409: file changed meanwhile;
+400: empty text. Rule errors already in the Calc are `warnings[]`, never a refusal. Timeline: `calc_update` "Flights updated in the Calc".
+
+fill_calc adds two checks: `error` a night with a hotel in K but J empty or 0 (except "own arrangement", and the camps / huts of a climb — rows
+"Kili1…", "Meru1…", "Marangu1…" in B — when that run of rows has the climb's cost in H; a real hotel on a climb row, "Kili6 | Arusha Explorers", still needs its J);
 `warn` safari nights between 1 and 25 August with no supplement in `price_components` and no `august_supplement`.
 
 ### `read_calc` (GET)
