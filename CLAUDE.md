@@ -226,7 +226,8 @@ outdated — this file wins where they disagree (PHP version, local lint).
 - **Incoming auto-assign** (29 Nov 2026; logic `modules/leads/includes/lead_autoassign_service.php`, hourly `lead_autoassign_cron.php`
   from cron-job.org, seller-load panel on `staging.php`, Agent API `incoming_add` / `incoming_assign_status` / `incoming_assign_run`):
   direct-client leads in `lead_staging` (HubSpot Form / iBot, info@ mails added by Cowork as source `Email`) evaluated once each
-  (`lead_autoassign`, by `lead_key` = `LA_KEY_SQL`, never `staging_id`: ids come back, 16 Dec 2026): first by trip (`la_topic()`, 13 Dec 2026: Kilimanjaro trekking → Nuru; Kenya without Tanzania, Italian client → Daniela), then IT → Nuru / Anderson / Asia / Paola (20 Dec 2026), EN → Agustin (+ Nuru / Anderson on overflow / leave; EN from an Italian client,
+  (`lead_autoassign`, by `lead_key` = `LA_KEY_SQL`, never `staging_id`: ids come back, 16 Dec 2026): first by trip (`la_topic()`, 13 Dec 2026: Kilimanjaro trekking → Nuru; Kenya without Tanzania, Italian client → Daniela), then IT → Nuru / Anderson / Asia / Paola (20 Dec 2026; the IT / EN form alone loses to a foreign phone / email domain unless
+  the client's own text agrees, `la_contact_language()`, 21 Dec 2026), EN → Agustin (+ Nuru / Anderson on overflow / leave; EN from an Italian client,
   `la_italian_origin()` = .it / +39 / IT form / name / IP, → least loaded of the three, 30 Nov 2026), other → Agustin / Nuru /
   Anderson, lowest 7-day direct load, `leave_entries`; agency / spam / duplicate / unclear → held + mail to Roberto.
   Per seller (14 Dec 2026, `lead_seller_rules`, `la_rules_save()`, "Edit" in the panel / Agent API `incoming_seller_rules`): share % (also from

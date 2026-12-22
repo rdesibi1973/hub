@@ -570,25 +570,42 @@ function la_detect_language(array $lead, string $given = ''): array {
         if (preg_match('/\b(it|ita|italian|italiano)\b|richiesta|preventivo|contatt/', $form)) $it += 2;
         elseif (preg_match('/\b(en|eng|english)\b|booking form|request|contact us/', $form)) $en += 2;
     }
+    $contact = la_contact_language($lead);
     if ($it !== $en && max($it, $en) >= 1) {
         $l = $it > $en ? 'it' : 'en';
+        // The form (IT / EN page of the site) is only where the client clicked: a phone / email of another country wins,
+        // unless the client's own text agrees with the form (Ava Kim, +1 415, "Booking Form IT", no text: 21 Dec 2026).
+        // An Italian contact on the English form stays English (la_italian_origin() then picks Agustin / Nuru / Anderson).
+        if ($contact['lang'] !== '' && $contact['lang'] !== 'it' && $contact['lang'] !== $l && !($byText && $byText['lang'] === $l)) {
+            return ['lang' => $contact['lang'], 'group' => $grp($contact['lang']),
+                    'why' => $contact['why'] . ' (il modulo ' . ($l === 'it' ? 'italiano' : 'inglese') . ' non basta)'];
+        }
         return ['lang' => $l, 'group' => $l, 'why' => 'campi del modulo ' . ($l === 'it' ? 'italiano' : 'inglese')];
     }
     if ($byText) return $byText;
     if ($s1 >= 2 && $s1 > $s2) {
         return ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'testo breve (' . $s1 . ' parole ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'];
     }
+    if ($contact['lang'] !== '') return ['lang' => $contact['lang'], 'group' => $grp($contact['lang']), 'why' => $contact['why']];
+    return ['lang' => '', 'group' => '', 'why' => 'nessun indizio'];
+}
 
+/** Language of the client's contact: email country domain, else phone prefix. → ['lang' => it|en|fr|es|de|pt|'', 'why']. */
+function la_contact_language(array $lead): array {
     $email = strtolower((string)($lead['email'] ?? ''));
     $tld = ($p = strrpos($email, '.')) !== false ? substr($email, $p + 1) : '';
     $tldLang = ['it' => 'it', 'ch' => '', 'uk' => 'en', 'us' => 'en', 'au' => 'en', 'ie' => 'en', 'ca' => 'en', 'nz' => 'en',
                 'za' => 'en', 'fr' => 'fr', 'be' => '', 'es' => 'es', 'mx' => 'es', 'ar' => 'es', 'de' => 'de', 'at' => 'de',
                 'pt' => 'pt', 'br' => 'pt'];
-    if (!empty($tldLang[$tld])) return ['lang' => $tldLang[$tld], 'group' => $grp($tldLang[$tld]), 'why' => 'dominio email .' . $tld];
+    if (!empty($tldLang[$tld])) return ['lang' => $tldLang[$tld], 'why' => 'dominio email .' . $tld];
     $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
-    if (preg_match('/^(\+|00)39/', $phone)) return ['lang' => 'it', 'group' => 'it', 'why' => 'telefono +39'];
-    if (preg_match('/^(\+|00)(44|1|61|353|64|27)/', $phone)) return ['lang' => 'en', 'group' => 'en', 'why' => 'prefisso telefonico'];
-    return ['lang' => '', 'group' => '', 'why' => 'nessun indizio'];
+    if (preg_match('/^(\+|00)39/', $phone)) return ['lang' => 'it', 'why' => 'telefono +39'];
+    if (preg_match('/^(?:\+|00)(44|1|61|353|64|27)/', $phone, $m)) return ['lang' => 'en', 'why' => 'telefono +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(33)/', $phone, $m))              return ['lang' => 'fr', 'why' => 'telefono +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(34|52|54)/', $phone, $m))        return ['lang' => 'es', 'why' => 'telefono +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(49|43)/', $phone, $m))           return ['lang' => 'de', 'why' => 'telefono +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(351|55)/', $phone, $m))          return ['lang' => 'pt', 'why' => 'telefono +' . $m[1]];
+    return ['lang' => '', 'why' => ''];
 }
 
 /**
