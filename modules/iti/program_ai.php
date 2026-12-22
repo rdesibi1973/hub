@@ -262,7 +262,7 @@ include __DIR__ . '/../../includes/layout_header.php';
   <?php endforeach; ?>
   <?php $cm = aij_cloud_month($db); $cruns = aij_cloud_runs($db, 5); ?>
   <div style="font-size:.82rem;margin:10px 0 0;padding-top:8px;border-top:1px solid #f0f0f0;">☁️ <strong>Cloud fallback</strong>
-    — works a job only when no PC is online and the job waited <?= AIJ_CLOUD_WAIT_MIN ?> min.
+    — works a job only when no PC is free (off, or busy on another job) and the job waited <?= AIJ_CLOUD_WAIT_MIN ?> min.
     This month: <?= $cm['runs'] ?> run(s), $<?= h(number_format($cm['cost_usd'], 2)) ?> of $<?= h(number_format($cm['cap_usd'], 0)) ?><?= $cm['cap_usd'] <= 0 ? ' (off)' : '' ?>.
     <?= aij_cloud_dispatch_configured()
         ? 'Started by the Hub' . (($cdl = aij_meta($db, 'cloud_dispatch_last')) ? ' — last: ' . h($cdl) : '') . '.'

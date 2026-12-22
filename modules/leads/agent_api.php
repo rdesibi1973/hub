@@ -112,6 +112,8 @@ function agent_split_in(PDO $db, $v): ?array {
 
 function agent_audit(PDO $db, string $action, $reqId, array $payload, string $resultJson, int $code): void {
     global $agentUser;
+    // The PCs ask for the AI program queue every minute (22 Dec 2026): an empty answer is not worth a row.
+    if ($action === 'ai_program_queued' && $code === 200 && (int)(json_decode($resultJson, true)['queued'] ?? 1) === 0) return;
     agent_ensure_schema($db);
     $dry = in_array($action, ['confirm_booking', 'send_booking_email', 'rollback_booking', 'fill_calc', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
                               'cancel_invoice_payment', 'cancel_invoice', 'restore_invoice', 'update_folder_status', 'import_zoho_invoice', 'create_invoice', 'update_invoice', 'create_credit_note', 'apply_credit_note', 'refund_credit_note', 'cn_migrate_legacy', 'update_credit_note', 'send_invoice_email', 'mail_send', 'mail_move',

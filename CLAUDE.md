@@ -39,14 +39,15 @@ outdated — this file wins where they disagree (PHP version, local lint).
   (the seller owns the price). Lodge costs come from `/000_Contracts` into `iti_lodge_costs` (proposed → confirmed by the seller's
   validation → approved / rejected by Roberto on `program_ai.php?queue=1`). The worker maps Calc texts for the booking only, never
   shared aliases. Runs on the Claude Code subscription, not `iti_ai_call()` (not an ITI AI button).
-  **Cloud fallback** (5 Dec 2026): no PC online + a job waiting 20 min → GitHub Actions `ai_program_cloud.yml` / `tools/ai_program_cloud.py`
+  **Cloud fallback** (5 Dec 2026): no PC free + a job waiting 5 min → GitHub Actions `ai_program_cloud.yml` / `tools/ai_program_cloud.py`
   runs the same skill ("Cloud mode") on the Anthropic API credits (100 USD / month, shared with the ITI buttons), cap per month
   `AI_PROGRAM_CLOUD_CAP` (default 50; `aij_cloud_gate()`, costs in `iti_ai_cloud_runs`); Dropbox only through Agent API `ai_files`
   (`/000_Contracts` read only, the working job's Calc get / put by rev). Secrets on GitHub: `HUB_AGENT_KEY`, `ANTHROPIC_API_KEY`.
-  Started by the Hub (12 Dec 2026): GitHub's schedule ran only every 8–16 h, so `aij_cloud_dispatch()` (ck_cron.php + the
-  program_ai.php poll while a job is queued) does `workflow_dispatch` when the gate says go, at most once per 25 min; token
+  Started by the Hub (12 Dec 2026): GitHub's schedule ran only every 8–16 h, so `aij_cloud_dispatch()` (cron_booking_gate.php every minute, ck_cron.php, the
+  program_ai.php poll while a job is queued) does `workflow_dispatch` when the gate says go, at most once per 10 min; token
   `AI_PROGRAM_GITHUB_TOKEN` (else `CK_GITHUB_TOKEN`) in includes/config.php, "Actions: read and write" on `rdesibi1973/hub`.
-  Both PCs (office + home) have the Windows task "Hub AI Program Worker" (every 5 min).
+  Both PCs (office + home) have the Windows task "Hub AI Program Worker" (every minute, priority 5 = normal:
+  at the default 7 a busy PC starved it, 22 Dec 2026). A PC busy on a job does not check the queue: a second job goes to the cloud after 5 min.
   "Use per seller" table on the queue page / Agent API `ai_program_usage` (`aij_usage_by_seller()`).
   **Partner trips** (8 Dec 2026; Kenya with BTG: one partner runs everything): the form's "Trip run by a partner" asks the
   Calc (upload or the one in the folder), the partner's program and its price — BTG writes it in the mail, not in program or invoice:

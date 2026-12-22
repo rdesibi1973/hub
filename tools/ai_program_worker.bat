@@ -1,6 +1,6 @@
 @echo off
 rem "Create Program with AI" worker: checks the Hub queue, starts Claude Code on one job when there is one.
-rem Windows scheduled task every 5 minutes:  tools\ai_program_worker.bat
+rem Windows scheduled task every minute, normal priority (5):  tools\ai_program_worker.bat
 rem   ai_program_worker.bat --check    only the queue count
 rem   ai_program_worker.bat --dry      print the Claude command without running it
 rem Options: see tools\ai_program_worker.php

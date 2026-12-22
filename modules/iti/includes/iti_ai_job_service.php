@@ -97,12 +97,14 @@ function aij_worker_seen(PDO $db, string $name, string $info = '', bool $claim =
        ->execute([$name, $now, $claim ? $now : null, mb_substr($info, 0, 200) ?: null]);
 }
 
-/** Workers with their state: online = seen in the last 15 minutes. */
+/** Workers with their state: online = seen in the last AIJ_CLOUD_PC_IDLE_MIN minutes, or working a job now (a busy PC does not check the queue). */
 function aij_workers(PDO $db): array {
     aij_schema($db);
     $rows = $db->query('SELECT * FROM iti_ai_workers ORDER BY last_seen DESC')->fetchAll(PDO::FETCH_ASSOC);
-    $lim = date('Y-m-d H:i:s', strtotime('-15 minutes'));
-    foreach ($rows as &$r) $r['online'] = $r['last_seen'] >= $lim;
+    $lim = date('Y-m-d H:i:s', strtotime('-' . AIJ_CLOUD_PC_IDLE_MIN . ' minutes'));
+    $busy = $db->query("SELECT DISTINCT claimed_by FROM iti_ai_program_jobs WHERE status = 'working' AND claimed_by IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($rows as &$r) $r['online'] = $r['last_seen'] >= $lim || in_array($r['name'], $busy, true);
+    unset($r);
     return $rows;
 }
 
@@ -835,12 +837,13 @@ function aij_queued_count(PDO $db): int {
 // ── Cloud fallback (5 Dec 2026) ──────────────────────────────────────────────
 // When neither of Roberto's PCs is online, GitHub Actions (.github/workflows/ai_program_cloud.yml → tools/ai_program_cloud.sh)
 // runs the same skill with Claude Code on the Anthropic API credits (100 USD / month, shared with the ITI AI buttons).
-// It asks aij_cloud_gate() every 15 min and works one job only when: a job has waited AIJ_CLOUD_WAIT_MIN in the queue,
-// no PC worker was seen for AIJ_CLOUD_PC_IDLE_MIN, and this month's cloud cost is under the cap. Each run's real cost
+// It asks aij_cloud_gate() and works one job only when: a job has waited AIJ_CLOUD_WAIT_MIN in the queue, no PC worker
+// was seen for AIJ_CLOUD_PC_IDLE_MIN (the PCs check every minute since 22 Dec 2026; a PC busy on a job does not check, so
+// a second job goes to the cloud: Roberto, 22 Dec 2026), and this month's cloud cost is under the cap. Each run's real cost
 // (Claude Code total_cost_usd) is recorded in iti_ai_cloud_runs and counted against the cap.
 const AIJ_CLOUD_WORKER      = 'cloud';   // worker names starting with this are the cloud, not a PC
-const AIJ_CLOUD_WAIT_MIN    = 20;
-const AIJ_CLOUD_PC_IDLE_MIN = 15;
+const AIJ_CLOUD_WAIT_MIN    = 5;    // 20 until 22 Dec 2026
+const AIJ_CLOUD_PC_IDLE_MIN = 5;    // 15 until 22 Dec 2026 (PCs checked every 5 min)
 const AIJ_CLOUD_CAP_USD     = 50;        // per calendar month; AI_PROGRAM_CLOUD_CAP in includes/config.php overrides, 0 = off
 
 function aij_cloud_schema(PDO $db): void {
@@ -924,12 +927,12 @@ function aij_cloud_runs(PDO $db, int $limit = 10): array {
 // ── Cloud fallback started by the Hub (12 Dec 2026) ─────────────────────────
 // GitHub's own `schedule` trigger is best-effort: the 15-min cron of ai_program_cloud.yml ran only every 8–16 h, so job #33
 // waited 1 h 20 with both PCs off. The Hub now starts the workflow itself (workflow_dispatch) when aij_cloud_gate() says go:
-// from ck_cron.php (every run) and from the program_ai.php poll while a seller's page is open. At most one dispatch per
+// from cron_booking_gate.php (every minute, 22 Dec 2026), ck_cron.php (every run) and from the program_ai.php poll while a seller's page is open. At most one dispatch per
 // AIJ_CLOUD_DISPATCH_GAP_MIN (a run needs a few minutes to start and claim the job; once it claims, the gate says busy).
 // Server-only settings in includes/config.php: AI_PROGRAM_GITHUB_TOKEN (fine-grained, "Actions: read and write" on the hub
 // repository; without it CK_GITHUB_TOKEN is tried, if that token also covers the hub repository), AI_PROGRAM_GITHUB_REPO
 // (default rdesibi1973/hub). Not configured → only GitHub's own schedule, as before.
-const AIJ_CLOUD_DISPATCH_GAP_MIN = 25;
+const AIJ_CLOUD_DISPATCH_GAP_MIN = 10;
 const AIJ_CLOUD_WORKFLOW         = 'ai_program_cloud.yml';
 
 function aij_cloud_github(): array {

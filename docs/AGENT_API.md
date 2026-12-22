@@ -645,14 +645,15 @@ language, direct_tag, flags[], reason, request_id}]}`; **409** when another run 
 ### Create Program with AI (29 Nov 2026)
 The seller picks a Calc template on the request page ("🤖 Create Program with AI", `modules/iti/program_ai.php`) and lists the
 changes; the job waits in `iti_ai_program_jobs` until the worker on Roberto's PC (`tools/ai_program_worker.bat`, Windows task
-every 5 min → Claude Code with the skill `docs/skills/ai-program.md`) claims it, copies the template, fills the Calc and builds the
+every minute → Claude Code with the skill `docs/skills/ai-program.md`) claims it, copies the template, fills the Calc and builds the
 programme. Logic: `modules/iti/includes/iti_ai_job_service.php`. Statuses `queued → working → needs_info | done → validated`,
 `failed`, `cancelled`. `done` = ready for the seller, who checks the Calc (price) and presses "Calc checked" (`validated`).
 A `working` job with no heartbeat for 45 min goes back to the queue (failed after 3 claims).
 
 #### `ai_program_queued` (GET)
 `worker?` (the PC name), `info?`. → `{ok, queued}`: the worker's check before starting Claude (also puts stale jobs back in
-the queue). With `worker` the PC is recorded as alive (`iti_ai_workers`, shown on `program_ai.php?queue=1`: online = seen in 15 min).
+the queue). With `worker` the PC is recorded as alive (`iti_ai_workers`, shown on `program_ai.php?queue=1`: online = seen in 5 min or
+working a job). An answer with `queued: 0` is not written to the audit log.
 
 #### `ai_program_jobs` (GET)
 `status?` (one of the statuses; default: open + changed in the last 7 days), `limit?`; or `job_id` → that job + `context`.
@@ -667,13 +668,13 @@ failed, cancelled, last_job, ai_calls, ai_cost (ITI AI buttons, `iti_ai_usage` s
 system {ai_calls, ai_cost, who[]}}` — `system` = automatic calls (booking gate worker, the Agent API user, no user), not in rows / total.
 
 #### Cloud fallback (5 Dec 2026)
-When no PC worker is online, GitHub Actions (`.github/workflows/ai_program_cloud.yml` → `tools/ai_program_cloud.py`, every 15 min)
+When no PC worker is free, GitHub Actions (`.github/workflows/ai_program_cloud.yml` → `tools/ai_program_cloud.py`, started by the Hub's every-minute cron)
 runs the same skill with Claude Code on the Anthropic API credits. Logic `aij_cloud_*()` (iti_ai_job_service.php) and
 `modules/iti/includes/iti_ai_files_service.php`. Cap per month: `AIJ_CLOUD_CAP_USD` (50) or `AI_PROGRAM_CLOUD_CAP` in includes/config.php (0 = off).
 
 ##### `ai_program_cloud_gate` (GET)
 → `{ok, go, reason, job_id, waited_min, pcs_online[], month {runs, cost_usd, cap_usd}}`. `go` only when the oldest queued job waited
-20 min (since it entered the queue), no worker whose name does not start with `cloud` was seen in 15 min, no cloud run is
+5 min (since it entered the queue), no worker whose name does not start with `cloud` was seen in 5 min (off, or busy on another job), no cloud run is
 working, and the month's cloud cost is under the cap.
 
 ##### `ai_program_cloud_cost` (POST D)

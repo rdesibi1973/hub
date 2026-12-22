@@ -60,7 +60,7 @@ try {
 }
 try { dbxc_meta_set(db(), 'last_cron', date('Y-m-d H:i:s') . ' (ck_cron) ' . mb_substr($dbxMsg, 0, 400)); } catch (Throwable $ignored) {}
 
-// Create Program with AI (iti/includes/iti_ai_job_service.php): no PC online and a job waited 20 min → start the cloud
+// Create Program with AI (iti/includes/iti_ai_job_service.php): no PC free and a job waited AIJ_CLOUD_WAIT_MIN → start the cloud
 // worker on GitHub (workflow_dispatch; GitHub's own schedule runs only every few hours). Cheap when there is nothing to do.
 try {
     require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';

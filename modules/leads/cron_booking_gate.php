@@ -7,6 +7,8 @@
 // It answers at once (cron-job.org stops waiting after 30 s), then works for up to BG_TICK_SECONDS; a document
 // started before that is finished. Then, for up to SFU_TICK_SECONDS, the next pieces of the large server files being
 // copied to Dropbox (includes/server_upload_service.php, Agent API server_file_to_dropbox).
+// First of all, every run: a "Create Program with AI" job waiting with no PC free starts the cloud worker
+// (aij_cloud_dispatch(), iti/includes/iti_ai_job_service.php; 22 Dec 2026).
 
 require_once __DIR__ . '/config.php';
 if (!defined('AGENT_API_KEY') && is_file(__DIR__ . '/../../includes/config.php')) require_once __DIR__ . '/../../includes/config.php';
@@ -27,6 +29,12 @@ echo date('Y-m-d H:i:s') . " booking gate: $pending run(s) waiting\n";
 try { $uploads = sfu_pending($db); }
 catch (Throwable $e) { $uploads = 0; error_log('cron_booking_gate uploads: ' . $e->getMessage()); }
 if ($uploads) echo date('Y-m-d H:i:s') . " server files to Dropbox: $uploads job(s) open\n";
+try {
+    require_once __DIR__ . '/../iti/includes/iti_ai_job_service.php';
+    $cd = aij_cloud_dispatch($db, 'cron');
+    echo date('Y-m-d H:i:s') . ' ' . $cd['msg'] . "\n";
+    if ($cd['dispatched'] || strpos($cd['msg'], 'failed') !== false) error_log('cron_booking_gate ' . $cd['msg']);
+} catch (Throwable $e) { error_log('cron_booking_gate ai program: ' . $e->getMessage()); }
 if ($pending === 0 && $uploads === 0) exit;
 
 ignore_user_abort(true);

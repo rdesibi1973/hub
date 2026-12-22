@@ -63,7 +63,7 @@ function aij_live_html(PDO $db, array $j, ?bool $workerOnline): string {
           ? ': after ' . AIJ_CLOUD_WAIT_MIN . ' min in the queue the backup AI in the cloud takes the request (it needs a few minutes to start).'
           : ': the request starts as soon as it is back on.' ?></div>
       <?php endif; ?>
-      <div class="aij-hint" style="margin:8px 0 0;"><?= $working ? 'It takes from a few minutes to half an hour.' : 'The AI looks at the queue every 5 minutes.' ?>
+      <div class="aij-hint" style="margin:8px 0 0;"><?= $working ? 'It takes from a few minutes to half an hour.' : 'The AI looks at the queue every minute.' ?>
         You get a mail when the Calc and the program are ready, or if the AI needs an answer. <span class="aij-auto">This page updates by itself.</span></div>
       <?php if (count($p['run_msgs']) > 1 || $p['earlier']): ?>
         <details class="aij-log"><summary>All steps (<?= count($p['run_msgs']) + count($p['earlier']) ?>)</summary>

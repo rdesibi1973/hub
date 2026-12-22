@@ -2,9 +2,9 @@
 """
 tools/ai_program_cloud.py — cloud fallback of the "Create Program with AI" worker (5 Dec 2026).
 
-Run by GitHub Actions (.github/workflows/ai_program_cloud.yml) every 15 minutes. Each run:
-  1. asks the Hub whether the cloud should work a job (Agent API ai_program_cloud_gate: a job waited 20 min,
-     no PC worker online, this month's cloud cost under the cap) — no AI, no cost;
+Run by GitHub Actions (.github/workflows/ai_program_cloud.yml), started by the Hub. Each run:
+  1. asks the Hub whether the cloud should work a job (Agent API ai_program_cloud_gate: a job waited 5 min,
+     no PC worker free, this month's cloud cost under the cap) — no AI, no cost;
   2. no → exits; yes → starts Claude Code headless on THAT job with the skill docs/skills/ai-program.md, in cloud mode
      (Dropbox through the Hub: Agent API ai_files), paid by ANTHROPIC_API_KEY (the monthly API credits);
   3. records the run's real cost (Claude Code total_cost_usd) with ai_program_cloud_cost, so the cap counts it.

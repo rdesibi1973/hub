@@ -1,7 +1,7 @@
 <?php
 /**
  * tools/ai_program_worker.php — "Create Program with AI" worker on Roberto's PC (29 Nov 2026).
- * Run by a Windows scheduled task every 5 minutes (tools\ai_program_worker.bat). Each run:
+ * Run by a Windows scheduled task every minute (tools\ai_program_worker.bat). Each run:
  *   1. asks the Hub how many requests are queued (Agent API ai_program_queued — no AI, no cost);
  *   2. none → exits; one or more → starts Claude Code headless on ONE job with the skill docs/skills/ai-program.md
  *      (Claude claims the job, copies the template, fills the Calc, builds the programme, closes the job);

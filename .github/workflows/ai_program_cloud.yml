@@ -1,7 +1,7 @@
 # Cloud fallback of the "Create Program with AI" worker (5 Dec 2026).
-# Started by the Hub (workflow_dispatch from aij_cloud_dispatch(): ck_cron.php + the program_ai.php poll, 12 Dec 2026);
+# Started by the Hub (workflow_dispatch from aij_cloud_dispatch(): cron_booking_gate.php every minute, ck_cron.php, the program_ai.php poll);
 # the schedule below is only a safety net — GitHub runs it every few hours, not every 15 min.
-# Each run: asks the Hub (ai_program_cloud_gate) whether a job waited 20 min with no PC online and the monthly
+# Each run: asks the Hub (ai_program_cloud_gate) whether a job waited 5 min with no PC free and the monthly
 # cloud cap not reached; only then installs Claude Code + LibreOffice and works ONE job on the Anthropic API credits.
 # Secrets (Settings → Secrets and variables → Actions): HUB_AGENT_KEY (api.txt), ANTHROPIC_API_KEY.
 # Optional variable: AI_PROGRAM_MODEL (default opus). Cap: AI_PROGRAM_CLOUD_CAP in the Hub's includes/config.php (default 50 USD).
