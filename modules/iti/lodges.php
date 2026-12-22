@@ -30,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit && $action === 'delete' &
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
     $before = $id ? iti_sh_row($db, 'lodge', $id) : null;
     iti_photos_schema();
+    iti_loc_schema($db);
     $fields = [
         'destination_id' => (int)($_POST['destination_id'] ?? 0),
         'name'           => trim($_POST['name']      ?? ''),
@@ -96,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
         iti_set_season_twin($newLodge, (int)($_POST['season_twin_id'] ?? 0));
         $db->prepare('UPDATE iti_lodges SET season_months = ? WHERE id = ?')->execute([$seasonMonths, $newLodge]);
         $db->prepare('UPDATE iti_lodges SET room_categories = ? WHERE id = ?')->execute([$roomCats, $newLodge]);
+        $db->prepare('UPDATE iti_lodges SET locality = ? WHERE id = ?')->execute([iti_loc_clean($_POST['locality'] ?? ''), $newLodge]);
         $db->prepare('UPDATE iti_lodges SET photo_kinds = ? WHERE id = ?')->execute([iti_photo_kinds_json($photoKinds), $newLodge]);
         iti_sh_log_row($db, 'lodge', $newLodge, 'create', null);
         iti_flash_set($photo_errors ? 'error' : 'success', '"' . $fields['name'] . '" created.' . ($photo_errors ? ' Photos: ' . implode(' ', $photo_errors) : ''));
@@ -117,6 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
         iti_set_season_twin($id, (int)($_POST['season_twin_id'] ?? 0));
         $db->prepare('UPDATE iti_lodges SET season_months = ? WHERE id = ?')->execute([$seasonMonths, $id]);
         $db->prepare('UPDATE iti_lodges SET room_categories = ? WHERE id = ?')->execute([$roomCats, $id]);
+        $db->prepare('UPDATE iti_lodges SET locality = ? WHERE id = ?')->execute([iti_loc_clean($_POST['locality'] ?? ''), $id]);
         $db->prepare('UPDATE iti_lodges SET photo_kinds = ? WHERE id = ?')->execute([iti_photo_kinds_json($photoKinds), $id]);
         iti_sh_log_row($db, 'lodge', $id, 'update', $before);
         if ($photo_errors) {
@@ -239,6 +242,13 @@ include __DIR__ . '/../../includes/layout_header.php';
             <input type="checkbox" name="season_months[]" value="<?= $mn ?>" <?= in_array($mn, $openM, true) ? 'checked' : '' ?>> <?= $ml ?></label>
         <?php endforeach; ?>
       </div>
+    </div>
+    <div class="form-group full">
+      <label>Beach locality <span style="font-weight:400;text-transform:none;color:var(--grey-mid)">Zanzibar lodges — when a program changes lodge, this name follows in the day titles and subtitle</span></label>
+      <?php $locAuto = iti_loc_of(array_diff_key($row ?: [], ['locality' => 1])); ?>
+      <select name="locality" style="max-width:520px;">
+        <?= iti_options(array_combine(array_keys(ITI_LOCALITIES), array_keys(ITI_LOCALITIES)), iti_loc_clean($row['locality'] ?? ''), $locAuto ? '— from the description: ' . $locAuto . ' —' : '— none —') ?>
+      </select>
     </div>
     <div class="form-group full">
       <label>Room categories <span style="font-weight:400;text-transform:none;color:var(--grey-mid)">one per line, as the hotel names them — beach hotels, Meliá… leave empty if the lodge has one room type</span></label>

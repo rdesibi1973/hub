@@ -801,7 +801,13 @@ function iti_ps_update_day(PDO $db, int $pid, int $dayNo, array $fields, bool $g
         try { iti_pb_day_write($db, (int)$day['id'], $item); $db->commit(); }
         catch (Throwable $e) { $db->rollBack(); throw $e; }
     }
-    return ['program_id' => $pid, 'day' => $dayNo, 'changes' => $changes, 'lists_replaced' => $lists];
+    $out = ['program_id' => $pid, 'day' => $dayNo, 'changes' => $changes, 'lists_replaced' => $lists];
+    // Another lodge: its locality in the titles / subtitle of the program (iti_locality.php).
+    if (isset($changes['end_lodge_id']) || isset($changes['end_lodge_custom'])) {
+        $loc = iti_loc_sync($db, $pid, [iti_loc_night($db, $day['end_lodge_id'], $day['end_lodge_custom'])], $go, [$day['id'] => $item['cols']]);
+        if ($loc['swaps'] || $loc['check']) $out['locality'] = array_intersect_key($loc, array_flip(['swaps', 'titles', 'check'])) + ['subtitle' => (bool)$loc['program']];
+    }
+    return $out;
 }
 
 /** Publish (token + public link) or unpublish a personal programme. */
@@ -905,6 +911,7 @@ function iti_ps_calc_generate(PDO $db, int $rid, array $plan, array $who): array
         iti_final_nofit_memo($db, (string)$plan['_calc']['file'], (int)$plan['_sample_id'], $rid, (string)($who['username'] ?? 'The agent'), $plan['_ranking'] ?? []);
     }
     return ['program_id' => (int)$res['program_id'], 'superseded' => $res['superseded'],
+            'locality' => $res['locality'] ?? '',   // beach place swapped in titles / subtitle, texts to check (iti_locality.php)
             'translation' => $res['translation'] ?? null,   // texts the sample lacked in the language, translated with AI
             'transfers_unlinked' => $res['transfers_unlinked'] ?? [],   // free-text transfers with no catalogue route (vouchers can't split them)
             'program' => iti_ps_program_out($db, (int)$res['program_id'], $plan['_lang'])];

@@ -42,6 +42,8 @@ if (($_GET['ajax'] ?? '') === 'lead_search') {
 iti_ensure_lead_link();
 iti_ensure_doc_columns();   // iti_day_flights.flight_no, room_type…
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') unset($_SESSION['iti_loc_msgs'][$id]);   // locality messages of the last save (already in its flash)
+
 // ── SALVA GIORNO (POST) ──────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $sub = $_POST['_sub'] ?? '';
@@ -49,6 +51,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ── Salva header programma ──
     if ($sub === 'header') {
         $paxLabels = [];
+        if (strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest') {   // saved after the days: keep a subtitle they swapped
+            foreach (ITI_LANGUAGES as $l) $_POST['subtitle_' . $l] = iti_loc_keep(trim($_POST['subtitle_' . $l] ?? ''), (string)($program['subtitle_' . $l] ?? ''));
+        }
         try {
             $refNum = iti_ps_ref_check($_POST['ref_number'] ?? '');   // also the programme file name
             foreach (ITI_PS_LANGS as $l) if (isset($_POST['pax_label_' . $l])) $paxLabels['pax_label_' . $l] = iti_ps_pax_label_check($_POST['pax_label_' . $l]);
@@ -224,6 +229,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $end_txt = ($end_id  === null ? trim($_POST['end_lodge_custom'] ?? '') : null) ?: null;
             }
 
+            $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+            $dq = $db->prepare('SELECT * FROM iti_program_days WHERE id = ? AND program_id = ?');
+            $dq->execute([$day_id, $id]);
+            $dayBefore = $dq->fetch(PDO::FETCH_ASSOC) ?: [];
+            if ($isAjax && $dayBefore) {   // Save all days: a title swapped by an earlier day of this save stays (iti_loc_keep())
+                foreach (ITI_LANGUAGES as $l) $_POST['day_title_' . $l] = iti_loc_keep(trim($_POST['day_title_' . $l] ?? ''), (string)($dayBefore['day_title_' . $l] ?? ''));
+            }
+
             try {
                 // Own-arrangement stay (iti_oa_day()): the tick, or "Own Arrangement" picked as the lodge.
                 $own_arr        = (isset($_POST['own_arrangement']) || $end_raw === 'own') ? 1 : 0;
@@ -367,7 +380,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ], array_values($notes)));
                 }
 
-                iti_flash_set('success', 'Day saved.');
+                // Lodge changed (Mvuvi, Kiwengwa → The Z Hotel, Nungwi): the locality in the titles and subtitle follows.
+                if ($dayBefore && ((int)$dayBefore['end_lodge_id'] !== (int)$end_id || (string)$dayBefore['end_lodge_custom'] !== (string)$end_txt)) {
+                    $locMsg = iti_loc_message(iti_loc_sync($db, $id, [iti_loc_night($db, $dayBefore['end_lodge_id'], $dayBefore['end_lodge_custom'])]));
+                    if ($locMsg !== '') $_SESSION['iti_loc_msgs'][$id][$day_id] = $locMsg;   // all the days of one save, shown together
+                }
+                iti_flash_set('success', trim('Day saved. ' . implode(' ', array_unique($_SESSION['iti_loc_msgs'][$id] ?? []))));
             } catch (\PDOException $e) {
                 iti_flash_set('error', 'Save failed: ' . $e->getMessage());
             }

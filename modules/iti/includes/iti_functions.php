@@ -17,6 +17,7 @@ static $_iti_pdo = null;
 require_once __DIR__ . '/iti_texts.php';   // translatable texts, day transfers (iti_transfers_replace)
 require_once __DIR__ . '/iti_map_airports.php';   // airport of a transfer text / route: map start + end pins (17 Dec 2026)
 require_once __DIR__ . '/iti_rooms.php';   // room category of a night + a lodge's category list
+require_once __DIR__ . '/iti_locality.php';   // Kiwengwa / Nungwi…: titles follow a lodge change (22 Dec 2026)
 require_once __DIR__ . '/iti_shared_service.php';   // shared data: admin only, per-booking mappings, history (16 Nov 2026)
 
 // The Agent API loads this file next to the leads config, which already has db().
@@ -1058,6 +1059,7 @@ function iti_ensure_doc_columns(): void {
         iti_add_column('iti_programs', 'pax_teens', 'TINYINT NOT NULL DEFAULT 0');
         iti_add_column('iti_program_days', 'room_type', 'VARCHAR(100) NULL DEFAULT NULL');
         iti_rooms_schema(db());   // room_category of a night + room_categories of a lodge (iti_rooms.php)
+        iti_loc_schema(db());     // locality of a lodge (iti_locality.php)
         iti_add_column('iti_day_flights', 'flight_no', 'VARCHAR(20) NULL DEFAULT NULL');   // "UI 403": vouchers, guide, client docs
         if (iti_add_column('iti_destinations', 'is_beach_stay', 'TINYINT(1) NOT NULL DEFAULT 0')) {
             // First run: the coast and islands (not Stone Town, a sightseeing stop, nor the airports).

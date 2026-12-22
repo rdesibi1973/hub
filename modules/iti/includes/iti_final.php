@@ -1570,6 +1570,11 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
         foreach ($plan['days'] as $d) if ($d['sample_index'] === null && $d['dest_id']) $addedDest[(int)$d['dest_id']] = true;
         iti_final_subtitle_places($db, (int)$newId, array_keys(array_diff_key($droppedDest, $keptDest, $addedDest)),
                                   array_keys(array_diff_key($addedDest, $keptDest)));
+        // Same destination, other village: a sample's Mvuvi (Kiwengwa) that is The Z Hotel (Nungwi) in the Calc — the kept
+        // titles and the subtitle follow (22 Dec 2026, iti_locality.php); the texts naming the old one are listed in 'locality'.
+        $oldLoc = array();
+        foreach ($copied as $row) $oldLoc[] = iti_loc_night($db, $row['end_lodge_id'], $row['end_lodge_custom']);
+        $loc = iti_loc_sync($db, (int)$newId, $oldLoc);
         // Beach nights of the Calc (Zanzibar, Mafia, Pemba) named in the intro when the sample does not.
         $beach = array();
         foreach ($plan['days'] as $d) {
@@ -1658,7 +1663,7 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
     require_once __DIR__ . '/iti_translate.php';
     $tr = iti_translate_fill((int)$newId, $lang, array('request_id' => $requestId,
         'user' => array('id' => !empty($who['id']) ? (int)$who['id'] : null, 'username' => (string)($who['username'] ?? 'system'))));
-    return array('program_id' => $newId, 'superseded' => $old, 'plan' => $plan, 'translation' => $tr,
+    return array('program_id' => $newId, 'locality' => iti_loc_message($loc), 'superseded' => $old, 'plan' => $plan, 'translation' => $tr,
                  'transfers_linked' => $trLink['linked'], 'transfers_unlinked' => $trLink['unlinked']);
 }
 

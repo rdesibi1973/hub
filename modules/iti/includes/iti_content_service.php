@@ -10,6 +10,7 @@
 require_once __DIR__ . '/iti_photos.php';
 require_once __DIR__ . '/iti_terms.php';   // iti_placeholder_sql(): the website blurb counts as a missing description
 require_once __DIR__ . '/iti_rooms.php';   // a lodge's room categories (room_categories)
+require_once __DIR__ . '/iti_locality.php';   // a lodge's beach locality
 require_once __DIR__ . '/iti_shared_service.php';   // every write logged in iti_change_log (16 Nov 2026)
 
 const ITI_CS_LANGS = ['en', 'it', 'fr', 'es', 'de'];
@@ -125,6 +126,7 @@ function iti_cs_lodge_out(array $r, bool $full = false): array {
         'photos' => iti_photos_decode($r['photos'] ?? null),
         'photo_kinds' => (object)iti_photo_kinds($r['photo_kinds'] ?? null, iti_photos_decode($r['photos'] ?? null)),   // {url: room|bathroom|…}
         'room_categories' => iti_room_categories_list($r['room_categories'] ?? ''),   // beach hotels, Meliá…: suggested on the days
+        'locality' => iti_loc_of($r), 'locality_set' => iti_loc_clean($r['locality'] ?? '') !== null,   // set by hand, else read from the texts
         'description_langs' => [], 'active' => (bool)$r['is_active'],
         'needs_completion' => !empty($r['needs_completion']),   // stub made by iti_import_program
     ];
@@ -377,12 +379,13 @@ function iti_table_columns_cs(PDO $db, string $table): array {
 function iti_cs_update(PDO $db, string $kind, int $id, array $fields, bool $go): array {
     $isLodge = $kind === 'lodge';
     $isAct = $kind === 'activity';
+    if ($isLodge && array_key_exists('locality', $fields)) iti_loc_schema($db);
     if ($isLodge && array_key_exists('room_categories', $fields)) iti_rooms_schema($db);   // column added once (DDL, before any write)
     if ($isLodge && (array_key_exists('lodge_type', $fields) || array_key_exists('category', $fields))) iti_cs_lodge_schema($db);   // hut / campsite, null category
     $row = $isLodge ? iti_cs_lodge_row($db, $id) : ($isAct ? iti_cs_activity_row($db, $id) : iti_cs_destination_row($db, $id));
     if (!$row) throw new InvalidArgumentException(($isLodge ? 'Lodge ' : ($isAct ? 'Activity ' : 'Destination ')) . $id . ' not found');
     $allowed = $isAct ? iti_cs_editable($kind)
-             : array_merge(iti_cs_editable($kind), ['latitude', 'longitude'], $isLodge ? ['destination_id', 'category', 'lodge_type', 'room_categories'] : []);
+             : array_merge(iti_cs_editable($kind), ['latitude', 'longitude'], $isLodge ? ['destination_id', 'category', 'lodge_type', 'room_categories', 'locality'] : []);
     // A stub made by iti_import_program: 0 once photos / texts are done (only where the column exists).
     if (!$isAct && array_key_exists('needs_completion', $row)) $allowed[] = 'needs_completion';
     $unknown = array_values(array_diff(array_keys($fields), $allowed));
@@ -417,6 +420,11 @@ function iti_cs_update(PDO $db, string $kind, int $id, array $fields, bool $go):
         } elseif ($k === 'room_categories') {   // the whole list: array or one per line; [] / "" clears
             $v = iti_room_categories_text($v);
             $cur = iti_room_categories_text($row[$k] ?? '');
+        } elseif ($k === 'locality') {   // null / "" = read from the lodge's texts
+            $in = trim((string)$v);
+            $v = iti_loc_clean($in);
+            if ($in !== '' && $v === null) throw new InvalidArgumentException('locality: ' . implode('|', array_keys(ITI_LOCALITIES)) . ' or null');
+            $cur = iti_loc_clean($row[$k] ?? '');
         } elseif ($k === 'needs_completion') {
             $v = empty($v) ? 0 : 1;
             $cur = (int)$row[$k];

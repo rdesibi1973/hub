@@ -1754,6 +1754,8 @@ curl -sA "$UA" -H "$H" -X POST "$U?action=iti_terms_save" -d '{"name":"YEADIMTRA
 `program_id`, `day` (number), `fields`: `day_title_<lang>`, `narrative_<lang>`, `end_lodge_id` **or** `end_lodge`
 (name, must match one lodge), `end_lodge_custom`, `room_type`, `room_category`, `destination_id`, `destination_custom`, `meal_breakfast` /
 `meal_lunch` / `meal_dinner` (0/1), `own_arrangement` (0/1, own-arrangement stay — see Day items) → `changes`. Dry-run unless confirm.
+A new lodge in another beach locality (Mvuvi, Kiwengwa → The Z Hotel, Nungwi; 22 Dec 2026) also swaps the name in the day titles and the
+subtitle, every language → `locality` `{swaps[], titles[] (day numbers), subtitle, check[]}`; `check` = texts naming the old place, not changed.
 
 #### Day items (used by `iti_create_personal` `days[]`, `iti_set_days`, `iti_add_day`, `iti_update_day`)
 Every key optional: `day_title_<lang>`, `narrative_<lang>`, `end_lodge_id` | `end_lodge` (name), `end_lodge_custom`,
@@ -2152,7 +2154,8 @@ Photos afterwards with `iti_lodge_photos`.
 description_<lang>, latitude, longitude, destination_id, category` (`budget|mid|luxury|ultra_luxury`; null only for a hut /
 campsite — send `lodge_type` in the same call when changing both), `lodge_type`
 (`lodge|tented_camp|hotel|mobile_camp|house|hut|campsite`), `room_categories` (the whole list: an array or one per line, ≤ 30 of
-≤ 100 characters, duplicates dropped; `[]` clears — also accepted by `iti_create_lodge`). Destination: `name_<lang>, description_<lang>, region, latitude, longitude`.
+≤ 100 characters, duplicates dropped; `[]` clears — also accepted by `iti_create_lodge`), `locality` (beach village, a known name such as
+`Nungwi`; null = read from the lodge's texts; `iti_lodges` returns `locality` + `locality_set`). Destination: `name_<lang>, description_<lang>, region, latitude, longitude`.
 Both: `needs_completion` (0 once an imported stub has its photos and texts).
 Returns `changes` `{field: {from, to}}` (only what differs). Dry-run unless `"confirm": true`.
 A lodge's name stays on the Lodges page — and so does its **season twin** (`season_twin_id`, "Same camp in the other

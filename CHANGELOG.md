@@ -20,6 +20,12 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-22 — ITI: beach place follows a lodge change
+
+- Mvuvi (Kiwengwa) replaced by The Z Hotel (Nungwi) left "Kiwengwa" in day titles and subtitle: both lodges have the destination
+  "Zanzibar". Now swapped in every language, in the editor, `iti_update_day` and the program from Calc (`iti_locality.php`);
+  narratives naming the old place are listed to check. New field "Beach locality" on ITI → Lodges (column added by itself).
+
 ## 2026-12-16 — Incoming auto-assign: new leads skipped (staging_id reused)
 
 - A new lead could get the `lead_staging.id` of an old, deleted one and was skipped as "already evaluated" (#39: evaluation

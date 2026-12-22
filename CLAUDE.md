@@ -86,6 +86,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
   that creates / links a client program calls `iti_terms_apply()`. Country versions (8 Dec 2026): a name with KENYA (`iti_terms_country_of_name()`)
   is used only for a program of that country (`iti_terms_program_country()`), also before the agency's own; never the default elsewhere. Dedicated T&C of one program: `iti_terms_override_save()` / `_remove()`
   (editor box + Agent API `iti_terms_override`); Agent API `iti_terms_list`, `iti_terms_save`, `iti_update_program terms_id`.
+- **Beach locality** (22 Dec 2026; `modules/iti/includes/iti_locality.php`): Zanzibar lodges share one destination, the village (Kiwengwa,
+  Nungwi) is free text in day titles / subtitle. Lodge → `iti_lodges.locality` (ITI → Lodges), else read from its texts (`iti_loc_of()`).
+  A path that changes a night's lodge calls `iti_loc_sync()` (editor, `iti_update_day`, `iti_final_generate()`): titles + subtitle in every
+  language, narratives only listed to check. Test: `tools/tests/iti_locality_test.php`.
 - `modules/iti/` — itinerary builder. `includes/` (root) — config (server-only), auth, db, mail.
   **Shared ITI data** (logic `modules/iti/includes/iti_shared_service.php`, since 16 Nov 2026): aliases, lodges, activities,
   destinations, routes, airlines, imports and samples are changed on the Hub by an admin only (`iti_can_edit_shared()`,

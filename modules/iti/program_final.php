@@ -140,6 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit) {
             $res = iti_final_generate($db, $rid, $calc, (int)$sample['id'], $lang, ['id' => $_cu['id'] ?? null, 'username' => $user, 'seller' => $sellerReq]);
             $msg = 'Itinerary program #' . $res['program_id'] . ' generated'
                  . ($res['superseded'] ? ' — it replaces #' . implode(', #', $res['superseded']) : '') . '. Review the flagged days.'
+                 . (!empty($res['locality']) ? ' Beach place: ' . $res['locality'] : '')
                  . (!empty($res['translation']['message']) ? ' ' . $res['translation']['message'] : '')
                  . (!empty($res['transfers_unlinked']) ? ' Transfers left as free text (no catalogue route — set them in the editor): '
                     . implode('; ', array_map(function ($t) { return 'day ' . $t['day'] . ' “' . $t['text'] . '”'; }, $res['transfers_unlinked'])) . '.' : '');
