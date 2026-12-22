@@ -111,8 +111,15 @@ function bc_services(array $calc): array {
         }
         // Transfers / activities: each "+"-separated ACTIVITY DESC item, in-house items skipped.
         $actCostUsed = false;
+        $prevTransfer = null;   // the transfer item just before, in the same cell
         foreach (bc_activity_items((string)$d['activity_desc']) as $item) {
             $item = trim($item);
+            $leg = $prevTransfer !== null ? bc_transfer_leg($prevTransfer, $item, (string)$d['date']) : null;
+            if ($leg !== null) {
+                $out[] = ['type' => 'transfer', 'date' => $leg['date'], 'text' => $leg['text'], 'route' => $d['label'], 'rows' => [$d['row']]];
+                continue;
+            }
+            $prevTransfer = preg_match('/transfer/i', $item) ? $item : null;
             if ($item === '' || preg_match(BC_INTERNAL, $item)) continue;
             $isTransfer = (bool)preg_match('/transfer/i', $item);
             if (!$isTransfer && preg_match(BC_GUIDE_ACTIVITY, $item)) continue;
@@ -144,6 +151,29 @@ function bc_services(array $calc): array {
         return strcmp((string)$da, (string)$db) ?: $a['rows'][0] <=> $b['rows'][0];
     });
     return $out;
+}
+
+/**
+ * The other leg of the transfer written just before it in the same cell (Di Mattia, request 3589, 22 Dec 2026):
+ * "ZNZ transfers Gold: arrival 07/08 + departure 19/08 (60+60)" = two transfers, the second on 19 Aug — not an activity
+ * "departure 19/08" on 7 Aug. A leg starts with arrival / departure / return (Italian too) and is not a flight; its own
+ * dd/mm (outside brackets, on or after the row's date) is its date, else the row's. -> ['date', 'text'] or null.
+ */
+function bc_transfer_leg(string $prev, string $item, string $rowDate): ?array {
+    if (!preg_match('/^(arrival|departure|return|back|arrivo|partenza|ritorno|rientro)\b/i', $item) || preg_match('/flight|volo/i', $item)) return null;
+    $date = $rowDate;
+    $ts = strtotime($rowDate);
+    if ($ts && preg_match('/(?<!\d)(\d{1,2})[\/.](\d{1,2})(?!\d)/', preg_replace('/\([^)]*\)/', '', $item), $m)) {
+        $y = (int)date('Y', $ts);
+        foreach ([$y, $y + 1] as $yy) {
+            if (!checkdate((int)$m[2], (int)$m[1], $yy)) continue;
+            $x = sprintf('%04d-%02d-%02d', $yy, (int)$m[2], (int)$m[1]);
+            // On or after the row's day, and not months later (a date typed wrong keeps the row's date).
+            if ($x >= $rowDate && strtotime($x) - $ts <= 60 * 86400) { $date = $x; break; }
+        }
+    }
+    $head = strpos($prev, ':') !== false ? trim(substr($prev, 0, strpos($prev, ':'))) : 'transfer';
+    return ['date' => $date, 'text' => $head . ': ' . $item];
 }
 
 /**

@@ -61,6 +61,7 @@ const BG_ISSUES = [
     'transfer_unconfirmed'   => [false, 'booking', 'Transfer not confirmed'],
     'client_flights_missing' => [false, 'sales',   'Client flights missing'],
     'booking_provisional'    => [false, 'booking', 'Booking provisional'],
+    'flight_unpaid'          => [false, 'booking', 'Flight to pay by the time limit'],
     'meal_plan_note'         => [false, 'booking', 'Meal plan differs'],
     'rooms_note'             => [false, 'booking', 'Room types differ from the Calc'],
     'rooms_unread'           => [false, 'booking', 'Room types not readable: check they hold the pax'],
@@ -576,7 +577,8 @@ function bg_start_run(PDO $db, int $rid, ?int $userId, string $trigger = 'manual
                    'arrival' => $calc['arrival'], 'departure' => $calc['departure'], 'start_date' => $calc['start_date'],
                    'end_date' => $calc['end_date'], 'nights' => $calc['nights'], 'single_supp' => $calc['single_supp'] ?? null,
                    'discount_teen' => $calc['discount_teen'] ?? null, 'discount_child' => $calc['discount_child'] ?? null,
-                   'warnings' => $calc['warnings']],   // guests (names, DOB) deliberately left out
+                   'guest_ages' => bg_guest_ages($calc),
+                   'warnings' => $calc['warnings']],   // guests (names, DOB) deliberately left out: only how many adults / teens / children
         'services' => $bc['services'], 'guide_activities' => $bc['guide_activities'] ?? [], 'evidence' => $bc['evidence'],
     ];
     if ($grp) {
@@ -1400,6 +1402,49 @@ function bg_rooms_parse(string $s): array {
 }
 
 /**
+ * The Calc rooms of one lodge (Di Mattia, request 3589, 22 Dec 2026). A ROOMS TYPE cell may list them lodge by lodge:
+ * "Gran Melia 1 interconnected Deluxe (King + Twin); Treetops 1 Tree House; Kilimamoja and Oldeani 1 DBL + 1 TWIN; Orangi
+ * quadrupla" — summing them gave 1 DBL + 1 TWN + 1 FAM for every stay. Parts are separated by ";" or a new line; a part belongs
+ * to the stays whose name shares a word with what is written before its first number. A stay no part names gets the parts naming
+ * no lodge (none = rooms not checked). A cell naming no lodge is read whole, as before.
+ * -> bg_rooms_parse() + 'text' (the lodge's own part, '' when the cell is read whole).
+ */
+function bg_rooms_for_stay(string $config, string $name, array $allNames): array {
+    $parts = array_values(array_filter(array_map('trim', preg_split('/[;\r\n]+/', $config)), fn($p) => $p !== ''));
+    $words = function (string $s): array {
+        $w = preg_split('/[^\p{L}]+/u', mb_strtolower($s), -1, PREG_SPLIT_NO_EMPTY);
+        return array_filter($w, fn($x) => mb_strlen($x) >= 4 && !preg_match('/^(lodges?|camps?|hotels?|resort|luxury|tented|river|lake|view|mountain|safari|rooms?|'
+            . 'double|twin|triple|single|family|quad\w*|suites?|villas?|deluxe|standard|house|tree|with|beds?|king|queen|city)$/u', $x));
+    };
+    $heads = array_map(fn($p) => $words(preg_split('/\d/', $p)[0]), $parts);
+    $names = fn(array $head, string $n) => (bool)array_intersect($head, $words($n));
+    $own = []; $general = []; $any = false;
+    foreach ($parts as $i => $p) {
+        if ($names($heads[$i], $name)) $own[] = $p;
+        $hit = (bool)array_filter($allNames, fn($n) => $names($heads[$i], (string)$n));
+        if ($hit) $any = true; else $general[] = $p;
+    }
+    if (count($parts) < 2 || !$any) return bg_rooms_parse($config) + ['text' => ''];
+    $use = implode(' + ', $own ?: $general);
+    return bg_rooms_parse($use) + ['text' => $own ? $use : ''];
+}
+
+/**
+ * Every room of the document written with that name in the Calc's part for this lodge, at least as many as there
+ * ("Treetops 1 Tree House" / "1 x Tree House"): the room the seller chose for these guests, whatever we think it holds.
+ */
+function bg_rooms_as_calc(string $calcText, array $docRooms): bool {
+    if ($calcText === '' || !$docRooms) return false;
+    foreach ($docRooms as $r) {
+        $w = preg_split('/[^\p{L}\d]+/u', (string)($r['type'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+        if (!$w || bg_room_type((string)$r['type']) !== '') return false;   // a type we know is compared as such
+        if (!preg_match('/(?:(\d+)\s*(?:x\s*)?)?\b' . implode('\W+', array_map(fn($x) => preg_quote($x, '/'), $w)) . 's?\b/iu', $calcText, $m)) return false;
+        if (max(1, (int)($r['count'] ?? 1)) < max(1, (int)($m[1] ?? 1))) return false;
+    }
+    return true;
+}
+
+/**
  * Guests a booked room holds, from its name: the type's capacity, but a room with two or more queen / king beds
  * ("Mbega (2Queens)", "Twiga (2 Queen)") sleeps two per bed — its type stays a twin for the type comparison
  * (Bonfante 14 Nov 2026), its capacity is 2 per big bed (Roberto, 8 Dec 2026: false "Rooms do not hold the pax", 4 pax in 1 FAM).
@@ -1549,12 +1594,21 @@ function bg_pax_ok(int $p, array $pp): bool {
 /**
  * Calc pax for the check. B2–B4 (Adults / Teenagers / Children) are sometimes left as "8 / 0 / 0" while the ADULTS/TEEN/CHD
  * line says "4 Adults + 2 teen + 2 child" (Spagnoletto, 22 Nov 2026): when that line has the same total and splits the
- * teens / children the header lacks, the line wins. → [pax (adults, teen, child, tl…), note|null]
+ * teens / children the header lacks, the line wins. Neither splits them but the guest list has every date of birth
+ * (Di Mattia, 22 Dec 2026: "4 adults", two of them 13 and 9): the ages win. → [pax (adults, teen, child, tl…), note|null]
  */
 function bg_calc_pax(array $calc): array {
     $pax = ($calc['pax'] ?? []) + ['adults' => 0, 'teen' => 0, 'child' => 0];
     $txt = strtolower((string)($calc['pax_text'] ?? ''));
-    if ($txt === '' || (int)$pax['teen'] + (int)$pax['child'] > 0) return [$pax, null];
+    if ((int)$pax['teen'] + (int)$pax['child'] > 0) return [$pax, null];
+    $byAge = function () use ($pax, $calc): array {
+        $a = $calc['guest_ages'] ?? null;
+        $n = (int)$pax['adults'];
+        if (!is_array($a) || (int)$a['teen'] + (int)$a['child'] === 0 || array_sum($a) !== $n) return [$pax, null];
+        return [array_merge($pax, $a), 'The Calc says ' . $n . ' adults, by the dates of birth of its guest list they are ' . $a['adults'] . ' adults + ' . $a['teen']
+              . ' teen (12–15) + ' . $a['child'] . ' child (under 12): checked with the ages. Write the split in the ADULTS/TEEN/CHD line.'];
+    };
+    if ($txt === '') return $byAge();
     $d = ['adults' => 0, 'teen' => 0, 'child' => 0]; $hit = false;
     // "2 adults + 2 girls aged 12 and 10" (LuisVicens, 24 Nov 2026): girls / boys / daughters / sons / figli are children.
     if (preg_match_all('/(\d+)\s*(adult\w*|adl\w*|ad\b|adt\w*|teen\w*|ragazz\w*|young\w*|chd\w*|child\w*|kids?\b|bambin\w*|bimb\w*|inf\w*'
@@ -1565,10 +1619,28 @@ function bg_calc_pax(array $calc): array {
         }
     }
     $total = (int)$pax['adults'] + (int)$pax['teen'] + (int)$pax['child'];
-    if (!$hit || $d['teen'] + $d['child'] === 0 || array_sum($d) !== $total) return [$pax, null];
+    if (!$hit || $d['teen'] + $d['child'] === 0 || array_sum($d) !== $total) return $byAge();
     $note = 'Calc header B2–B4 says ' . $total . ' adults, the ADULTS/TEEN/CHD line says "' . trim((string)$calc['pax_text']) . '": checked with the line. '
           . 'Put the split in B2–B4 too (park fees and drinks are computed from them).';
     return [array_merge($pax, $d), $note];
+}
+
+/**
+ * Adults (16+) / teens (12–15) / children (under 12) on the first day, from the dates of birth of the Calc's guest list — the
+ * bands of the ITI pre-check. Counts only: names and dates of birth never enter the run snapshot. null when a guest is
+ * unknown or has no date of birth.
+ */
+function bg_guest_ages(array $calc): ?array {
+    $start = $calc['start_date'] ?? null; $guests = $calc['guests'] ?? [];
+    if (!$start || !$guests || !empty($calc['guests_tba'])) return null;
+    $n = ['adults' => 0, 'teen' => 0, 'child' => 0];
+    foreach ($guests as $g) {
+        $b = !empty($g['dob']) ? date_create((string)$g['dob']) : false;
+        if (!$b || $b > date_create($start)) return null;
+        $age = (int)date_diff($b, date_create($start))->y;
+        $n[$age < 12 ? 'child' : ($age < 16 ? 'teen' : 'adults')]++;
+    }
+    return $n;
 }
 
 function bg_pax_text(array $pp): string {
@@ -1661,7 +1733,15 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
     $hasSingle = !empty($calcRooms['types']['sgl']);
     $singleLeft = $hasSingle && !empty($calc['single_supp']) ? (float)$calc['single_supp'] : 0.0;
     $start = $calc['start_date'] ?? null; $end = $calc['end_date'] ?? null;
+    // The trip may go on after the last Calc day (Di Mattia: safari to 7 Aug, own beach stay to 19 Aug, folder _END19AUG2027): a
+    // document up to the folder's END date is this trip's.
+    $tripEnd = $end;
+    $fe = parse_folder_dates(basename((string)($snap['folder'] ?? '')))['end_date'];
+    if ($end && $fe && $fe > $end && bg_days($end, $fe) <= 60) $tripEnd = $fe;
+    $today = $snap['today'] ?? date('Y-m-d');
     $details = trim(($calc['arrival'] ?? '') . "\n" . ($calc['departure'] ?? ''));
+    $stayNames = array_column(array_filter($snap['services'] ?? [], fn($s) => $s['type'] === 'accommodation'), 'name');
+    $roomsOf = fn(string $name) => bg_rooms_for_stay((string)($calc['room_config'] ?? ''), $name, $stayNames);
 
     // Every service object of every document.
     $items = [];
@@ -1734,10 +1814,13 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         if (!in_array($items[$k]['file'], $svcs[$si]['evidence'], true)) $svcs[$si]['evidence'][] = $items[$k]['file'];
         $svcs[$si]['says'][] = $say($items[$k]['ds']);
     };
-    $status = function (array $ds, array $svc) use ($add) {
+    $status = function (array $ds, array $svc) use ($add, $today) {
         $st = $ds['status'] ?? 'unknown';
         if ($st === 'cancelled') $add('booking_cancelled', 'The document says the booking is cancelled. Book again or replace the document.', $svc, ['source_file' => $ds['_file'] ?? null]);
-        elseif ($st === 'provisional') $add('booking_provisional', 'Booked but still provisional' . (!empty($ds['expiry_date']) ? ' (expires ' . bg_dm(bg_date($ds['expiry_date'])) . ')' : '')
+        elseif ($st === 'provisional' && ($xd = bg_date($ds['expiry_date'] ?? null)) && $xd < $today) {
+            $add('booking_provisional', 'EXPIRED on ' . bg_dm($xd) . ': the provisional booking may be released. Confirm it, or ask the supplier to extend it and save the new document in invoices/.',
+                 $svc, ['source_file' => $ds['_file'] ?? null, 'expiry_date' => $xd]);
+        } elseif ($st === 'provisional') $add('booking_provisional', 'Booked but still provisional' . (!empty($ds['expiry_date']) ? ' (expires ' . bg_dm(bg_date($ds['expiry_date'])) . ')' : '')
                                        . ' — normal before payment; confirm it before the CK.', $svc, ['source_file' => $ds['_file'] ?? null, 'expiry_date' => bg_date($ds['expiry_date'] ?? null)]);
     };
     $paxOf = fn(array $ds) => isset($ds['adults']) && $ds['adults'] !== null ? (int)$ds['adults'] + (int)($ds['children'] ?? 0) : null;
@@ -1818,7 +1901,7 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
             $aliasWho[] = [$i, $js];
             continue;   // decided after the alias answers
         }
-        bg_eval_stay($svcs, $i, $named, $items, $useItem, $add, $status, $paxOf, $pp, $calcKids, $calcRooms, $stayGroups, $svcs);
+        bg_eval_stay($svcs, $i, $named, $items, $useItem, $add, $status, $paxOf, $pp, $calcKids, $roomsOf($s['name']), $stayGroups, $svcs);
     }
     if ($aliasPairs) {
         $verdicts = $alias ? $alias($aliasPairs) : array_fill(0, count($aliasPairs), 'unsure');
@@ -1846,7 +1929,7 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
                 $add('lodge_name_unsure', 'Calc says ' . $s['name'] . ', the document says ' . $docName . ' for the same dates: same property? If not, update the Calc.', $s,
                      ['supplier' => $docName, 'source_file' => $items[$ks[0]]['file']]);
             }
-            bg_eval_stay($svcs, $i, $take, $items, $useItem, $add, $status, $paxOf, $pp, $calcKids, $calcRooms, $stayGroups, $svcs);
+            bg_eval_stay($svcs, $i, $take, $items, $useItem, $add, $status, $paxOf, $pp, $calcKids, $roomsOf($s['name']), $stayGroups, $svcs);
         }
     }
     // Amounts per supplier (one invoice may cover several Calc blocks): net ≤ Calc cost + 5 USD.
@@ -1884,11 +1967,19 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         }
         [$cmp, $tol, $quoted] = bg_tl_cost($cost, $pp);
         $diff = $net - $cmp;
+        // 1 % tax / levy on its own line (Gran Melia, Di Mattia 22 Dec 2026: 900 + 140 + 7.26): in the amount shown, but alone it
+        // never blocks — many Calcs do not carry it.
+        $levy = 0.0;
+        foreach ($g['levies'] ?? [] as $k) $levy += (float)bg_net($items[$k]['ds']);
+        if ($levy > 0 && $diff <= $tol && $diff + $levy > $tol) {
+            $svcs[$first['_i']]['notes'][] = 'Invoice ' . bg_money($net + $levy) . ' vs Calc ' . $quoted . ': over only for the tax / levy line (' . bg_money($levy) . ') — OK.';
+            continue;
+        }
         if ($diff > $tol && $singleLeft > 0 && $diff - $tol <= $singleLeft) {
             $singleLeft -= ($diff - $tol);
             $svcs[$first['_i']]['notes'][] = 'Invoice ' . bg_money($net) . ' vs Calc ' . $quoted . ': over by ' . bg_money($diff) . ', inside the single supplement of the Calc.';
         } elseif ($diff > $tol) {
-            $add('invoice_mismatch', 'Invoice ' . bg_money($net) . ' vs quoted ' . $quoted . ' (+' . bg_money($diff) . '): check the rate, the supplements '
+            $add('invoice_mismatch', 'Invoice ' . bg_money($net + $levy) . ' vs quoted ' . $quoted . ' (+' . bg_money($diff + $levy) . ($levy > 0 ? ', tax / levy ' . bg_money($levy) . ' included' : '') . '): check the rate, the supplements '
                  . '(August / festive), child rates, or ask the seller to update the Calc.', $first, ['supplier' => $g['name']]);
         } elseif ($diff < -$tol) {
             $svcs[$first['_i']]['notes'][] = 'Invoice ' . bg_money($net) . ' vs Calc ' . $quoted . ' (saving ' . bg_money(-$diff) . ').';
@@ -1973,6 +2064,15 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
             } elseif ($p !== null && !bg_pax_ok($p, $pp)) { $ok = false; $add('flight_pax', 'Flight booked for ' . $p . ' pax, the Calc has ' . bg_pax_text($pp) . '.', $s, ['source_file' => $items[$k]['file'], 'over' => $p > (int)$pp['guests']]); }
             if (($ds['status'] ?? '') === 'cancelled') $ok = false;
             $status($ds, $s);
+            // Pro-forma not paid yet (a paid / part paid one has no limit any more, bg_deposit_paid()): "confirmed" seats are
+            // lost at the time limit. A limit already past is a note only: the ticket is usually saved in flights/.
+            $lim = trim((string)($ds['payment_time_limit'] ?? ''));
+            $ld = preg_match('/\d{4}-\d{2}-\d{2}/', $lim, $lm) ? $lm[0] : (preg_match('/\b(\d{2})\/(\d{2})\/(\d{4})\b/', $lim, $lm) ? "$lm[3]-$lm[2]-$lm[1]" : null);
+            if ($ld !== null && ($ds['status'] ?? '') !== 'cancelled') {
+                $lt = bg_dm($ld) . (preg_match('/\b\d{1,2}:\d{2}\b/', $lim, $lh) ? ' ' . $lh[0] : '');
+                if ($ld >= $today) $add('flight_unpaid', 'Flight to pay by ' . $lt . ' or the seats are lost.', $s, ['source_file' => $items[$k]['file']]);
+                else $svcs[$i]['notes'][] = 'Payment time limit ' . $lt . ' is past: check that the flight is paid / ticketed.';
+            }
         }
         // One invoice often covers several Calc flights (out and back): every flight it serves goes in its group, so the
         // amount is compared with the sum of their costs. A group with a flight in error is not compared (Spagnoletto,
@@ -2082,6 +2182,19 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
                         . (($ds['supplier'] ?? '') ?: ($ds['property'] ?? '') ?: 'a supplier') . ', ' . basename($it['file'])
                         . (($ds['status'] ?? '') !== '' ? ' — ' . $ds['status'] : '') . '.';
     }
+    // The other leg of a transfer the Calc writes on one day ("ZNZ airport transfers A/R (60+60, return 26/01 …)"), confirmed in
+    // the same document as the first leg: this booking's, not "another client / date".
+    foreach ($items as $k => $it) {
+        $d = bg_date($it['ds']['service_date'] ?? null);
+        if ($it['used'] || ($it['ds']['type'] ?? '') !== 'transfer' || !$d || ($tripEnd && $d > date('Y-m-d', strtotime($tripEnd . ' +1 day')))) continue;
+        foreach ($svcs as $i => $s) {
+            if ($s['type'] !== 'transfer' || !in_array($it['file'], $s['evidence'], true) || $d <= $s['date']) continue;
+            if (!preg_match('/\ba\/r\b|\breturn\b|round[\s-]*trip|andata|ritorno|both ways/i', $s['text'])) continue;
+            $useItem($k, $i);
+            $svcs[$i]['notes'][] = 'Return transfer ' . bg_dm($d) . ' on the same confirmation.';
+            break;
+        }
+    }
     $custWords = bg_name_words((string)($snap['customer'] ?? ''));
     foreach ($items as $k => $it) {
         if ($it['used']) continue;
@@ -2089,13 +2202,13 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         if (($ds['type'] ?? '') === 'request') continue;   // a wish in a voucher's notes with no Calc line: nothing booked, nothing to say
         $dates = array_filter([bg_date($ds['check_in'] ?? null), bg_date($ds['check_out'] ?? null), bg_date($ds['service_date'] ?? null)]);
         foreach ($ds['legs'] ?? [] as $l) if (bg_date($l['date'] ?? null)) $dates[] = $l['date'];
-        $outside = $dates && $start && $end && max($dates) < date('Y-m-d', strtotime($start . ' -1 day')) || ($dates && $start && $end && min($dates) > date('Y-m-d', strtotime($end . ' +1 day')));
+        $outside = $dates && $start && $end && max($dates) < date('Y-m-d', strtotime($start . ' -1 day')) || ($dates && $start && $end && min($dates) > date('Y-m-d', strtotime($tripEnd . ' +1 day')));
         $names = implode(' ', $it['clients']);
         $nameHit = !$it['clients'] || !$custWords || array_intersect($custWords, bg_name_words($names));
         $what = (($ds['property'] ?? '') ?: ($ds['supplier'] ?? '') ?: ($ds['type'] ?? 'document')) . ($dates ? ' ' . bg_dm(min($dates)) . ($dates && min($dates) !== max($dates) ? '–' . bg_dm(max($dates)) : '') : '');
         if ($outside) {
             $res['findings'][] = ['issue' => 'wrong_document', 'blocking' => true, 'audience' => 'booking', 'label' => BG_ISSUES['wrong_document'][2],
-                                  'text' => $it['file'] . ': ' . $what . ' is outside the trip (' . bg_dm($start) . '–' . bg_dm($end) . ')'
+                                  'text' => $it['file'] . ': ' . $what . ' is outside the trip (' . bg_dm($start) . '–' . bg_dm($tripEnd) . ')'
                                           . (!$nameHit ? ', booking name ' . $names : '') . '. Remove it from the folder or fix the booking.',
                                   'service_date' => $dates ? min($dates) : null, 'service' => $what, 'service_type' => null, 'source_file' => $it['file'], 'svc_idx' => null];
         } else {
@@ -2189,7 +2302,7 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
             }
         }
     }
-    $exact = false; $ranges = [];
+    $exact = false; $ranges = []; $levyKeys = [];
     $extraKeys = [];   // meals billed apart on the same document: part of the supplier's amount (Benni: 452 room + 112 dinner = 564)
     // One document per party for the same stay (FlavioMarioni 27 Nov 2026: Orangi SV for Florio 2 pax + SV for Marioni 1 pax,
     // Calc 3): when no document alone has the Calc's pax but the documents together do, pax and rooms are checked once on the
@@ -2291,7 +2404,12 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
         // Rooms (Rivolta, 13 Nov 2026): with a final room list double / twin / single / triple differences do not block; the rooms
         // must hold the pax, and a family room the Calc asks for should be there (a missing one is a warning). Any other type
         // difference with the pax held = note on the service only (20 Nov 2026).
-        if ($dr && $calcRooms['total'] > 0) {
+        if ($dr && bg_rooms_as_calc((string)($calcRooms['text'] ?? ''), $ds['rooms'])) {
+            $svcs[$i]['notes'][] = $roomsTxt . ' as written in the Calc for this lodge' . ($dr['capacity'] < $need ? ' — check with the lodge that it sleeps ' . $need . ' (extra beds)' : '') . '.';
+        } elseif ($dr && $calcRooms['total'] === 0 && ($calcRooms['text'] ?? '') !== '' && $dr['capacity'] < $need) {
+            $add('rooms_unread', $s['name'] . ': ' . $roomsTxt . ' booked, the Calc has "' . $calcRooms['text'] . '" for ' . bg_pax_text($pp) . ' pax: check the rooms hold them.',
+                 $s, ['source_file' => $items[$k]['file']]);
+        } elseif ($dr && $calcRooms['total'] > 0) {
             if ($dr['capacity'] < $need && array_sum($dr['types']) !== $dr['total'] && $dr['total'] >= $calcRooms['total']) {
                 // Some room types not readable (Gold Zanzibar "DGV", counted as 2 guests) and as many rooms as the Calc:
                 // warning, not blocking (Roberto, 8 Dec 2026) — check the triple / extra bed is on the booking.
@@ -2327,6 +2445,7 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
             if (isset($extraKeys[$xk])) continue;
             $useItem($xk, $i); $extraKeys[$xk] = $xk;
         }
+        foreach (bg_stay_levies($items, $k, $di, $do) as $xk) { $useItem($xk, $i); $levyKeys[$xk] = $xk; }
         if ($cm !== null && $dm !== null && $dm < $cm) {
             $low = $dm <= 1 || $cm - $dm >= 2;   // FB on the Calc with HB booked can be fine; BB / RO never
             $add($low ? 'stay_meal_plan' : 'meal_plan_note', $s['name'] . ': ' . $ds['meal_plan'] . ' booked, the Calc says ' . bg_meal_label($cm) . '.', $s, ['source_file' => $items[$k]['file']]);
@@ -2367,6 +2486,7 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
         $stayGroups[$gk]['name'] = $nm;
         foreach ($named as $k) $stayGroups[$gk]['items'][$k] = $k;
         foreach ($extraKeys as $k) $stayGroups[$gk]['items'][$k] = $k;
+        foreach ($levyKeys as $k) $stayGroups[$gk]['levies'][$k] = $k;
         $stayGroups[$gk]['svcs'][] = $i;
     }
 }
@@ -2426,6 +2546,25 @@ function bg_stay_extras(array $items, int $k, ?string $in, ?string $out): array 
         if ($d === '' || !preg_match('/dinner|lunch|half[\s-]*board|full[\s-]*board|\b(hb|fb)\b|supplement|surcharge/i', $d)) continue;
         if (preg_match('/bush|sundowner|picnic|concession|park|conservation|levy|tax|vat\b|visa|permit/i', $d)) continue;
         $sd = bg_date($ds['service_date'] ?? null) ?? bg_date($ds['check_in'] ?? null);
+        if ($sd && $in && $out && ($sd < $in || $sd > $out)) continue;
+        $keys[] = $j;
+    }
+    return $keys;
+}
+
+/**
+ * The 1 % infrastructure tax / tourism levy billed on its own line of stay item $k's document: small (up to 5 % of the
+ * room amount), never park, concession, WMA fees or VAT. Item keys not yet used.
+ */
+function bg_stay_levies(array $items, int $k, ?string $in, ?string $out): array {
+    $file = $items[$k]['file']; $room = bg_net($items[$k]['ds']); $keys = [];
+    if (!$room) return [];
+    foreach ($items as $j => $it) {
+        if ($j === $k || $it['file'] !== $file || !empty($it['used']) || ($it['ds']['type'] ?? '') !== 'other') continue;
+        $d = (string)($it['ds']['description'] ?? ''); $n = bg_net($it['ds']);
+        if (!preg_match('/\blevy\b|infrastructure|tourism.{0,12}tax|\b1\s?%/i', $d) || preg_match('/concession|park|conservation|crater|wma|\bvat\b/i', $d)) continue;
+        if ($n === null || $n <= 0 || $n > $room * 0.05) continue;
+        $sd = bg_date($it['ds']['service_date'] ?? null) ?? bg_date($it['ds']['check_in'] ?? null);
         if ($sd && $in && $out && ($sd < $in || $sd > $out)) continue;
         $keys[] = $j;
     }

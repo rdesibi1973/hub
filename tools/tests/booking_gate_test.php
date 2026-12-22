@@ -622,6 +622,67 @@ $rv = iti_final_calc_review(['pax' => ['adults' => 2, 'teen' => 0, 'child' => 0]
                              'start_date' => '2027-01-15', 'days' => [['date' => '2027-01-15']], 'skipped_rows' => [$lost]]);
 $t('ITI review: lodge + J cost with no date → still an error', (bool)array_filter($rv['errors'], fn($e) => strpos($e, 'Row 23') === 0), $rv['errors']);
 
+// ── Di Mattia (request 3589, 22 Dec 2026): false blocks of a right booking ──
+$dmDay = $day(24, '2027-08-07', 'Oldeani-Arusha-ARK-ZNZ', 'Gold Zanzibar - own arrangement', ['activity_desc' => 'ZNZ transfers Gold: arrival 07/08 + departure 19/08 (60+60)', 'act_cost' => 120.0]);
+$dmTr = bc_services(['days' => [$day(23, '2027-08-06', 'Crater-Oldeani', 'Oldeani Mountain Lodge FB'), $dmDay]]);
+$dmTr = array_values(array_filter($dmTr, fn($s) => $s['type'] !== 'accommodation'));
+$t('transfer cell with two legs → two transfers, each on its date', array_map(fn($s) => $s['type'] . '|' . $s['date'], $dmTr) === ['transfer|2027-08-07', 'transfer|2027-08-19']
+   && $dmTr[1]['text'] === 'ZNZ transfers Gold: departure 19/08 (60+60)', $dmTr);
+$t('leg: next year, wrong date, flight, not a leg', bc_transfer_leg('ZNZ transfer', 'return 03/01', '2027-12-28')['date'] === '2028-01-03'
+   && bc_transfer_leg('ZNZ transfer', 'departure 01/02', '2027-08-07')['date'] === '2027-08-07' && bc_transfer_leg('ZNZ transfer', 'return flight', '2027-08-07') === null
+   && bc_transfer_leg('ZNZ transfer', 'Spice tour', '2027-08-07') === null);
+$dmRooms = 'Gran Melia 1 interconnected Deluxe (King + Twin); Treetops 1 Tree House; Kilimamoja and Oldeani 1 DBL + 1 TWIN; Orangi quadrupla';
+$dmNames = ['Gran Melia Arusha HB (2 Deluxe City View dbl)', 'Elewana Tarangire Treetops FB (778 pp + WMA 59)', 'Lake Manyara Kilimamoja Lodge FB', 'Serengeti Orangi River Luxury Lodge AI',
+            'Ngorongoro Oldeani Mountain Lodge FB (317 pp + 1% levy)'];
+$dmR = array_map(fn($n) => bg_rooms_for_stay($dmRooms, $n, $dmNames)['types'], $dmNames);
+$t('rooms read lodge by lodge', $dmR === [[], [], ['dbl' => 1, 'twn' => 1], ['fam' => 1], ['dbl' => 1, 'twn' => 1]], $dmR);
+$t('a room list naming no lodge is read whole', bg_rooms_for_stay('1 DBL; 1 TWN', 'Marera', ['Marera'])['total'] === 2 && bg_rooms_for_stay('1 DBL + 2 TWN', 'Marera', ['Marera'])['total'] === 3);
+$t('room as written in the Calc, count included', bg_rooms_as_calc('Treetops 1 Tree House', [['type' => 'Tree House', 'count' => 1]])
+   && !bg_rooms_as_calc('Treetops 2 Tree House', [['type' => 'Tree House', 'count' => 1]]) && !bg_rooms_as_calc('Treetops 1 Tree House', [['type' => 'Safari Tent', 'count' => 1]]));
+$g = fn($dob) => ['name' => 'x', 'dob' => $dob];
+$t('ages from the guest list', bg_guest_ages(['start_date' => '2027-07-31', 'guests' => [$g('1970-01-01'), $g('1972-01-01'), $g('2014-01-01'), $g('2018-01-01')]]) === ['adults' => 2, 'teen' => 1, 'child' => 1]
+   && bg_guest_ages(['start_date' => '2027-07-31', 'guests' => [$g('1970-01-01'), $g(null)]]) === null);
+$dmSnap = fn(array $over = [], $today = '2026-12-22') => ['today' => $today, 'folder' => '/001_Safari/07_31JUL_X(Y-Z)_START31JUL_MIDT07AUG_END19AUG2027_PROGRESS'] + $snap(array_merge([
+        $stay($dmNames[0], '2027-07-31', '2027-08-01', 1, 968.20), $stay($dmNames[1], '2027-08-01', '2027-08-02', 1, 3348.0), $stay($dmNames[2], '2027-08-02', '2027-08-03', 1, 1152.0),
+    ], $dmTr), $over + ['pax' => ['adults' => 4, 'teen' => 0, 'child' => 0], 'pax_text' => '4 adults', 'guest_ages' => ['adults' => 2, 'teen' => 1, 'child' => 1], 'room_config' => $dmRooms,
+                        'start_date' => '2027-07-31', 'end_date' => '2027-08-07']);
+$kids = ['adults' => 2, 'children' => 2];
+$dmX = fn($desc, $amt) => $dsStay('Gran Melia Arusha', null, null, ['type' => 'other', 'rooms' => [], 'adults' => null, 'service_date' => '2027-07-31', 'description' => $desc, 'amount_total' => $amt]);
+$dmTrf = fn($d) => $dsStay('Iddi Zanzibar', null, null, ['type' => 'transfer', 'property' => null, 'rooms' => [], 'status' => 'noted', 'adults' => 4, 'service_date' => $d]);
+$dmDocs = fn($gm = 900) => [
+    $doc('invoices/Gran Melia.pdf', [$dsStay('Gran Melia Arusha', '2027-07-31', '2027-08-01', ['adults' => 4, 'meal_plan' => 'Bed Breakfast Basis', 'amount_total' => $gm,
+             'rooms' => [['type' => 'Interconnected Deluxe City View Room / with a Kingsize & Twin bed', 'count' => 1]]]),
+         $dmX('Tanzania infrastructure Tax 1% of room rate per day', 7.26), $dmX('Dinner Supplement', 140)], []),
+    $doc('invoices/Elewana.pdf', [$kids + $dsStay('Tarangire Treetops', '2027-08-01', '2027-08-02', ['rooms' => [['type' => 'Tree House', 'count' => 1]], 'status' => 'provisional', 'expiry_date' => '2026-12-20', 'amount_total' => 1945])], []),
+    $doc('invoices/Wellworth.pdf', [$kids + $dsStay('Lake Manyara Kilimamoja Lodge', '2027-08-02', '2027-08-03', ['rooms' => [['type' => 'Twin', 'count' => 1], ['type' => 'Double', 'count' => 1]], 'amount_total' => 1190.80])], []),
+    $doc('bookings/Iddi.eml', [$dmTrf('2027-08-07'), $dmTrf('2027-08-19')], []),
+];
+$dmF = fn(array $res, string $issue) => implode(' | ', array_column(array_filter($res['findings'], fn($f) => $f['issue'] === $issue), 'text'));
+$res = bg_evaluate($dmSnap(), $dmDocs());
+$blk = array_values(array_filter($issues($res), fn($x) => substr($x, -1) === '!'));
+$t('Di Mattia: only the real over-costs block (Gran Melia, Kilimamoja alone)', $blk === ['invoice_mismatch!', 'invoice_mismatch!'], [$issues($res), array_column($res['findings'], 'text')]);
+$t('Di Mattia: amount with the 1% tax', strpos($dmF($res, 'invoice_mismatch'), 'Invoice 1,047.26 vs quoted 968.20 (+79.06, tax / levy 7.26 included)') !== false, $dmF($res, 'invoice_mismatch'));
+$t('Di Mattia: no family-room / rooms / pax warning, return transfer matched', !array_intersect(['rooms_note', 'rooms_unread', 'stay_pax_note', 'doc_unmatched', 'transfer_missing'], $issues($res)), $issues($res));
+$t('Di Mattia: expired hold says so', strpos($dmF($res, 'booking_provisional'), 'EXPIRED on 20 Dec') !== false, $dmF($res, 'booking_provisional'));
+$t('hold not expired: as before', strpos($dmF(bg_evaluate($dmSnap([], '2026-12-20'), $dmDocs()), 'booking_provisional'), 'still provisional (expires 20 Dec)') !== false);
+$t('over only for the levy → note, no block', strpos($dmF(bg_evaluate($dmSnap(), $dmDocs(825)), 'invoice_mismatch'), 'quoted 968.20') === false);
+$t('no ages in the Calc: 2 children vs 4 adults still blocks', in_array('stay_pax!', $issues(bg_evaluate($dmSnap(['guest_ages' => null]), $dmDocs())), true));
+$t('ages say 4 adults: 2 children booked still blocks', in_array('stay_pax!', $issues(bg_evaluate($dmSnap(['guest_ages' => ['adults' => 4, 'teen' => 0, 'child' => 0]]), $dmDocs())), true));
+$late = $dmDocs(); $late[] = $doc('bookings/other.eml', [$dmTrf('2027-09-15')], []);
+$t('a document after the folder END still blocks', in_array('wrong_document!', $issues(bg_evaluate($dmSnap(), $late)), true));
+$dmTent = $dmDocs(); $dmTent[1]['data']['services'][0]['rooms'] = [['type' => 'Safari Tent', 'count' => 1]];
+$t('another unreadable room than the Calc\'s → warning', in_array('rooms_unread', $issues(bg_evaluate($dmSnap(), $dmTent)), true));
+// A/R written as one transfer, return on the same confirmation.
+$ar = $dmSnap(); $ar['services'] = [['type' => 'transfer', 'date' => '2027-08-07', 'text' => 'ZNZ airport transfers A/R (60+60)', 'route' => 'ARK-ZNZ', 'rows' => [24]]];
+$t('A/R transfer: return leg accepted', $issues(bg_evaluate($ar, [$dmDocs()[3]])) === [], $issues(bg_evaluate($ar, [$dmDocs()[3]])));
+// Unpaid pro-forma: the time limit.
+$lim = fn($today, $l = '2026-12-25 10:28') => bg_evaluate(['today' => $today] + $snap([$flightSvc]), [$doc('invoices/FL.pdf', [['payment_time_limit' => $l] + $dsFlight('ARK', 'ZNZ', 450, 'confirmed')])]);
+$res = $lim('2026-12-22');
+$t('flight to pay by the limit → warning, passed', $res['passed'] && $issues($res) === ['flight_unpaid'] && strpos($res['findings'][0]['text'], '25 Dec 10:28') !== false, $res['findings']);
+$t('limit as dd/mm/yyyy', $issues($lim('2026-12-22', '25/12/2026 10:28')) === ['flight_unpaid']);
+$res = $lim('2026-12-27');
+$t('limit past → note only', $issues($res) === [] && strpos(implode(' ', $res['services'][0]['notes']), 'is past') !== false, $res['services'][0]['notes']);
+
 // ── Extraction schema: the API accepts at most 16 union-typed (nullable) parameters ──
 $unions = 0;
 $walk = function ($n) use (&$walk, &$unions) {
