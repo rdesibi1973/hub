@@ -20,6 +20,12 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-22 — Travel info mail: only one of NIC / ZIC
+
+- Safari + Zanzibar trips: the mail asked for both insurances; only one is needed, that of the first point of entry (mainland
+  Tanzania → NIC, Zanzibar → ZIC), as in the insurance PDF and the Jambo guides. In it / en / fr / es, with both official portals.
+- Test in `tools/tests/predeparture_map_test.php`.
+
 ## 2026-12-22 — Travel info mail: map of the northern Tanzania parks
 
 - The pre-departure mail links the map (`TanzaniaMap-compressed.pdf`) after the Jambo guide, in it / en / fr / es, when the trip

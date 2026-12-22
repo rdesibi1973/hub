@@ -238,6 +238,9 @@ function predep_texts(string $lang): array {
             'h_ins'   => 'Assicurazioni obbligatorie:',
             'nic'     => 'Tanzania: assicurazione obbligatoria NIC, USD 44 per persona (in vigore dal 1° ottobre 2026), da acquistare prima della partenza o all\'arrivo. Non sostituisce la vostra assicurazione di viaggio;',
             'zic'     => 'Zanzibar: assicurazione obbligatoria ZIC, USD 44 per persona, da acquistare prima dell\'arrivo su %s, anche se avete già un\'assicurazione di viaggio;',
+            'ins_one' => 'ne basta una sola, valida sia per la Tanzania continentale sia per Zanzibar, USD 44 per adulto; dipende da dove arrivate per primo. Non sostituisce la vostra assicurazione di viaggio;',
+            'ins_nic1'=> 'se arrivate prima nella Tanzania continentale (Kilimanjaro, Arusha, Dar es Salaam): la NIC, su %s, valida anche per Zanzibar;',
+            'ins_zic1'=> 'se arrivate prima a Zanzibar: la ZIC, su %s, valida anche per il safari;',
             'ins_pdf' => 'tutti i dettagli su NIC e ZIC in questo documento: %s',
             'ins_ke'  => 'Kenya: assicurazione sanitaria obbligatoria, USD 44 per persona (bambini inclusi) più le commissioni del portale, da acquistare sul portale governativo insieme all\'eTA (%s). Non c\'è un documento di polizza: conservate il riferimento e la schermata con lo stato "Valid".',
             'h_health'=> 'Modulo sanitario (Ebola):',
@@ -269,6 +272,9 @@ function predep_texts(string $lang): array {
             'h_ins'   => 'Mandatory insurance:',
             'nic'     => 'Tanzania: NIC mandatory insurance, USD 44 per person (in force since 1 October 2026), to buy before travelling or on arrival. It does not replace your own travel insurance;',
             'zic'     => 'Zanzibar: ZIC mandatory insurance, USD 44 per person, to buy before arrival on %s, even if you already have travel insurance;',
+            'ins_one' => 'you need only one, valid for both mainland Tanzania and Zanzibar, USD 44 per adult; it depends on where you arrive first. It does not replace your own travel insurance;',
+            'ins_nic1'=> 'if you arrive in mainland Tanzania first (Kilimanjaro, Arusha, Dar es Salaam): the NIC, on %s, also valid for Zanzibar;',
+            'ins_zic1'=> 'if you arrive in Zanzibar first: the ZIC, on %s, also valid for the safari;',
             'ins_pdf' => 'all the details on NIC and ZIC in this document: %s',
             'ins_ke'  => 'Kenya: mandatory Kenya health insurance, USD 44 per person (children included) plus portal fees, bought only on the government portal together with the eTA (%s). There is no policy document: keep the reference and the screenshot showing "Valid".',
             'h_health'=> 'Health declaration (Ebola):',
@@ -300,6 +306,9 @@ function predep_texts(string $lang): array {
             'h_ins'   => 'Assurances obligatoires :',
             'nic'     => 'Tanzanie : assurance obligatoire NIC, USD 44 par personne (en vigueur depuis le 1er octobre 2026), à acheter avant le départ ou à l\'arrivée. Elle ne remplace pas votre assurance voyage ;',
             'zic'     => 'Zanzibar : assurance obligatoire ZIC, USD 44 par personne, à acheter avant l\'arrivée sur %s, même si vous avez déjà une assurance voyage ;',
+            'ins_one' => 'une seule suffit, valable pour la Tanzanie continentale et pour Zanzibar, USD 44 par adulte ; elle dépend de votre premier point d\'arrivée. Elle ne remplace pas votre assurance voyage ;',
+            'ins_nic1'=> 'si vous arrivez d\'abord en Tanzanie continentale (Kilimandjaro, Arusha, Dar es Salaam) : la NIC, sur %s, valable aussi pour Zanzibar ;',
+            'ins_zic1'=> 'si vous arrivez d\'abord à Zanzibar : la ZIC, sur %s, valable aussi pour le safari ;',
             'ins_pdf' => 'tous les détails sur NIC et ZIC dans ce document : %s',
             'ins_ke'  => 'Kenya : assurance santé obligatoire, USD 44 par personne (enfants compris) plus les frais du portail, à acheter uniquement sur le portail du gouvernement avec l\'eTA (%s). Il n\'y a pas de document de police : gardez la référence et la capture d\'écran avec le statut « Valid ».',
             'h_health'=> 'Formulaire sanitaire (Ebola) :',
@@ -331,6 +340,9 @@ function predep_texts(string $lang): array {
             'h_ins'   => 'Seguros obligatorios:',
             'nic'     => 'Tanzania: seguro obligatorio NIC, USD 44 por persona (vigente desde el 1 de octubre de 2026), que se compra antes del viaje o a la llegada. No sustituye vuestro seguro de viaje;',
             'zic'     => 'Zanzíbar: seguro obligatorio ZIC, USD 44 por persona, que se compra antes de la llegada en %s, aunque ya tengáis seguro de viaje;',
+            'ins_one' => 'basta con uno solo, válido tanto para la Tanzania continental como para Zanzíbar, USD 44 por adulto; depende de dónde lleguéis primero. No sustituye vuestro seguro de viaje;',
+            'ins_nic1'=> 'si llegáis primero a la Tanzania continental (Kilimanjaro, Arusha, Dar es Salaam): el NIC, en %s, válido también para Zanzíbar;',
+            'ins_zic1'=> 'si llegáis primero a Zanzíbar: el ZIC, en %s, válido también para el safari;',
             'ins_pdf' => 'todos los detalles sobre NIC y ZIC en este documento: %s',
             'ins_ke'  => 'Kenia: seguro médico obligatorio, USD 44 por persona (niños incluidos) más las comisiones del portal, que se compra solo en el portal del gobierno junto con la eTA (%s). No hay documento de póliza: guardad la referencia y la captura de pantalla con el estado "Valid".',
             'h_health'=> 'Formulario sanitario (ébola):',
@@ -376,8 +388,12 @@ function predep_build(array $req, string $lang, array $countries, ?string $start
     $sections['h_docs'] = $docs;
 
     $ins = [];
-    if ($tz)  $ins[] = $e($t['nic']);
-    if ($znz) $ins[] = $L('zic', 'https://visitzanzibar.go.tz');
+    if ($tz && $znz) {   // only one is needed: the one of the first point of entry (Roberto, 22 Dec 2026)
+        $ins[] = $e($t['ins_one']);
+        $ins[] = $L('ins_nic1', 'https://inbound.nicinsurance.co.tz');
+        $ins[] = $L('ins_zic1', 'https://visitzanzibar.go.tz');
+    } elseif ($tz) $ins[] = $e($t['nic']);
+    elseif ($znz)  $ins[] = $L('zic', 'https://visitzanzibar.go.tz');
     if (($tz || $znz) && ($u = predep_doc_url('Insurance Tanzania & Zanzibar (NIC / ZIC)', $lang)) !== '') $ins[] = $L('ins_pdf', $u, 'NIC / ZIC (PDF)');
     if ($ke)  $ins[] = $L('ins_ke', 'https://www.etakenya.go.ke');
     $sections['h_ins'] = $ins;

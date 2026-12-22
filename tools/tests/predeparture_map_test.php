@@ -22,5 +22,17 @@ foreach ($labels as $lang => $label) {
         if ($want) $t($lang . ' ' . implode('+', $countries) . ': after the Jambo guide', strpos($body, 'Jambo (PDF)') < strpos($body, $url));
     }
 }
+// NIC / ZIC: safari + Zanzibar needs only one (first point of entry), never both as mandatory
+foreach (array_keys($labels) as $lang) {
+    $x = predep_texts($lang); $h = fn(string $k): string => htmlspecialchars(strtok($x[$k], '%'), ENT_QUOTES);
+    foreach ($cases as [$countries, $_]) {
+        $body = predep_build($req, $lang, $countries, '2027-01-15')['body'];
+        $tz = in_array('tz', $countries, true); $znz = in_array('znz', $countries, true);
+        $t($lang . ' ' . implode('+', $countries) . ': NIC / ZIC',
+           str_contains($body, $h('ins_one')) === ($tz && $znz) && str_contains($body, $h('ins_nic1')) === ($tz && $znz)
+           && str_contains($body, $h('ins_zic1')) === ($tz && $znz)
+           && str_contains($body, $h('nic')) === ($tz && !$znz) && str_contains($body, $h('zic')) === ($znz && !$tz));
+    }
+}
 echo $fail ? "\n$fail FAILED\n" : "\nAll ok\n";
 exit($fail ? 1 : 0);
