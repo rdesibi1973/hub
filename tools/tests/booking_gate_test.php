@@ -222,6 +222,33 @@ $ffAll[0] = ['check_out' => '2026-12-20', 'nights' => 1] + $ffAll[0];
 $res = bg_evaluate($snap([$ffAll[0]], $ffCalc), $ffSv(2));
 $t('2 of 6 booked, Calc does not say "only" → stay_pax blocking', in_array('stay_pax!', $issues($res), true), $issues($res));
 
+// Tour leaders alone the night before (Davide Rossi, request 2838, 22 Dec 2026): 3 paying + 2 TL, "(1 DBL BB - 2 TL)".
+$t('TL-only night wording', bc_tl_only_pax('JRO', 'Moyoni Airport (1 DBL BB - 2 TL)', 2) === 2 && bc_tl_only_pax('JRO Kili-KIA Lodge (TL pre-night)', 'KIA Lodge', 2) === 2
+   && bc_tl_only_pax('Arusha', 'Arusha Explorers (TL only)', 1) === 1 && bc_tl_only_pax('Arusha, only 1 TL', 'Arusha Explorers', 2) === 1
+   && bc_tl_only_pax('Arusha', 'Arusha Explorers (1 SGL - 1 TL)', 1) === 1);
+$t('whole group with its TL → not a TL-only night', bc_tl_only_pax('Arusha', 'Arusha Explorers (3 DBL - 1 TL)', 1) === null
+   && bc_tl_only_pax('Arusha', 'Arusha Explorers (3 DBL + 1 SGL TL)', 1) === null && bc_tl_only_pax('6 pax + 1 TL only BB', 'Arusha Explorers', 1) === null
+   && bc_tl_only_pax('Arusha', 'Arusha Explorers HB - Smith Mambo dbl, Monique TL room', 1) === null
+   && bc_tl_only_pax('JRO', 'Moyoni Airport (1 DBL BB - 2 TL)', 0) === null && bc_tl_only_pax('JRO', 'Moyoni (2 DBL - 4 TL)', 2) === null);
+$tlCalc = fn($ad, $ch) => ['pax' => ['adults' => $ad, 'teen' => 0, 'child' => $ch, 'tl' => 2], 'room_config' => 'triple room with double and single bed + 1 double room for the TLs',
+                           'start_date' => '2026-12-29', 'end_date' => '2026-12-31', 'skipped_rows' => []];
+$tlDays = fn($txt) => ['days' => [$day(17, '2026-12-29', 'JRO', $txt, ['stay_cost' => 171.0]), $day(18, '2026-12-30', 'JRO', 'Moyoni Airport', ['stay_cost' => 300.0]),
+                                  $day(19, '2026-12-31', 'Departure', '')]];
+$tlDoc = fn($ad1, $amt1) => [$doc('invoices/Moyoni.pdf', [
+    $dsStay('Moyoni Airport', '2026-12-29', '2026-12-30', ['adults' => $ad1, 'rooms' => [['type' => 'Double', 'count' => 1]], 'net_amount' => $amt1]),
+    $dsStay('Moyoni Airport', '2026-12-30', '2026-12-31', ['adults' => 4, 'children' => 1, 'net_amount' => 351.61, 'rooms' => [['type' => 'Triple', 'count' => 1], ['type' => 'Double', 'count' => 1]]])])];
+$tlRun = function ($txt, $ad, $ch, $docs) use ($tlCalc, $tlDays, $snap) { $c = $tlCalc($ad, $ch); return bg_evaluate($snap(bc_services($c + $tlDays($txt)), $c), $docs); };
+$res = $tlRun('Moyoni Airport (1 DBL BB - 2 TL)', 2, 1, $tlDoc(2, 169.29));
+$t('2 TL the day before → passed', $res['passed'], $issues($res));
+$t('TL-only night: no TL share on its cost', strpos(json_encode($res['services']), 'TL-only night 171') !== false, $res['services']);
+$t('… also with 2 paying pax + 2 TL', $tlRun('Moyoni Airport (1 DBL BB - 2 TL)', 2, 0, [$tlDoc(2, 169.29)[0]])['services'][0]['status'] === 'OK');
+$res = $tlRun('Moyoni Airport (1 DBL BB - 2 TL)', 2, 1, $tlDoc(1, 169.29));
+$t('2 TL the day before, 1 pax booked → still noted', (bool)array_intersect(['stay_pax!', 'stay_pax_note'], $issues($res)), $issues($res));
+$res = $tlRun('Moyoni Airport BB', 2, 1, $tlDoc(2, 169.29));
+$t('no TL words → stay_pax blocking', in_array('stay_pax!', $issues($res), true), $issues($res));
+$res = $tlRun('Moyoni Airport (1 DBL BB - 2 TL)', 2, 1, $tlDoc(2, 400.0));
+$t('invoice over the Calc with a TL-only night → invoice_mismatch', in_array('invoice_mismatch!', $issues($res), true), $issues($res));
+
 $base = [$stay('Tarangire Treetops', '2027-01-15', '2027-01-17', 2, 1000.0), $flightSvc,
          ['type' => 'transfer', 'date' => '2027-01-18', 'text' => 'Transfer ZNZ airport - Nungwi', 'route' => 'ZNZ', 'rows' => [20]]];
 $tt = fn($over = []) => $doc('invoices/Treetops.pdf', [$dsStay('Tarangire Treetops', '2027-01-15', '2027-01-17', $over + ['net_amount' => 1000])]);

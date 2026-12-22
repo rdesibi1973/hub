@@ -63,12 +63,43 @@ function bc_part_pax(string $label, string $own = ''): ?int {
 }
 
 /**
+ * Nights of the tour leaders only (Davide Rossi, request 2838, 22 Dec 2026: "Moyoni Airport (1 DBL BB - 2 TL)", day "TL
+ * pre-night"). $tl = the Calc's TLs (pax.tl); 0 = never. Words: "TL pre-night" / "TL extra night" / "TL only" / "only 2 TL" in the
+ * hotel or PARK/OVERNIGHT text, or a bracket "(<rooms> - N TL)" whose rooms hold exactly N: "(3 DBL - 1 TL)" is the whole
+ * group with its TL, "+ 1 TL" too. -> how many TLs, null = not a TL-only night.
+ */
+function bc_tl_only_pax(string $label, string $hotel, int $tl): ?int {
+    if ($tl <= 0) return null;
+    $who = '(?:TLs?|tour\s*leaders?)';
+    foreach ([$hotel, $label] as $t) {
+        if (preg_match('/(?:(?<![\d+])(\d{1,2})\s*)?\b' . $who . '\s*(?:(?:pre|post|extra)[\s-]*nights?|only|solo)\b/iu', $t, $m)
+            || preg_match('/\b(?:only|solo)\s+(?:the\s+)?(?:(\d{1,2})\s*)?' . $who . '\b/iu', $t, $m)) {
+            // "15 pax + TL only …" is still the whole group.
+            if (preg_match('/\+\s*(?:\d{1,2}\s*)?' . $who . '\b/iu', $t)) continue;
+            $n = ($m[1] ?? '') !== '' ? (int)$m[1] : $tl;
+            return ($n >= 1 && $n <= $tl) ? $n : null;
+        }
+    }
+    if (preg_match('/\(([^()]*?)\s*[-–:]\s*(\d{1,2})\s*' . $who . '\s*\)/iu', $hotel, $m)) {
+        $n = (int)$m[2]; $beds = 0;
+        preg_match_all('/(\d{1,2})\s*(?:x\s*)?(sgl|single|dbl|double|twn|twin|tpl|triple)/i', $m[1], $rooms, PREG_SET_ORDER);
+        foreach ($rooms as $r) {
+            $k = strtolower($r[2]);
+            $beds += (int)$r[1] * (in_array($k, ['sgl', 'single'], true) ? 1 : (in_array($k, ['tpl', 'triple'], true) ? 3 : 2));
+        }
+        if ($n >= 1 && $n <= $tl && $beds === $n) return $n;
+    }
+    return null;
+}
+
+/**
  * Calc data (calc_read_file()) → services, in date order. Each service:
  *   accommodation: name, check_in, check_out, nights, own (Orangi Collection → ResRequest),
  *                  calc_invoice (INVOICE cells of the block), calc_checked (CHECKED cells), rows
  *   flight:        date, route (PARK/OVERNIGHT label), cost (flight cost column)
  *   transfer / activity: date, text (one ACTIVITY DESC item), route
  *   part_pax on a stay / activity: only these pax (bc_part_pax()); nights with other pax are another stay
+ *   part_tl on a stay:  true = those pax are the tour leaders alone (bc_tl_only_pax())
  * An INVOICE cell sits on the first row of a block; one supplier invoice may cover
  * several services (e.g. "ARUSHA, MARERA & KIFARU - SV").
  */
@@ -89,6 +120,8 @@ function bc_services(array $calc): array {
         $hotel = trim($d['hotel_text']);
         $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !preg_match(BC_OWN_ARRANGEMENT, $hotel);
         $part = $isStay ? bc_part_pax((string)$d['label'], $hotel) : null;
+        $tlOnly = $isStay ? bc_tl_only_pax((string)$d['label'], $hotel, (int)($calc['pax']['tl'] ?? 0)) : null;
+        if ($part === null) $part = $tlOnly;
         $key = $isStay ? bc_key($hotel) . '|' . $part : '';
         if ($stay !== null && $key !== $stay['key']) $close();
         if ($isStay) {
@@ -97,6 +130,7 @@ function bc_services(array $calc): array {
                          'own' => (bool)preg_match(BC_OWN_LODGES, $hotel), 'calc_invoice' => [], 'calc_checked' => [],
                          'rows' => [], 'cost' => null, 'key' => $key, 'last' => null];
                 if ($part !== null) $stay['part_pax'] = $part;
+                if ($tlOnly !== null && $part === $tlOnly) $stay['part_tl'] = true;
             }
             $stay['nights']++;
             $stay['last']   = $d['date'];

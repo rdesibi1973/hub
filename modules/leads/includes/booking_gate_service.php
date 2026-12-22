@@ -1788,9 +1788,10 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
     // "John & Esther only (2 pax)"; bc_part_pax()): that service is checked against those pax, not the whole party.
     if (empty($snap['group'])) foreach ($svcs as $si => $s) {
         $n = (int)($s['part_pax'] ?? 0);
-        if ($n <= 0 || $n >= $totalPax) continue;
+        $tlOnly = !empty($s['part_tl']);   // the tour leaders alone (bc_tl_only_pax()): also with as many TLs as paying pax
+        if ($n <= 0 || $n >= ($tlOnly ? $pp['guests'] : $totalPax)) continue;
         $svcs[$si]['_pp'] = ['paying' => $n, 'tl' => 0, 'guests' => $n, 'jeeps' => $pp['jeeps'], 'minors' => 99, 'hdr_kids' => 0];
-        $svcs[$si]['notes'][] = 'Only ' . $n . ' of ' . bg_pax_text($pp) . ' pax for this service (Calc).';
+        $svcs[$si]['notes'][] = $tlOnly ? 'Only the ' . $n . ' TL for this service (Calc).' : 'Only ' . $n . ' of ' . bg_pax_text($pp) . ' pax for this service (Calc).';
     }
     $say = function (array $ds): string {
         $p = [];
@@ -1965,7 +1966,15 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
             $add('invoice_mismatch', 'Ngorongoro (NCA) tented camp invoice without the concession fee: ask ' . $g['name'] . ' to put it on the invoice.', $first, ['supplier' => $g['name']]);
             continue;
         }
-        [$cmp, $tol, $quoted] = bg_tl_cost($cost, $pp);
+        // A night of the TLs alone is already their whole cost: no TL share on top of it.
+        $tlCost = 0.0;
+        foreach ($g['svcs'] as $si) if (!empty($svcs[$si]['part_tl'])) $tlCost += (float)$svcs[$si]['cost'];
+        [$cmp, $tol, $quoted] = bg_tl_cost($cost - $tlCost, $pp);
+        if ($tlCost > 0) {
+            $cmp += $tlCost;
+            $tol = max($tol, BG_TOLERANCE);
+            $quoted = $cost - $tlCost > 0 ? $quoted . ' + TL-only night ' . bg_money($tlCost) . ' = ' . bg_money($cmp) : bg_money($cmp);
+        }
         $diff = $net - $cmp;
         // 1 % tax / levy on its own line (Gran Melia, Di Mattia 22 Dec 2026: 900 + 140 + 7.26): in the amount shown, but alone it
         // never blocks — many Calcs do not carry it.
