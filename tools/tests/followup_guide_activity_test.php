@@ -9,6 +9,7 @@ $cases = [
     [['Materuni waterfalls & coffee tour not booked.', '', ''], true],
     [['Maasai boma visit: no confirmation in invoices/.', '', 'other'], true],
     [['Hadzabe bushmen hunting at Lake Eyasi: book it.', '', ''], true],
+    [['No document in invoices/ for Kili climbing on 8 Feb: book it and save the confirmation.', 'Kili climbing', 'activity'], true],
     // kept: a stay, transfer, flight or money in those places, or another activity
     [['Kisima Ngeda (Lake Eyasi) still provisional.', '', ''], false],
     [['Transfer Mto wa Mbu → Arusha airport not confirmed.', '', ''], false],

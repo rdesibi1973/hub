@@ -12,5 +12,16 @@
  * the item ("Visit Iraqw boma", "Materuni waterfalls & coffee", "Shanga e poi vanno al Tarangire"); transfers are
  * excepted by the callers. Mara day trip (Roberto, 26 Nov 2026, GRP: "non c'è prenotazione, li porterà la nostra guida"):
  * a game drive with our own jeep and guide, nothing to book ("Mara (river) day trip" only — "Mara" alone may be a camp).
+ * Kilimanjaro / Meru climb (Roberto, 22 Dec 2026: "Kili climbing", "Kilimanjaro Trekking", "Marangu trek 2 pax"): nothing
+ * to book, like the camps on the route (BC_TREK_CAMP).
  */
-const BC_GUIDE_ACTIVITY = '/\b(town tour|city tour|lunch in (\w+ )?town|town lunch|iraq[wk]|maa?sai|mto ?wa ?mbu|materuni|eyasi|hadza(be)?|datoga|natron|napur[ou]|duluti|shanga|coffee (plantation|farm|tour|estate)s?|mara (river )?day[ -]?trip)\b/i';
+const BC_GUIDE_ACTIVITY = '/\b(town tour|city tour|lunch in (\w+ )?town|town lunch|iraq[wk]|maa?sai|mto ?wa ?mbu|materuni|eyasi|hadza(be)?|datoga|natron|napur[ou]|duluti|shanga|coffee (plantation|farm|tour|estate)s?|mara (river )?day[ -]?trip|(kili(manjaro)?|meru|machame|marangu|lemosho|rongai|umbwe)( route)? (climb(ing)?|trek(king)?)|(climb(ing)?|trek(king)?) (of |to |the |on |mt\.? ?|mount )*(kili(manjaro)?|meru))\b/i';
+
+/**
+ * Camps and huts on the Kilimanjaro / Meru routes (Calc HOTEL text): not booked, no invoice or voucher (Roberto, 22 Dec 2026:
+ * "i camp del trekking non si prenotano"). Only at the start of the text and with "camp" / "hut" where the name is also a
+ * lodge's: Kibo Camp / Kibo Safari Camp (Amboseli), Kibo Palace, Marangu Hotel, Machame lodges are stays to book.
+ */
+const BC_TREK_CAMP = '/^\W*(?:(?:machame|shira(?:\s*(?:cave|plateau|[12]|one|two))?|karanga|mweka|umbwe(?:\s*cave)?|lemosho|rongai|mti\s*mkubwa|big\s*tree'
+                   . '|moir|lava\s*tower|kikelewa|kikelelwa|mawenzi(?:\s*tarn)?|(?:first|second|third)\s*cave|millennium)\s*(?:camp(?:site)?|huts?)'
+                   . '|(?:kibo|mandara|school|saddle)\s*huts?|barafu|barranco|horombo|miriakamba)\b/i';

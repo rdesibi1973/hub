@@ -31,7 +31,7 @@ const BC_OWN_LODGES = '/\b(orangi|marera|kifaru|arusha explorers?)\b/i';
 const BC_INTERNAL = '/^((\w+ )?wma( (conservation |entry )?fees?)?\s*$|emergency|medi ?vac|amref|lunch ?box|hot lunch|picnic|gates?\b|paid\b|maa?sai|olduvai|oldupai|napur[ou]|(lake )?eyasi|(cathedral )?church visit|(short )?city tour|(driver|guide)s?([ \/&-]+guides?)? acc?omm?odations?\b|ok$|-+$)|\bhampers?\b/i';
 
 // BC_GUIDE_ACTIVITY: activities organised by the safari guide (town tour, bomas, Mto wa Mbu, Materuni, Eyasi…), shared
-// with the Booking follow-up.
+// with the Booking follow-up. BC_TREK_CAMP: Kilimanjaro / Meru camps and huts, not booked.
 require_once __DIR__ . '/guide_activities.php';
 
 /** Activities run by our own lodges ("Natural Walk" = Marera Walking and Iraqw families): no supplier booking. */
@@ -119,7 +119,8 @@ function bc_services(array $calc): array {
     foreach ($days as $i => $d) {
         // Accommodation: consecutive nights with the same hotel text. The last day is departure.
         $hotel = trim($d['hotel_text']);
-        $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !preg_match(BC_OWN_ARRANGEMENT, $hotel);
+        $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !preg_match(BC_OWN_ARRANGEMENT, $hotel)
+                  && !preg_match(BC_TREK_CAMP, $hotel);   // Kilimanjaro / Meru camps and huts: not booked
         $part = $isStay ? bc_part_pax((string)$d['label'], $hotel) : null;
         $tlOnly = $isStay ? bc_tl_only_pax((string)$d['label'], $hotel, (int)($calc['pax']['tl'] ?? 0)) : null;
         if ($part === null) $part = $tlOnly;

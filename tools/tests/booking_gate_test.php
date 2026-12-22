@@ -117,6 +117,26 @@ $calc3b = ['days' => [
 ], 'skipped_rows' => []];
 $acts3b = array_values(array_filter(bc_services($calc3b), fn($s) => $s['type'] === 'activity'));
 $t('Napuru waterfalls need no booking', $acts3b === [], $acts3b);
+// Kilimanjaro / Meru camps and climb are not booked (Roberto, 22 Dec 2026); the hotel before and after is.
+$calcTk = ['days' => [
+    $day(17, '2027-02-07', 'Kili-Arusha', 'Arusha Explorers HB'),
+    $day(18, '2027-02-08', 'Machame', 'Machame Camp', ['activity_desc' => 'Kili climbing']),
+    $day(19, '2027-02-09', 'Shira', 'Shira Cave Camp'),
+    $day(20, '2027-02-10', 'Barranco', 'Barranco Camp FB'),
+    $day(21, '2027-02-11', 'Barafu', 'Barafu Camp'),
+    $day(22, '2027-02-12', 'Mweka', 'Mweka Camp'),
+    $day(23, '2027-02-13', 'Moshi', 'Kibo Palace Moshi-HB'),
+    $day(24, '2027-02-14', 'Departure', ''),
+], 'skipped_rows' => []];
+$tk = array_map(fn($s) => $s['name'] ?? $s['text'], bc_services($calcTk));
+$t('trekking camps and Kili climbing need no booking', $tk === ['Arusha Explorers HB', 'Kibo Palace Moshi-HB'], $tk);
+$tkYes = array_filter(['Karanga Camp FB', 'Shira 2 Camp', 'Mandara Hut', 'Horombo Hut', 'Kibo Hut', 'Miriakamba Hut', 'Saddle Hut', 'Third Cave Camp'], fn($h) => !preg_match(BC_TREK_CAMP, $h));
+$tkNo = array_filter(['KIBO CAMP', 'Kibo Safari Camp FB', 'Kibo Amboseli', 'Kibo Palace HB', 'Marangu Hotel in HB', 'Machame Lodge', 'Mount Meru Hotel in hb', 'Kilimamoja Lodge FB',
+                      'Ngorongoro Sanctuary Ngorongoro Crater Camp', 'Mara River Camp', 'Lake Natron Camp'], fn($h) => (bool)preg_match(BC_TREK_CAMP, $h));
+$t('trekking camp names: huts and camps yes, lodges no', !$tkYes && !$tkNo, [$tkYes, $tkNo]);
+$ckAct = fn($a) => (bool)preg_match(BC_GUIDE_ACTIVITY, $a);
+$t('climb names', $ckAct('Kilimanjaro Trekking') && $ckAct('Meru climbing') && $ckAct('Marangu trek 2 pax') && $ckAct('Climbing Mt. Meru')
+   && !$ckAct('Trekking Ol Doinyo Lengai') && !$ckAct('Gorilla trekking') && !$ckAct('Kilimanjaro helicopter flight'));
 // Guide / driver accommodation, paid by the guide on the spot (Roberto, 22 Dec 2026, Matarazzo #3529)
 $t('guide accommodation needs no booking, other activities still do', (bool)preg_match(BC_INTERNAL, 'guide accommodation TSL 2 nights')
    && (bool)preg_match(BC_INTERNAL, 'Driver/guide accomodation') && !preg_match(BC_INTERNAL, 'Guided walking safari') && !preg_match(BC_INTERNAL, 'Night drive with guide'));
