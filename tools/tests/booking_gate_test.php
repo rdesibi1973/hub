@@ -117,6 +117,8 @@ $calc3b = ['days' => [
 ], 'skipped_rows' => []];
 $acts3b = array_values(array_filter(bc_services($calc3b), fn($s) => $s['type'] === 'activity'));
 $t('Napuru waterfalls need no booking', $acts3b === [], $acts3b);
+// "Humpers" = hampers (Gaveglio, 23 Dec 2026)
+$t('hampers / Humpers need no booking', (bool)preg_match(BC_INTERNAL, 'Humpers') && (bool)preg_match(BC_INTERNAL, 'Christmas hampers') && !preg_match(BC_INTERNAL, 'Balloon safari'));
 // Kilimanjaro / Meru camps and climb are not booked (Roberto, 22 Dec 2026); the hotel before and after is.
 $calcTk = ['days' => [
     $day(17, '2027-02-07', 'Kili-Arusha', 'Arusha Explorers HB'),
@@ -462,6 +464,15 @@ $t('Rivolta: no room block, Orangi 2 × Double = warning only, no duplicate line
    !array_filter($res['findings'], fn($f) => $f['issue'] === 'stay_rooms')
    && count(array_filter($res['findings'], fn($f) => $f['issue'] === 'rooms_note' && $f['service'] === 'Orangi River')) === 1
    && count(array_filter($res['findings'], fn($f) => $f['service'] === 'River Camp' && $f['issue'] !== 'booking_provisional')) === 0, $issues($res));
+// ── Pure Tarangire "Roberto Gaveglio 4", Qty 2 (Gaveglio, 23 Dec 2026): 4 guests in 2 rooms, the old reading is read again ──
+$gvRead = fn($ad, $n) => ['type' => 'stay', 'rooms' => [['type' => 'Accommodation', 'count' => $n], ['type' => 'DRIVER GUIDE', 'count' => 1]], 'adults' => $ad];
+$t('cache: "Accommodation" room line re-read once', bg_cache_stale(['services' => [$gvRead(2, 1)]]) && !bg_cache_stale(['services' => [$gvRead(4, 2)], '_acc_qty' => 1])
+   && !bg_cache_stale(['services' => [['type' => 'stay', 'rooms' => [['type' => 'Double', 'count' => 2]]]]]));
+$gvSnap = $snap([$stay('Pure Tarangire', '2027-01-03', '2027-01-04', 1, 924.0)],
+                ['pax' => ['adults' => 4, 'teen' => 0, 'child' => 0], 'room_config' => '2 doubles', 'jeeps' => 1, 'start_date' => '2027-01-03', 'end_date' => '2027-01-09']);
+$gvRun = fn($ad, $n) => bg_evaluate($gvSnap, [$doc('invoices/Pure Tarangire-INV.pdf', [$dsStay('Pure Tarangire', '2027-01-03', '2027-01-04', ['net_amount' => 610] + $gvRead($ad, $n))])]);
+$t('Gaveglio: 4 guests, 2 rooms + guide → passed', $gvRun(4, 2)['passed'], $issues($gvRun(4, 2)));
+$t('really 2 guests in 1 room → still blocked', !$gvRun(2, 1)['passed'], $issues($gvRun(2, 1)));
 // ── Free Tour Leader and guide rooms (TL handoff, 14 Nov 2026; Bonfante, request 1061) ──
 $tlc = fn($sheet, $paying, $text = '', $extra = '', $guests = 0, $cost = null) => calc_tl_count($sheet, $paying, $text, $extra, $guests, $cost)['tl'];
 $t('TL from the sheet name', $tlc('8PAX+1TL(9PAX)', 8) === 1 && $tlc('10 PAX+2 TL free', 10) === 2 && $tlc('6PAX + TL', 6) === 1 && $tlc('8PAX (9PAX)', 8) === 1

@@ -594,6 +594,7 @@ function bg_start_run(PDO $db, int $rid, ?int $userId, string $trigger = 'manual
     $done = 0;
     foreach ($docs as $e) {
         $cached = $e['hash'] !== '' ? bg_cache_get($db, 'D:' . $e['hash']) : null;
+        if ($cached !== null && bg_cache_stale($cached)) $cached = null;   // left pending: bg_extract_doc() reads it again
         $insDoc->execute([$id, rtrim($bc['folder'], '/') . '/' . $e['path'], $e['path'], $e['hash'] ?: null, $e['ext'],
                           $cached !== null ? json_encode($cached, JSON_UNESCAPED_UNICODE) : null, $cached !== null ? 'done' : 'pending', $cached !== null ? 1 : 0]);
         if ($cached !== null) $done++;
@@ -729,11 +730,16 @@ function bg_extract_doc(PDO $db, array $run, array $doc, string $token): string 
 
 /**
  * A cached extraction older than a schema field the evaluation needs: flights read before amount_due (14 Nov 2026)
- * are read again once (deposit paid → the payment time limit no longer applies); every other document stays cached.
+ * are read again once (deposit paid → the payment time limit no longer applies). Same for a stay whose room line is just
+ * "Accommodation" (Pure Tarangire, Gaveglio 23 Dec 2026: "Roberto Gaveglio 4", Qty 2 read as 2 guests in 1 room, they are
+ * 4 guests in 2 rooms), read before the prompt explained it. Every other document stays cached.
  */
 function bg_cache_stale(array $c): bool {
     foreach (($c['services'] ?? []) as $ds) {
         if (is_array($ds) && ($ds['type'] ?? '') === 'flight' && !array_key_exists('amount_due', $ds)) return true;
+        if (is_array($ds) && ($ds['type'] ?? '') === 'stay' && empty($c['_acc_qty'])) {
+            foreach ($ds['rooms'] ?? [] as $r) if (preg_match('/^\s*accommodation\s*$/i', (string)($r['type'] ?? ''))) return true;
+        }
     }
     return false;
 }
@@ -987,6 +993,9 @@ function bg_extract_system(): string {
          . 'A line for the safari driver / guide\'s accommodation ("DRIVER GUIDE", "Driver room", "Guide FB", "Driver accommodation") is a rooms '
          . 'entry of the same stay with that text as type (count = drivers / guides billed, 1 if not printed), its price part of the stay\'s amount_total; '
          . 'the driver / guide is NEVER counted in adults / children. '
+         . 'A generic price line "Accommodation" with the client name and a number ("Roberto Gaveglio 4", "Simion 4", "FNOCT X 12", "Tourist Trophy 3pax"): '
+         . 'that number = the guests (adults); its Qty is NEVER guests but rooms × nights, so the room count = Qty / nights (Qty 2, 1 night → one rooms entry '
+         . '"Accommodation", count 2). A footer such as "2XX 1XXX 1NIGHT" confirms it: 2 rooms of two guests + 1 room of three. No number of guests printed → adults null, never the Qty. '
          . 'adults / children = the TOTAL guests of that service, all its rooms together (e.g. Rm 2 with Ad 2 per room = 4 adults); children = '
          . 'anyone billed or listed as a child. meal_plan of a stay = the board of the room rate as printed (rate type "PL STO B&B" → "B&B"). '
          . 'Meals billed apart from the room (an "Extras" line "Dinner", "Lunch", "HB supplement", "Full board supplement"): one extra '
@@ -1026,6 +1035,7 @@ function bg_ai_extract(array $content, string $fileName, int $requestId): array 
     $data = json_decode($json, true);
     if (!is_array($data) || !is_array($data['services'] ?? null)) throw new RuntimeException('Unexpected AI response.');
     $data = bg_scrub(bg_blank_to_null($data));
+    $data['_acc_qty'] = 1;   // read with the "Accommodation" Qty = rooms rule (bg_cache_stale())
     $u = $resp['usage'] ?? [];
     $served = (string)($resp['model'] ?? $model);
     $data['_usage'] = ['in' => (int)($u['input_tokens'] ?? 0) + (int)($u['cache_read_input_tokens'] ?? 0) + (int)($u['cache_creation_input_tokens'] ?? 0),
