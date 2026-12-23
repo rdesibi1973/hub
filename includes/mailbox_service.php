@@ -24,6 +24,7 @@
 const MBX_MAX_LIST       = 100;
 const MBX_MAX_BODY_CHARS = 100000;
 const MBX_MAX_ATTACHMENT = 10 * 1024 * 1024;
+const MBX_MAX_REFS       = 20;   // References of a reply: the first ID + the last 20
 
 const MBX_BOXES = ['info', 'gmail'];
 
@@ -366,7 +367,8 @@ function mbx_msgids(string $s): array {
 /**
  * In-Reply-To + References for a reply. $orig = mbx_get() of the message replied to (reply_to_uid) or null;
  * $in['in_reply_to'] / $in['references'] (string or list), when given, win over the original's values.
- * Only "<…@…>" tokens are kept. → [inReplyTo, references] ('' when not a reply).
+ * Only "<…@…>" tokens are kept; References ends with In-Reply-To and is capped (first + last MBX_MAX_REFS).
+ * → [inReplyTo, references] ('' when not a reply).
  */
 function mbx_thread_headers(?array $orig, array $in): array {
     $refsIn = is_array($in['references'] ?? null) ? implode(' ', $in['references']) : trim((string)($in['references'] ?? ''));
@@ -386,7 +388,9 @@ function mbx_thread_headers(?array $orig, array $in): array {
     } else {
         $refs = $orig ? mbx_msgids((string)($orig['references'] ?? '')) : [];
     }
-    if (!in_array($inReplyTo, $refs, true)) $refs[] = $inReplyTo;
+    $refs   = array_values(array_diff($refs, [$inReplyTo]));
+    $refs[] = $inReplyTo;   // the parent is always the last one
+    if (count($refs) > MBX_MAX_REFS + 1) $refs = array_merge([$refs[0]], array_slice($refs, -MBX_MAX_REFS));
     return [$inReplyTo, implode(' ', $refs)];
 }
 
@@ -502,11 +506,12 @@ function mbx_move(string $folder, array $uids, string $to): void {
  *      reply_to_uid + reply_folder (threads the reply: Re: subject, In-Reply-To, To = sender),
  *      or in_reply_to (+ references): the Message-ID of a message read elsewhere (Gmail connector),
  *      attachments [{name, content_base64}].
- * → ['mailer' => PHPMailer (preSend done), 'summary' => [...], 'reply' => ['folder','uid']|null]
+ * → ['mailer' => MbxPHPMailer (preSend done), 'summary' => [...], 'reply' => ['folder','uid']|null]
  */
 function mbx_compose(array $in) {
     require_once __DIR__ . '/../modules/leads/includes/phpmailer/Exception.php';
     require_once __DIR__ . '/../modules/leads/includes/phpmailer/PHPMailer.php';
+    require_once __DIR__ . '/mailbox_phpmailer.php';
     if (!mbx_configured()) throw new RuntimeException('Mailbox not configured — define ' . mbx_config_hint() . ' in includes/config.php');
     $acc = mbx_account();
 
@@ -546,7 +551,7 @@ function mbx_compose(array $in) {
     $html = (string)($in['body_html'] ?? '');
     if (trim($text) === '' && trim($html) === '') throw new InvalidArgumentException('body (or body_html) is required');
 
-    $m = new PHPMailer\PHPMailer\PHPMailer(true);
+    $m = new MbxPHPMailer(true);   // thread headers never MIME-encoded
     if ($acc['smtp']) {
         require_once __DIR__ . '/../modules/leads/includes/phpmailer/SMTP.php';
         $m->isSMTP();

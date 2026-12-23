@@ -2619,6 +2619,8 @@ Replies, threaded with In-Reply-To / References:
   the subject matches ("Re: <original subject>").
 - Both given: `in_reply_to` / `references` win over the original's headers. Only `<…@…>` tokens are kept in
   References (original References + its Message-ID); an empty header on the original stays empty.
+- Both headers are sent unencoded and folded, one ID per line; `References` always ends with `in_reply_to` and is
+  capped to the first ID + the last 20.
 
 - `mail_draft` saves it in **Drafts** — nothing is sent; Roberto sends it from webmail / Gmail / phone.
 - `mail_send` is a dry-run (→ `email` preview) unless `"confirm": true`; then it sends, keeps a copy in
