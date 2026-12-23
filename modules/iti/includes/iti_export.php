@@ -73,7 +73,8 @@ function iti_export_file(int $id, string $lang, string $format, array $opt = arr
     $scrubbed = 0;
     if ($neutral) {
         $D = iti_export_neutralise($D, $scrubbed);
-    } elseif ($format === 'pdf' && ($program['program_type'] ?? '') === 'personal') {
+    } elseif ($format === 'pdf' && !$noPrices && ($program['program_type'] ?? '') === 'personal') {
+        // Not on the PDF without prices (23 Dec 2026): the button opens the page with prices.
         // Personal programme: only the PDF carries the link to the digital itinerary (public page). The Word is the
         // agencies' editable copy — they forgot to remove the link and it reached their end client, so it never has one.
         $D['public_url'] = iti_public_url($program);

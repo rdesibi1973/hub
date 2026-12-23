@@ -1470,7 +1470,7 @@ are changed; **samples** too (13 Nov 2026) for their content only — `iti_updat
 `iti_publish`, `iti_document`'s guide and `iti_save_as_sample` stay personal-only. Every response with a program carries `links`:
 `preview` (internal, magazine), `edit`, `word` (editable .docx for agencies, Hub login), `public` (client link,
 magazine layout). A personal program's public link is always on — no publishing step; the token is made the
-first time it is needed — until the program is cancelled. The PDF carries it too (not the Word).
+first time it is needed — until the program is cancelled. The PDF with prices carries it too (not the `no_prices` PDF, not the Word).
 `agency` (23 Dec 2026; personal only, null for a sample or a cancelled program) = the same magazine page for the agency to
 **forward to its client**: no prices, price notes or T&C, and only the emergency contact; logo, photos, map, days, included /
 excluded, tip note and "Download PDF" stay. It has a token of its own (made on first use, a copy of the program gets a new one),
@@ -1589,7 +1589,7 @@ To put it in Dropbox instead: `save: true` (the program's `lead_request_id` fold
 in every language — the file with prices is never overwritten by it); `save_as` overrides it. A program without `ref_number` keeps the old name
 (`<Title>_<LANG>.docx`, `<Title>_<LANG>_SenzaPrezzi.pdf`) and the reply has `file.warning` — set it with `iti_update_program` first.
 On the Hub: program page → "📕 PDF senza prezzi" / "⬇ Word senza prezzi" (`export_mag_word.php?…&no_prices=1`). For a web page without
-prices send `links.agency` (`links.public` keeps the prices). Every non-neutral PDF of a personal program, `no_prices` included, has a button to `links.public`: not for agencies. The Word has none.
+prices send `links.agency` (`links.public` keeps the prices). The normal PDF of a personal program has a button to `links.public`: not for agencies. The `no_prices` / neutral PDF and the Word have none.
 A Word copied by `copy_program` with `with_word: true` has the same name as the `docx`: the first save → **409** (expected); ask Roberto
 before resending with `"overwrite": true`. (By default `copy_program` copies no Word since 9 Dec 2026.)
 Photos make files of a few MB; generating can take up to a minute.

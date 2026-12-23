@@ -27,6 +27,8 @@ Running log of notable changes and current build state. Module-level "active / p
 - The existing link is unchanged and now labelled "Client link (with prices)": direct clients only.
 - Own token (`iti_programs.agency_token`, migration 097, also added on first use); prices removed on the server
   (`iti_doc_agency_view()`), `layout=classic` ignored. Cancelled program → 404.
+- The PDF without prices (`_SenzaPrezzi.pdf`) no longer has the "digital itinerary" button: it opened the page with prices.
+  Files already saved keep it: generate them again before sending.
 
 ## 2026-12-23 — Travel info: pause between automatic mails
 
