@@ -732,13 +732,16 @@ function bg_extract_doc(PDO $db, array $run, array $doc, string $token): string 
  * A cached extraction older than a schema field the evaluation needs: flights read before amount_due (14 Nov 2026)
  * are read again once (deposit paid → the payment time limit no longer applies). Same for a stay whose room line is just
  * "Accommodation" (Pure Tarangire, Gaveglio 23 Dec 2026: "Roberto Gaveglio 4", Qty 2 read as 2 guests in 1 room, they are
- * 4 guests in 2 rooms) or the client name ("Tourist Trophy 3pax", Papa), read before the prompt explained it. Every other document stays cached.
+ * 4 guests in 2 rooms) or the client name ("Tourist Trophy 3pax", Papa), or whose only room is the driver / guide's (Simion:
+ * the "Accommodation" line was left out), read before the prompt explained it. Every other document stays cached.
  */
 function bg_cache_stale(array $c): bool {
     foreach (($c['services'] ?? []) as $ds) {
         if (is_array($ds) && ($ds['type'] ?? '') === 'flight' && !array_key_exists('amount_due', $ds)) return true;
         if (is_array($ds) && ($ds['type'] ?? '') === 'stay' && empty($c['_acc_qty'])) {
-            foreach ($ds['rooms'] ?? [] as $r) if (bg_room_unnamed((string)($r['type'] ?? ''))) return true;
+            $rooms = $ds['rooms'] ?? [];
+            foreach ($rooms as $r) if (bg_room_unnamed((string)($r['type'] ?? ''))) return true;
+            if ($rooms && !array_filter($rooms, fn($r) => !bg_guide_room((string)($r['type'] ?? '')))) return true;   // no guest room read
         }
     }
     return false;

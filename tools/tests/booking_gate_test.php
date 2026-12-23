@@ -473,6 +473,18 @@ $gvSnap = $snap([$stay('Pure Tarangire', '2027-01-03', '2027-01-04', 1, 924.0)],
 $gvRun = fn($ad, $n) => bg_evaluate($gvSnap, [$doc('invoices/Pure Tarangire-INV.pdf', [$dsStay('Pure Tarangire', '2027-01-03', '2027-01-04', ['net_amount' => 610] + $gvRead($ad, $n))])]);
 $t('Gaveglio: 4 guests, 2 rooms + guide → passed', $gvRun(4, 2)['passed'], $issues($gvRun(4, 2)));
 $t('really 2 guests in 1 room → still blocked', !$gvRun(2, 1)['passed'], $issues($gvRun(2, 1)));
+// Simion #3232 (23 Dec 2026): "Simion 4", Qty 2 + DRIVER GUIDE, the old reading kept only the guide room.
+$siRead = fn(array $rooms, $ad = 2) => ['type' => 'stay', 'rooms' => $rooms, 'adults' => $ad];
+$t('cache: only the guide room read → re-read once', bg_cache_stale(['services' => [$siRead([$rm('DRIVER GUIDE')])]])
+   && !bg_cache_stale(['services' => [$siRead([$rm('DRIVER GUIDE')])], '_acc_qty' => 1]));
+$t('cache: guest rooms + guide, or no rooms at all → kept', !bg_cache_stale(['services' => [$siRead([$rm('Double', 2), $rm('DRIVER GUIDE')])]])
+   && !bg_cache_stale(['services' => [$siRead([])]]));
+$siSnap = $snap([$stay('Tarangire Pure', '2027-07-21', '2027-07-22', 1, 924.0)],
+                ['pax' => ['adults' => 4, 'teen' => 0, 'child' => 0], 'room_config' => '2 DBL', 'jeeps' => 1, 'start_date' => '2027-07-21', 'end_date' => '2027-07-28']);
+$siRun = fn(array $rooms, $ad) => $issues(bg_evaluate($siSnap, [$doc('invoices/Tarangire Pure - Inv.pdf', [$dsStay('Tarangire Pure', '2027-07-21', '2027-07-22', ['net_amount' => 650] + $siRead($rooms, $ad))])]));
+$t('Simion: 4 guests in 2 rooms + guide → no stay_pax', !array_intersect(['stay_pax!', 'stay_pax'], $siRun([$rm('Accommodation', 2), $rm('DRIVER GUIDE')], 4)), $siRun([$rm('Accommodation', 2), $rm('DRIVER GUIDE')], 4));
+$t('Simion: old reading, or really 2 guests in 1 room → stay_pax blocks', in_array('stay_pax!', $siRun([$rm('DRIVER GUIDE')], 2), true)
+   && in_array('stay_pax!', $siRun([$rm('Accommodation'), $rm('DRIVER GUIDE')], 2), true), [$siRun([$rm('DRIVER GUIDE')], 2), $siRun([$rm('Accommodation'), $rm('DRIVER GUIDE')], 2)]);
 // Papa (23 Dec 2026): "Tourist Trophy 3pax", Qty 1, Calc 1 triple; KateGreen: "Relax", "Hot Liunch".
 $paSnap = $snap([$stay('Tarangire Pure', '2026-12-26', '2026-12-27', 1, 843.0)],
                 ['pax' => ['adults' => 3, 'teen' => 0, 'child' => 0], 'room_config' => '1 triple', 'jeeps' => 1, 'start_date' => '2026-12-26', 'end_date' => '2027-01-02']);
