@@ -20,6 +20,10 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-23 — Travel info: pause between automatic mails
+
+- The daily run waits 4 seconds between two mails (`PREDEP_AUTO_PAUSE`): sent in a burst, BlueHost refused the ones after the tenth.
+
 ## 2026-12-23 — Flight times with AM / PM, client name of the final program
 
 - Guests' flights in the Calc / program: "07.10 PM" was read 07:10 (request 2727), now 19:10 — program, guide sheet, vouchers and

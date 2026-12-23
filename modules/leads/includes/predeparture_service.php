@@ -515,6 +515,7 @@ const PREDEP_AUTO_DAYS     = 30;           // the window opens this many days be
 const PREDEP_AUTO_MIN_DAYS = 21;           // closer than this: to Roberto's list (late booking / launch backlog)
 const PREDEP_AUTO_LANGS    = ['it', 'en']; // fr / es programs go to Roberto's list
 const PREDEP_AUTO_MAX      = 25;           // mails per run; the rest the next day
+const PREDEP_AUTO_PAUSE    = 4;            // seconds between two mails: BlueHost (25 processes) refuses mail() in a burst (23 Dec 2026)
 const PREDEP_AUTO_HOUR     = 7;            // EAT
 const PREDEP_SHADOW_MEMO   = 'predep-auto-shadow';
 const PREDEP_TODO_MEMO     = 'predep-todo';
@@ -713,6 +714,7 @@ function predep_auto_run(PDO $pdo, bool $live, bool $write = true): array {
         if ($live) {
             if ($outcome === 'sent') {
                 if ($sends >= PREDEP_AUTO_MAX) { $out['held']++; continue; }
+                if ($sends > 0) sleep(PREDEP_AUTO_PAUSE);
                 $mail = predep_build($r, $plan['lang'], $plan['countries'], $r['start_date_parsed'], ['audience' => $plan['audience'], 'name' => $plan['name']]);
                 $res  = predep_send($pdo, $r, $plan['to'], $mail['subject'], $mail['body'], null);
                 $sends++;
