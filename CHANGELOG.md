@@ -20,6 +20,11 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-23 — Booking gate: Force unlock for everyone
+
+- Every logged-in Hub user can press "Force unlock" (before: Roberto only). Reason of at least 10 characters still required; panel and
+  timeline show who unlocked. Still not available through the Agent API.
+
 ## 2026-12-23 — ITI: agency link without prices
 
 - Every personal program has a second public link, which the agency can forward to its client: same Magazine page without prices, price

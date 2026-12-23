@@ -2,7 +2,7 @@
  * booking_gate.js — the "Booking check" panel (booking gate, includes/booking_gate_service.php).
  * Any element <div class="bg-panel" data-rid="N" data-endpoint="…/booking_gate.php" data-csrf="…"> becomes a panel:
  * state badge, blocking items with what to do, warnings, link to booking-check.html, "Bookings done — run check" /
- * "Re-run check", "Force unlock" (Roberto only). While a run is reading documents the panel asks the server to read
+ * "Re-run check", "Force unlock" (everyone, reason required). While a run is reading documents the panel asks the server to read
  * the next one (nudge), so nobody waits for the cron.
  */
 (function () {
@@ -10,7 +10,7 @@
   var STYLE = {
     none: ['#555', '#F0F0F0', '⚪ Not run'], queued: ['#1a3a5c', '#E3EEFB', '⏳ Queued'], running: ['#1a3a5c', '#E3EEFB', '⏳ Running'],
     passed: ['#1A6B3A', '#E6F4EA', '🟢 Passed'], stale: ['#8a6d00', '#FFF4D6', '🟡 Out of date'], blocked: ['#a33', '#F7DEDE', '🔴 Blocked'],
-    error: ['#a33', '#F7DEDE', '⚠ Error'], overridden: ['#6B4FA0', '#EEE8F7', '🔓 Unlocked by Roberto']
+    error: ['#a33', '#F7DEDE', '⚠ Error'], overridden: ['#6B4FA0', '#EEE8F7', '🔓 Unlocked']
   };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
   function dt(s) { if (!s) return ''; var d = new Date(s.replace(' ', 'T')); return isNaN(d) ? s : d.toLocaleString('en-GB', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}); }
@@ -41,6 +41,7 @@
          + '">👥 group check (whole GRP: RECAP + the group folder\'s invoices/)</span>' : '') + '<span class="bg-badge" style="font-size:.72rem;font-weight:700;border-radius:6px;padding:2px 8px;color:' + st[0] + ';background:' + st[1] + '">' + st[2];
     if (d.state === 'running' || d.state === 'queued') h += ' (' + (run.docs_done || 0) + '/' + (run.docs_total || 0) + ')';
     if (d.state === 'blocked') h += ' (' + d.blocking.length + ')';
+    if (d.state === 'overridden' && run.override_by_name) h += ' by ' + esc(run.override_by_name);
     if (d.state === 'passed' && d.warnings.length) h += ' · ' + d.warnings.length + ' warning' + (d.warnings.length > 1 ? 's' : '');
     h += '</span>';
     if (d.report_url && ['passed', 'blocked', 'stale', 'overridden'].indexOf(d.state) >= 0) {
@@ -102,7 +103,7 @@
     }).catch(function () { self.nudging = false; setTimeout(function () { self.load(true); }, 15000); });
   };
   Panel.prototype.override = function () {
-    var reason = window.prompt('Force unlock: the folder may leave PROGRESS without a passed booking check.\nReason (logged in the timeline):', '');
+    var reason = window.prompt('Force unlock: the folder may change status without a passed booking check.\nReason, at least 10 characters (logged in the timeline with your name):', '');
     if (reason === null) return;
     var self = this;
     this.post('override', {reason: reason}).then(function (d) {

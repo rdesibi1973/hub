@@ -4,7 +4,7 @@
  *   GET  ?action=status&request_id=N   panel state (JSON)
  *   POST action=run      request_id     "Bookings done — run check" / "Re-run check" (booking team, manager, seller, Roberto)
  *   POST action=nudge    request_id     the open panel reads one more document of its run (no wait for the cron)
- *   POST action=override request_id, reason   "Force unlock" — Roberto (rdesibi) only
+ *   POST action=override request_id, reason   "Force unlock" — any logged-in user, reason logged
  *   GET  (no action)                    runs, documents, tokens and cost per month (admins)
  * The panel itself is assets/booking_gate.js (request view, Booking follow-up filtered on a request).
  */

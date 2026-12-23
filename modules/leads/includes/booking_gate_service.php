@@ -431,8 +431,9 @@ function bg_can_run(PDO $db, array $user, array $r): bool {
     return false;
 }
 
+/** Force unlock: every logged-in Hub user (Roberto, 23 Dec 2026; before: only him), never the Agent API. */
 function bg_can_override(array $user): bool {
-    return empty($user['agent_api']) && strtolower((string)($user['username'] ?? '')) === BG_OVERRIDE_USER;
+    return empty($user['agent_api']) && !empty($user['id']);
 }
 
 function bg_request(PDO $db, int $rid): ?array {
@@ -476,7 +477,14 @@ function bg_latest_run(PDO $db, int $rid): ?array {
     $rq = bg_request($db, $rid);
     $in = implode(',', array_map('intval', $rq ? bg_group_rids($db, $rq) : [$rid]));
     $r = $db->query("SELECT * FROM booking_gate_runs WHERE request_id IN ($in) ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-    return $r ?: null;
+    if (!$r) return null;
+    $r['override_by_name'] = null;   // who pressed Force unlock
+    if ($r['state'] === 'overridden' && !empty($r['override_by'])) {
+        $st = $db->prepare("SELECT COALESCE(NULLIF(full_name, ''), username) FROM users WHERE id = ?");
+        $st->execute([(int)$r['override_by']]);
+        $r['override_by_name'] = $st->fetchColumn() ?: null;
+    }
+    return $r;
 }
 
 /** Latest run per request (lists: CK tracker badge). [request_id => run row without the big JSON]. */
@@ -2950,7 +2958,7 @@ function bg_reason(array $st): string {
         case 'blocked':    return ($st['stale'] ? 'Files changed since the last check (' . $st['stale_reason'] . '): re-run it. Last result: ' : '') . count($st['blocking']) . ' blocking item(s): ' . implode('; ', array_map(fn($b) => $b['label'] . ' — ' . mb_strimwidth($b['text'], 0, 140, '…'), array_slice($st['blocking'], 0, 4)))
                                   . (count($st['blocking']) > 4 ? '; …' : '') . '.';
         case 'passed':     return $st['stale'] ? 'Check out of date: ' . $st['stale_reason'] . ' — re-run the check.' : 'Booking check passed.';
-        case 'overridden': return 'Unlocked by Roberto: ' . ($run['override_reason'] ?? '') . '.';
+        case 'overridden': return 'Unlocked' . (!empty($run['override_by_name']) ? ' by ' . $run['override_by_name'] : '') . ': ' . ($run['override_reason'] ?? '') . '.';
     }
     return '';
 }
@@ -3031,9 +3039,9 @@ function booking_gate_after_external(PDO $db, int $rid, string $oldName, string 
     return booking_gate_check($db, $rid, $oldName, $newName, null, 'external');
 }
 
-/** Force unlock: Roberto (rdesibi) only, reason ≥ 10 characters; timeline + agent_audit_log. */
+/** Force unlock: any logged-in Hub user, reason ≥ 10 characters; timeline + agent_audit_log. */
 function bg_override(PDO $db, int $rid, array $user, string $reason): array {
-    if (!bg_can_override($user)) return ['ok' => false, 'error' => 'Only Roberto (rdesibi) can force the unlock.'];
+    if (!bg_can_override($user)) return ['ok' => false, 'error' => 'Force unlock is only for logged-in Hub users.'];
     $reason = trim($reason);
     if (mb_strlen($reason) < 10) return ['ok' => false, 'error' => 'Give the reason (at least 10 characters).'];
     bg_schema($db);
@@ -3051,7 +3059,8 @@ function bg_override(PDO $db, int $rid, array $user, string $reason): array {
            ->execute([$rid, (int)$user['id'], $now, $now, req_folder_path($r), (int)$user['id'], mb_substr($reason, 0, 500), $now]);
         $id = (int)$db->lastInsertId();
     }
-    timeline_log($rid, 'issue', 'Booking check unlocked by Roberto', ['body' => $reason]);
+    $who = trim((string)($user['full_name'] ?? '')) ?: (string)($user['username'] ?? '');
+    timeline_log($rid, 'issue', 'Booking check unlocked' . ($who !== '' ? ' by ' . $who : ''), ['body' => $reason]);
     try {
         $db->prepare("INSERT INTO agent_audit_log (ts, action, request_id, user_id, http_code, dry_run, payload_json, result_json, ip) VALUES (?,?,?,?,?,?,?,?,?)")
            ->execute([$now, 'gate_override', $rid, (int)$user['id'], 200, 0, json_encode(['reason' => $reason], JSON_UNESCAPED_UNICODE),
@@ -3092,7 +3101,8 @@ function bg_status_out(PDO $db, int $rid, array $user = [], bool $checkStale = t
                          'blocking_count' => (int)$run['blocking_count'], 'warning_count' => (int)$run['warning_count'], 'error' => $run['error'],
                          'docs_cached' => bg_docs_cached($db, (int)$run['id']),   // read before (same content): no tokens spent on them
                          'tokens_in' => (int)$run['tokens_in'], 'tokens_out' => (int)$run['tokens_out'], 'cost_usd' => (float)$run['cost_usd'], 'model' => $run['model'],
-                         'override_reason' => $run['override_reason'], 'override_at' => $run['override_at']] : null,
+                         'override_reason' => $run['override_reason'], 'override_at' => $run['override_at'],
+                         'override_by_name' => $run['override_by_name']] : null,
         'blocking' => $st['blocking'], 'warnings' => $st['warnings'],
         'report_path' => $rp, 'report_url' => $rp ? 'https://www.dropbox.com/home' . implode('/', array_map('rawurlencode', explode('/', dirname($rp)))) . '?preview=booking-check.html' : null,
         'can_run' => $user ? bg_can_run($db, $user, $r) : false,

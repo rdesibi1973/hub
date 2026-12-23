@@ -1015,7 +1015,8 @@ change / ran the check (the CK booking owner is set to that user when empty), sa
   seats"); the invoice amount of that service follows the same rule. Fewer pax than the RECAP always block. The cancelled
   rule and the reopen as a quote still do not apply to groups.
 - **Enforced** since 13 Nov 2026 (Roberto: block from day one). `define('BOOKING_GATE_ENFORCE', false)` in includes/config.php
-  = shadow mode: runs, reports and lines work, the status change is allowed with a warning. **Force unlock**: Roberto (`rdesibi`) only, on the request page, reason required; not through the API.
+  = shadow mode: runs, reports and lines work, the status change is allowed with a warning. **Force unlock**: any logged-in Hub user
+  (since 23 Dec 2026; before, Roberto only), on the request page, reason required, name + reason in the timeline; not through the API.
 - **Formats read**: PDF, images (jpg / png / gif / webp), Word `.docx`, Excel `.xlsx` / `.xlsm` / `.xls` (old binary Excel
   97–2019, `xls_reader.php`: cell text, date cells as YYYY-MM-DD), `.eml` (+ up to 5 PDF / image attachments), `.txt` / `.csv` /
   `.html`, Outlook `.msg` best effort. Anything else, or a file that cannot be read (damaged, password-protected, Excel 95 …):
