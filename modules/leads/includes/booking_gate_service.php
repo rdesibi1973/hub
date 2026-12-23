@@ -732,13 +732,13 @@ function bg_extract_doc(PDO $db, array $run, array $doc, string $token): string 
  * A cached extraction older than a schema field the evaluation needs: flights read before amount_due (14 Nov 2026)
  * are read again once (deposit paid → the payment time limit no longer applies). Same for a stay whose room line is just
  * "Accommodation" (Pure Tarangire, Gaveglio 23 Dec 2026: "Roberto Gaveglio 4", Qty 2 read as 2 guests in 1 room, they are
- * 4 guests in 2 rooms), read before the prompt explained it. Every other document stays cached.
+ * 4 guests in 2 rooms) or the client name ("Tourist Trophy 3pax", Papa), read before the prompt explained it. Every other document stays cached.
  */
 function bg_cache_stale(array $c): bool {
     foreach (($c['services'] ?? []) as $ds) {
         if (is_array($ds) && ($ds['type'] ?? '') === 'flight' && !array_key_exists('amount_due', $ds)) return true;
         if (is_array($ds) && ($ds['type'] ?? '') === 'stay' && empty($c['_acc_qty'])) {
-            foreach ($ds['rooms'] ?? [] as $r) if (preg_match('/^\s*accommodation\s*$/i', (string)($r['type'] ?? ''))) return true;
+            foreach ($ds['rooms'] ?? [] as $r) if (bg_room_unnamed((string)($r['type'] ?? ''))) return true;
         }
     }
     return false;
@@ -1122,6 +1122,16 @@ function bg_own_lodge(string $s): ?string {
 }
 
 /**
+ * A night split between Orangi Collection lodges, written with "/" in one Calc cell ("Orangi-FB/Kifaru", Spagnoletto 23 Dec
+ * 2026: Orangi full, 8 guests there and 2 at Kifaru) → those lodges; fewer than two = [].
+ */
+function bg_own_lodges_split(string $s): array {
+    $out = [];
+    foreach (explode('/', $s) as $p) { $k = bg_own_lodge($p); if ($k !== null) $out[$k] = $k; }
+    return count($out) > 1 ? array_values($out) : [];
+}
+
+/**
  * Same property? (GiuseppeMensa, request 3474, gate run 55: an Orangi voucher line of another lodge on the same date was
  * taken as the stay.) Both texts mapped to an ITI lodge ($lodgeOf: text → lodge id | null, via iti_lodge_aliases / lodge
  * names) → same / different by the id; else both naming an Orangi Collection lodge → by that lodge; else null (unknown:
@@ -1132,6 +1142,8 @@ function bg_own_lodge(string $s): ?string {
  */
 function bg_lodge_verdict(string $calc, string $doc, ?callable $lodgeOf): ?string {
     if (trim($calc) === '' || trim($doc) === '') return null;
+    $several = bg_own_lodges_split($calc);   // before the aliases: they may tie the whole text to one of the lodges
+    if ($several && ($b = bg_own_lodge($doc)) !== null) return in_array($b, $several, true) ? 'same' : 'different';
     if ($lodgeOf) {
         $a = $lodgeOf($calc); $b = $lodgeOf($doc, true);
         if ($a && $b) {
@@ -1463,6 +1475,14 @@ function bg_room_name_capacity(string $name, string $type): int {
     $cap = bg_room_capacity($type);
     if (preg_match('/\b([2-9])\s*(?:x\s*)?(?:queen|king)s?\b/i', $name, $m)) $cap = max($cap, 2 * (int)$m[1]);
     return $cap;
+}
+
+/**
+ * A room line that prints no room type at all: "Accommodation", or the client name with the guests ("Tourist Trophy 3pax",
+ * Pure Tarangire, Papa 23 Dec 2026). A name we cannot read ("DGV") is not one of these.
+ */
+function bg_room_unnamed(string $type): bool {
+    return bg_room_type($type) === '' && (bool)preg_match('/^\s*accommodation\b|\b\d{1,2}\s*pax\s*$/i', $type);
 }
 
 function bg_rooms_doc(array $rooms): array {
@@ -2357,6 +2377,24 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
             $svcs[$i]['notes'][] = count($byFile) . ' documents for this stay (one per party): pax and rooms checked on their sum (' . ($sum['adults'] + $sum['children']) . ' pax).';
         }
     }
+    // Night split between two of our lodges in one Calc cell (bg_own_lodges_split()): one line per lodge, all on the stay's own
+    // dates; none has the Calc's pax alone, their sum does → pax and rooms checked once on the sum.
+    if ($split === null && bg_own_lodges_split($s['name'])) {
+        $sum = ['adults' => 0, 'children' => 0, 'rooms' => []]; $ok = true; $per = [];
+        foreach ($named as $k) {
+            $ds0 = $items[$k]['ds']; $fp = $paxOf($ds0);
+            $l = bg_own_lodge((string)($ds0['property'] ?? '')) ?? bg_own_lodge((string)($ds0['description'] ?? ''));
+            if ($l === null || isset($per[$l]) || $fp === null || bg_pax_ok($fp, $pp)
+                || bg_date($ds0['check_in'] ?? null) !== $in || bg_date($ds0['check_out'] ?? null) !== $out) { $ok = false; break; }
+            $per[$l] = $l . ' ' . $fp;
+            $sum['adults'] += (int)$ds0['adults']; $sum['children'] += (int)($ds0['children'] ?? 0);
+            foreach ($ds0['rooms'] ?? [] as $r) $sum['rooms'][] = $r;
+        }
+        if ($ok && count($per) > 1 && bg_pax_ok($sum['adults'] + $sum['children'], $pp)) {
+            $split = ['first' => $named[0], 'sum' => $sum];
+            $svcs[$i]['notes'][] = 'Guests split between lodges (' . implode(', ', $per) . '): pax and rooms checked on their sum.';
+        }
+    }
     foreach ($named as $k) {
         $useItem($k, $i);
         $ds = $items[$k]['ds'] + ['_file' => $items[$k]['file']];
@@ -2441,7 +2479,11 @@ function bg_eval_stay(array &$svcs, int $i, array $named, array &$items, callabl
             $add('rooms_unread', $s['name'] . ': ' . $roomsTxt . ' booked, the Calc has "' . $calcRooms['text'] . '" for ' . bg_pax_text($pp) . ' pax: check the rooms hold them.',
                  $s, ['source_file' => $items[$k]['file']]);
         } elseif ($dr && $calcRooms['total'] > 0) {
-            if ($dr['capacity'] < $need && array_sum($dr['types']) !== $dr['total'] && $dr['total'] >= $calcRooms['total']) {
+            if ($dr['capacity'] < $need && $p !== null && $p >= $need && $dr['total'] >= $calcRooms['total']
+                && count(array_filter($ds['rooms'], fn($r) => bg_room_unnamed((string)($r['type'] ?? '')))) === count($ds['rooms'])) {
+                // No room type printed, only guests and rooms, and both are the Calc's: fine (Papa, 23 Dec 2026: 3 guests, 1 room, 1 TPL).
+                $svcs[$i]['notes'][] = $p . ' guests in ' . $dr['total'] . ' room' . ($dr['total'] > 1 ? 's' : '') . ' on the document (no room type printed) = ' . bg_rooms_text($calcRooms) . '.';
+            } elseif ($dr['capacity'] < $need && array_sum($dr['types']) !== $dr['total'] && $dr['total'] >= $calcRooms['total']) {
                 // Some room types not readable (Gold Zanzibar "DGV", counted as 2 guests) and as many rooms as the Calc:
                 // warning, not blocking (Roberto, 8 Dec 2026) — check the triple / extra bed is on the booking.
                 $add('rooms_unread', $s['name'] . ': ' . $roomsTxt . ' booked — room types not readable, the Calc has ' . bg_pax_text($pp)

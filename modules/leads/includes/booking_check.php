@@ -27,8 +27,9 @@ const BC_OWN_LODGES = '/\b(orangi|marera|kifaru|arusha explorers?)\b/i';
  * or invoice (Roberto, 28 Nov 2026), also written "Humpers" as the office does (Gaveglio, 23 Dec 2026). A WMA fee on its own ("WMA", "Burunge WMA fees") is paid by the office like a park fee:
  * no booking or receipt (Roberto, 7 Dec 2026, Sandeman); a WMA walk / night drive stays a supplier activity.
  * Guide / driver accommodation ("guide accommodation TSL 2 nights") is paid by the guide on the spot (Roberto, 22 Dec 2026).
+ * A free day written "Relax" and a hot lunch (also misspelt, "Hot Liunch at Safari lodge") need none (KateGreen, 23 Dec 2026).
  */
-const BC_INTERNAL = '/^((\w+ )?wma( (conservation |entry )?fees?)?\s*$|emergency|medi ?vac|amref|lunch ?box|hot lunch|picnic|gates?\b|paid\b|maa?sai|olduvai|oldupai|napur[ou]|(lake )?eyasi|(cathedral )?church visit|(short )?city tour|(driver|guide)s?([ \/&-]+guides?)? acc?omm?odations?\b|ok$|-+$)|\bh[au]mpers?\b/i';
+const BC_INTERNAL = '/^((\w+ )?wma( (conservation |entry )?fees?)?\s*$|emergency|medi ?vac|amref|lunch ?box|hot l\w{0,2}nch\b|(day |time )?(of |for |to )?relax(ing|ation)?( (day|time|morning|afternoon))?\s*$|picnic|gates?\b|paid\b|maa?sai|olduvai|oldupai|napur[ou]|(lake )?eyasi|(cathedral )?church visit|(short )?city tour|(driver|guide)s?([ \/&-]+guides?)? acc?omm?odations?\b|ok$|-+$)|\bh[au]mpers?\b/i';
 
 // BC_GUIDE_ACTIVITY: activities organised by the safari guide (town tour, bomas, Mto wa Mbu, Materuni, Eyasi…), shared
 // with the Booking follow-up. BC_TREK_CAMP: Kilimanjaro / Meru camps and huts, not booked.

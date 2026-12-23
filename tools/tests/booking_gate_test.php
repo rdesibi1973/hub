@@ -473,6 +473,17 @@ $gvSnap = $snap([$stay('Pure Tarangire', '2027-01-03', '2027-01-04', 1, 924.0)],
 $gvRun = fn($ad, $n) => bg_evaluate($gvSnap, [$doc('invoices/Pure Tarangire-INV.pdf', [$dsStay('Pure Tarangire', '2027-01-03', '2027-01-04', ['net_amount' => 610] + $gvRead($ad, $n))])]);
 $t('Gaveglio: 4 guests, 2 rooms + guide → passed', $gvRun(4, 2)['passed'], $issues($gvRun(4, 2)));
 $t('really 2 guests in 1 room → still blocked', !$gvRun(2, 1)['passed'], $issues($gvRun(2, 1)));
+// Papa (23 Dec 2026): "Tourist Trophy 3pax", Qty 1, Calc 1 triple; KateGreen: "Relax", "Hot Liunch".
+$paSnap = $snap([$stay('Tarangire Pure', '2026-12-26', '2026-12-27', 1, 843.0)],
+                ['pax' => ['adults' => 3, 'teen' => 0, 'child' => 0], 'room_config' => '1 triple', 'jeeps' => 1, 'start_date' => '2026-12-26', 'end_date' => '2027-01-02']);
+$paRun = fn($type, $ad, $n = 1) => bg_evaluate($paSnap, [$doc('invoices/Pure Tarangire - inv.pdf', [$dsStay('Pure Tarangire', '2026-12-26', '2026-12-27', ['net_amount' => 430, 'adults' => $ad, 'rooms' => [$rm($type, $n), $rm('DRIVER GUIDE')]])])]);
+$t('Papa: 3 guests in 1 room, no room type printed, Calc 1 TPL → no finding', $issues($paRun('Tourist Trophy 3pax', 3)) === [] && $issues($paRun('Accommodation', 3)) === [], [$issues($paRun('Tourist Trophy 3pax', 3)), $issues($paRun('Accommodation', 3))]);
+$t('Papa: 2 guests, a double or an unreadable type still reported', !$paRun('Accommodation', 2)['passed'] && in_array('rooms_unread', $issues($paRun('DGV', 3)), true) && $issues($paRun('Accommodation', null)) !== [],
+   [$issues($paRun('Accommodation', 2)), $issues($paRun('DGV', 3)), $issues($paRun('Accommodation', null))]);
+$t('cache: client name as room type re-read once', bg_cache_stale(['services' => [['type' => 'stay', 'rooms' => [$rm('Tourist Trophy 3pax')]]]]) && !bg_cache_stale(['services' => [['type' => 'stay', 'rooms' => [$rm('DGV')]]]]));
+$noBook = fn($x) => (bool)preg_match(BC_INTERNAL, $x);
+$t('Relax / hot lunch need no booking, a massage or a balloon do', $noBook('Relax ') && $noBook('Day of relax') && $noBook('Hot Liunch at Safari lodge ') && $noBook('Hot lunch')
+   && !$noBook('Relaxing massage') && !$noBook('Hot air balloon') && !$noBook('Balloon safari'));
 // ── Free Tour Leader and guide rooms (TL handoff, 14 Nov 2026; Bonfante, request 1061) ──
 $tlc = fn($sheet, $paying, $text = '', $extra = '', $guests = 0, $cost = null) => calc_tl_count($sheet, $paying, $text, $extra, $guests, $cost)['tl'];
 $t('TL from the sheet name', $tlc('8PAX+1TL(9PAX)', 8) === 1 && $tlc('10 PAX+2 TL free', 10) === 2 && $tlc('6PAX + TL', 6) === 1 && $tlc('8PAX (9PAX)', 8) === 1
@@ -576,6 +587,15 @@ $t('own lodge key', bg_own_lodge('Arusha Explorers HB') === 'arusha explorers' &
    && bg_own_lodge('The Orangi Collection') === null && bg_own_lodge('Orangi River Luxury') === 'orangi' && bg_own_lodge('Tarangire Treetops') === null);
 $t('lodge verdict: Orangi lodges', bg_lodge_verdict('Arusha Explorers HB', 'Serengeti Kifaru Tented Lodge', null) === 'different'
    && bg_lodge_verdict('Marera View Lodge', 'Marera Valley Lodge', null) === 'same' && bg_lodge_verdict('Marera', 'The Orangi Collection', null) === null);
+// Spagnoletto (request 2837, 23 Dec 2026): one night split between Orangi (8) and Kifaru (2) in one Calc cell.
+$spSnap = $snap([$stay('Orangi-FB/Kifaru', '2027-08-15', '2027-08-16', 1, null, true)],
+                ['pax' => ['adults' => 5, 'teen' => 3, 'child' => 2], 'room_config' => '3 Family + 1 twin', 'jeeps' => 2, 'start_date' => '2027-08-15', 'end_date' => '2027-08-18']);
+$spOr = $dsStay('Serengeti Orangi River Luxury Lodge', '2027-08-15', '2027-08-16', ['adults' => 6, 'children' => 2, 'rooms' => [$rm('Tembo (1Dbl&1Queen)'), $rm('Kiboko (3 Queen size beds)')]]);
+$spKi = fn($ad, $prop = 'Serengeti Kifaru Tented Lodge') => $dsStay($prop, '2027-08-15', '2027-08-16', ['adults' => $ad, 'children' => 0, 'rooms' => [$rm('Chui(1Dbl+1Sngl)')]]);
+$spRun = fn(array $l) => bg_evaluate($spSnap, [$doc('invoices/WB10112.pdf', $l)]);
+$t('Spagnoletto: 8 at Orangi + 2 at Kifaru = 10 → no finding', $issues($spRun([$spKi(2), $spOr])) === [], $issues($spRun([$spKi(2), $spOr])));
+$t('split night: Kifaru missing → warning (the Orangi rooms alone could sleep 10); a guest short or another lodge blocks', $issues($spRun([$spOr])) === ['stay_pax_note'] && !$spRun([$spKi(1), $spOr])['passed'] && !$spRun([$spKi(2, 'Marera Valley Lodge'), $spOr])['passed'],
+   [$issues($spRun([$spOr])), $issues($spRun([$spKi(1), $spOr])), $issues($spRun([$spKi(2, 'Marera Valley Lodge'), $spOr]))]);
 $gmSnap = $snap([
     $stay('Arusha Explorers HB', '2027-01-05', '2027-01-06', 1, null, true),
     $stay('Marera View Lodge', '2027-01-06', '2027-01-07', 1, null, true),
