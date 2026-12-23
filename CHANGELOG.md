@@ -20,6 +20,14 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-23 — Flight times with AM / PM, client name of the final program
+
+- Guests' flights in the Calc / program: "07.10 PM" was read 07:10 (request 2727), now 19:10 — program, guide sheet, vouchers and
+  their pick-up time. AM / PM on one time only → kept as written + warning. Dates `25.09.2027` and dates before the flight number are
+  read; the next leg's date is no longer taken. Nothing to migrate (read from the saved text); files already generated do not change.
+- Same rules in the Operations checks and movement extractor (`includes/flight_times.php`). Test: `tools/tests/iti_intl_flights_test.php`.
+- Title of a final program: the Calc guest who is the Hub customer, not the first of the list; capitals → proper case.
+
 ## 2026-12-22 — Travel info mail: safari & trekking guide, visa site
 
 - Italian mails with mainland Tanzania link the "Guida al Safari ed al Trekking in Tanzania" (smartphone and PC PDF); also in

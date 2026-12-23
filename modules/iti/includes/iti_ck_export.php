@@ -13,9 +13,9 @@
  *     name), or
  *   - 'confirmed': marked Confirmed by hand in ITI (programmes not built from the Calc).
  * A request with a confirmed program (iti_confirmed_service.php, 2 Dec 2026) counts that one only.
- * The others are returned as 'skipped' with the reason, for the report. The runner picks
+ * The others are returned as 'skipped' with the reason, for the report (older versions too, with 'superseded_by', 17 Dec 2026). The runner picks
  * among them by the Calc it checks (safariagent iti_program.choose()).
- * 'documents': the skipped ones with a start date, with their full data — the runner uses one
+ * 'documents': the skipped ones (not the older versions) with a start date, with their full data — the runner uses one
  * only when its own file (doc_names: <ref_number>.pdf / .docx saved by ITI, PDF for a direct
  * client) is in the booking folder, i.e. it is the document sent to the client.
  * GRP folder: per client request, with that client's sub-folder (requests.practice_code).
@@ -25,9 +25,7 @@
  * all inclusive = AI (iti_final_meals() writes them the same way from the Calc).
  */
 require_once __DIR__ . '/iti_functions.php';
-
-// Confirmed bookings' Dropbox folder (CK_BASE in ck_lib.php), as it appears in source_calc_path.
-const CK_ITI_BOOKING_DIR = '/001_Safari/';
+require_once __DIR__ . '/iti_confirmed_service.php';
 
 /** ['programs' => usable programmes, newest first, 'skipped' => [{id, …, reason}]] of a 001_Safari folder. */
 function iti_ck_programs(PDO $db, string $folder): array {
@@ -43,7 +41,6 @@ function iti_ck_programs(PDO $db, string $folder): array {
     $out = ['programs' => [], 'skipped' => [], 'documents' => []];
     if (!$reqs) return $out;
 
-    require_once __DIR__ . '/iti_confirmed_service.php';
     foreach (array_keys($reqs) as $rid) iti_conf_heal_superseded($db, $rid);   // older finals of a renamed Calc path
     $in = implode(',', array_fill(0, count($reqs), '?'));
     $st = $db->prepare("SELECT * FROM iti_programs WHERE lead_request_id IN ($in)
@@ -56,14 +53,16 @@ function iti_ck_programs(PDO $db, string $folder): array {
         if (($p['status'] ?? '') === 'confirmed' && empty($p['superseded_by']) && !isset($confOf[(int)$p['lead_request_id']])) $confOf[(int)$p['lead_request_id']] = (int)$p['id'];
     }
     foreach ($rows as $p) {
-        if (!empty($p['superseded_by'])) continue;        // an older version of a final programme
         $rid   = (int)$p['lead_request_id'];
         $final = ($p['stage'] ?? '') === 'final';
         $calc  = (string)($p['source_calc_path'] ?? '');
-        $fromBooking = $final && stripos($calc, CK_ITI_BOOKING_DIR) !== false;
+        $older = (int)($p['superseded_by'] ?? 0);
+        $fromBooking = iti_conf_booking_final($p);
         $confirmed   = ($p['status'] ?? '') === 'confirmed';
         $reason = null;
-        if (empty($p['start_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$p['start_date'])) {
+        if ($older) {
+            $reason = 'older version of #' . $older;
+        } elseif (empty($p['start_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$p['start_date'])) {
             $reason = 'no start date';
         } elseif (isset($confOf[$rid]) && $confOf[$rid] !== (int)$p['id']) {
             $reason = 'not the confirmed program of the request (#' . $confOf[$rid] . ')';
@@ -75,8 +74,8 @@ function iti_ck_programs(PDO $db, string $folder): array {
             $out['skipped'][] = ['id' => (int)$p['id'], 'request_id' => $rid, 'client_folder' => $reqs[$rid],
                                  'title' => iti_ck_pick($p, 'title_', (string)($p['display_language'] ?? 'it')),
                                  'stage' => $p['stage'] ?? 'proposal', 'status' => $p['status'] ?? '', 'reason' => $reason,
-                                 'link' => ITI_MODULE_URL . '/program_edit.php?id=' . (int)$p['id']];
-            if ($reason !== 'no start date') {
+                                 'superseded_by' => $older ?: null, 'link' => ITI_MODULE_URL . '/program_edit.php?id=' . (int)$p['id']];
+            if (!$older && $reason !== 'no start date') {
                 $out['documents'][] = iti_ck_program_data($db, $p, $rid, $reqs[$rid]) + ['chosen_by' => 'document', 'reason' => $reason];
             }
             continue;

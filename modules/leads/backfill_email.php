@@ -7,13 +7,9 @@
  *   php /home4/savannp5/public_html/hub/modules/leads/backfill_email.php
  */
 
-define('DB_HOST', 'localhost');
-define('DB_NAME', 'savannp5_savannah_leads');
-define('DB_USER', 'savannp5_rdesibi');
-define('DB_PASS', 'Savannah2026');
+require_once __DIR__ . '/config.php';   // DB credentials: server-only, never in git
 
-$db = new PDO('mysql:host='.DB_HOST.';dbname='.DB_NAME.';charset=utf8mb4',
-    DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db = db();
 
 $rows = $db->query(
     "SELECT id, initial_request, notes FROM requests WHERE email IS NULL"

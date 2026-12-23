@@ -91,7 +91,7 @@ function mxMakeDate(d,mo,y,refIso){
   for(const yy of[ry-1,ry,ry+1]){if(!valid(yy))continue;const iso=yy+'-'+pad(mo)+'-'+pad(d);if(!best||!refIso||Math.abs(mxDayDiff(iso,refIso))<Math.abs(mxDayDiff(best,refIso)))best=iso;}
   return best;
 }
-/** First date written in a line: "22DEC", "22 DEC", "22 DIC", "22/12", "22/12/2026" → ISO, else ''. */
+/** First date written in a line: "22DEC", "22 DEC", "22 DIC", "22/12", "22/12/2026", "22.12.2026" → ISO, else ''. */
 function mxLineDate(line,refIso){
   const up=String(line||'').replace(/\xa0/g,' ').toUpperCase();
   const found=[];
@@ -100,6 +100,8 @@ function mxLineDate(line,refIso){
   while((m=reMon.exec(up))){const iso=mxMakeDate(+m[1],MX_MONTHS[m[2]],0,refIso);if(iso)found.push([m.index,iso]);}
   const reNum=/(?:^|[^\d\/:.])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d\/])/g;
   while((m=reNum.exec(up))){const iso=mxMakeDate(+m[1],+m[2],m[3]?+m[3]:0,refIso);if(iso)found.push([m.index,iso]);}
+  const reDot=/(?:^|[^\d\/:.])(\d{1,2})\.(\d{1,2})\.(20\d{2})(?!\d)/g;   // "20.09.2027" (with its year only: "20.09" is a time)
+  while((m=reDot.exec(up))){const iso=mxMakeDate(+m[1],+m[2],+m[3],refIso);if(iso)found.push([m.index,iso]);}
   found.sort((a,b)=>a[0]-b[0]);
   return found.length?found[0][1]:'';
 }
@@ -140,8 +142,10 @@ function mxFlight(line){
 /** Times of a line, in order ("08:20-10:40", "8.20", "1305 1440" in a GDS line). */
 function mxTimes(line){
   const g=parseIataLine(line);if(g)return[iataTimeToHHMM(g.depTime),iataTimeToHHMM(g.arrTime)];
-  const out=[];const re=/(\d{1,2})[.,:h](\d{2})\s*(am|pm)?/gi;let m;
-  while((m=re.exec(String(line||'')))){let h=parseInt(m[1]);const ap=(m[3]||'').toLowerCase();if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0;if(h<24&&+m[2]<60)out.push(pad(h)+':'+m[2]);}
+  // Full dates out first ("20.09.2027" is not 20:09); "PM", "P.M." (same rules as includes/flight_times.php).
+  const s=String(line||'').replace(/\xa0/g,' ').replace(/(^|[^\d.:\/])\d{1,2}([.\/-])\d{1,2}\2(?:20\d{2}|\d{2})(?![.:\/]?\d)/g,'$1 ');
+  const out=[];const re=/(\d{1,2})[.,:h](\d{2})(?:\s*([ap])\.?m\b)?/gi;let m;
+  while((m=re.exec(s))){let h=parseInt(m[1]);const ap=(m[3]||'').toLowerCase();if(ap==='p'&&h<12)h+=12;if(ap==='a'&&h===12)h=0;if(h<24&&+m[2]<60)out.push(pad(h)+':'+m[2]);}
   return out;
 }
 function mxLeg(line,refIso){return{line:String(line||''),route:mxRoute(line),flight:mxFlight(line),times:mxTimes(line),date:mxLineDate(line,refIso)};}

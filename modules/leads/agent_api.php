@@ -126,7 +126,7 @@ function agent_audit(PDO $db, string $action, $reqId, array $payload, string $re
                               'followup_scan', 'followup_update', 'followup_upsert', 'staff_mail_save_eml', 'staff_mail_reply', 'drafts_cleanup', 'iti_update_activity', 'sales_response_dismiss', 'sales_response_seller_alerts',
                               'ck_set_owners', 'ck_set_group_closed', 'ck_findings_upsert', 'iti_create_destination', 'iti_import_program', 'iti_supplier_blocklist', 'predeparture_email', 'predeparture_auto_run', 'predeparture_dismiss',
                               'folder_ids_backfill', 'folders_orphans', 'archive_cancelled', 'grp_member_tags', 'gate_run', 'reassign_request', 'notify_request_agent', 'pipeline_move',
-                              'set_commission_split', 'commission_backfill', 'iti_confirmed_program',
+                              'set_commission_split', 'commission_backfill', 'iti_confirmed_program', 'iti_confirmed_repair',
                               'commission_set', 'commission_approve', 'commission_fixed_postpone', 'commission_payment_add', 'commission_payment_cancel',
                               'commission_line_add', 'commission_beneficiary_save', 'commission_settings', 'commission_network_backfill', 'commission_seller_backfill',
                               'ai_files', 'ai_program_cloud_cost', 'server_file_to_dropbox', 'server_file_delete'], true) && empty($payload['confirm']);
@@ -2137,12 +2137,28 @@ try {
         if ($unset && !$pid) $pid = $conf ? $conf['id'] : 0;
         if (!$pid) agent_fail('No confirmed program to unset', 400);
         if (empty($in['confirm'])) {
-            agent_out(['ok' => true, 'dry_run' => true, 'request_id' => $rid, 'confirmed' => $conf, 'would' => ($unset ? 'unset' : 'set') . ' #' . $pid,
-                       'message' => 'Dry run — nothing saved. Resend with "confirm": true.']);
+            $would = ['would' => ($unset ? 'unset' : 'set') . ' #' . $pid];
+            if (!$unset) {   // same refusals as with confirm
+                try { $would += iti_conf_set($db, $rid, $pid, 'agent', false); }
+                catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400, ['programs' => $progs]); }
+            }
+            agent_out(['ok' => true, 'dry_run' => true, 'request_id' => $rid, 'confirmed' => $conf] + $would
+                      + ['message' => 'Dry run — nothing saved. Resend with "confirm": true.']);
         }
         try { $res = $unset ? iti_conf_unset($db, $rid, $pid, 'agent') : iti_conf_set($db, $rid, $pid, 'agent'); }
         catch (InvalidArgumentException $e) { agent_fail($e->getMessage(), 400, ['programs' => $progs]); }
         agent_out(['ok' => true, 'dry_run' => false, 'request_id' => $rid] + $res + ['confirmed' => iti_conf_get($db, $rid)]);
+    }
+
+    // Finals from the booking's Calc hidden by the confirmed proposal (before 17 Dec 2026): list, and with confirm put right.
+    case 'iti_confirmed_repair': {
+        require_once __DIR__ . '/../iti/includes/iti_confirmed_service.php';
+        $go = !empty($in['confirm']);
+        if ($go) agent_require_method('POST');
+        $rows = iti_conf_repair($db, (int)($in['request_id'] ?? 0), $go);
+        $done = count(array_filter($rows, function ($r) { return $r['done']; }));
+        agent_out(['ok' => true, 'dry_run' => !$go, 'count' => count($rows), 'repaired' => $done, 'requests' => $rows,
+                   'message' => $go ? $done . ' of ' . count($rows) . ' request(s) repaired.' : 'Dry run — nothing saved. Resend (POST) with "confirm": true.']);
     }
 
     case 'iti_texts': {
@@ -5077,7 +5093,7 @@ try {
         agent_fail('Unknown action "' . $agentAction . '"', 400, ['actions' => [
             'find_requests', 'list_agencies', 'create_agency', 'update_agency', 'merge_agency', 'save_agency_contact', 'delete_agency_contact', 'create_request', 'update_request', 'import_group_folder', 'move_group_folder', 'list_standard_programs',
             'copy_program', 'get_rates', 'fill_calc', 'read_calc', 'booking_check', 'gate_status', 'gate_run', 'confirm_preview', 'confirm_booking', 'send_booking_email',
-            'rollback_booking', 'reopen_cancelled', 'iti_programs', 'iti_confirmed_program', 'iti_texts', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
+            'rollback_booking', 'reopen_cancelled', 'iti_programs', 'iti_confirmed_program', 'iti_confirmed_repair', 'iti_texts', 'iti_save_texts', 'update_rate', 'replace_flight_rates',
             'iti_lodges', 'iti_lodge', 'iti_destinations', 'iti_destination', 'iti_lodge_photos', 'iti_destination_photo',
             'iti_update_lodge', 'iti_update_destination', 'iti_create_lodge', 'iti_samples', 'iti_program', 'iti_document', 'iti_vouchers', 'iti_create_personal', 'iti_update_program',
             'iti_update_day', 'iti_publish', 'iti_delete_draft', 'iti_terms_list', 'iti_terms_override', 'iti_terms_save', 'iti_calc_plan', 'iti_final_from_calc', 'iti_save_alias', 'iti_aliases', 'iti_tag_sample',

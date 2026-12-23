@@ -10,6 +10,10 @@
  * iti_program.
  */
 
+require_once __DIR__ . '/../../../includes/flight_times.php';   // AM / PM, full dates
+
+const ITI_IF_MONTHS = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
+
 /** Airline names by IATA code (only to print "Ethiopian Airlines ET 867"); unknown code → the flight number alone. */
 const ITI_IF_AIRLINES = [
     'ET' => 'Ethiopian Airlines', 'QR' => 'Qatar Airways', 'TK' => 'Turkish Airlines', 'KL' => 'KLM', 'AF' => 'Air France',
@@ -33,48 +37,112 @@ const ITI_IF_CITIES = [
 
 /**
  * "ET 867 ADD-JRO 21DEC 15:45-18:05" → ['raw', 'flight_no' => 'ET 867', 'airline' => 'Ethiopian Airlines',
- * 'from_code', 'to_code', 'date' (Y-m-d|null), 'dep_time', 'arr_time' ('' when not given), 'parsed' => bool].
+ * 'from_code', 'to_code', 'date' (Y-m-d|null), 'dep_time', 'arr_time' ('' when not given), 'parsed' => bool,
+ * 'warning' => string|null (AM / PM on one of the two times only: the other is kept as written)].
  * $kind 'arrival' | 'departure': with one time only, an arrival's is its landing time, a departure's its take-off.
  * $startDate (Y-m-d) gives the year: a date more than 6 months before it is in the next year.
  * Several legs ("ET 815 FCO-ADD … / ET 867 ADD-JRO …"): the leg that lands in (arrival) / leaves (departure)
  * Tanzania-side, i.e. the last leg of the arrival and the first of the departure. Null for an empty text.
+ * Times in 24 or 12 hours ("07.10 PM" = 19:10); the date after the route or before the flight number, 25SEP or
+ * 25.09.2027 (23 Dec 2026, request 2727). An arrival's date is the day it lands.
  */
 function iti_if_parse(string $raw, string $kind, string $startDate = ''): ?array {
     $raw = trim($raw);
     if ($raw === '') return null;
     $out = ['raw' => $raw, 'flight_no' => '', 'airline' => '', 'from_code' => '', 'to_code' => '', 'date' => null,
-            'dep_time' => '', 'arr_time' => '', 'parsed' => false];
-    // Legs: "<airline><number> <FROM>-<TO>", each leg's text running to the next one.
-    $up = strtoupper($raw);
+            'dep_time' => '', 'arr_time' => '', 'parsed' => false, 'warning' => null];
+    // Legs: "<airline><number> <FROM>-<TO>", each leg's text running to the next one (or to the next one's date).
+    $up = strtoupper(str_replace("\xC2\xA0", ' ', $raw));
     if (!preg_match_all('/\b([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})\s+([A-Z]{3})\s*[-\/–]\s*([A-Z]{3})\b/u', $up, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return $out;
-    $legs = [];
+    $legs = []; $prevEnd = 0;
     foreach ($m as $k => $x) {
         $start = $x[0][1];
-        $end = isset($m[$k + 1]) ? $m[$k + 1][0][1] : strlen($up);
-        $legs[] = ['code' => $x[1][0], 'no' => $x[2][0], 'from' => $x[3][0], 'to' => $x[4][0],
-                   'tail' => substr($up, $start + strlen($x[0][0]), $end - $start - strlen($x[0][0]))];
+        $nl = strrpos(substr($up, 0, $start), "\n");
+        $line = $nl === false ? 0 : $nl + 1;
+        // A date before the flight number is this leg's when the leg opens its line; after another leg on the same line
+        // ("… JRO-ADD 26DEC / ET 736 …") only when that one has its date in front too.
+        $own = $line >= $prevEnd;
+        $lead = null; $from = $start;
+        if ($own || $legs[$k - 1]['lead']) {
+            $from = max($line, $prevEnd);
+            $lead = iti_if_lead_date(substr($up, $from, $start - $from), $own, $startDate);
+            $from = $lead ? $from + $lead['pos'] : $start;
+        }
+        if ($k) $legs[$k - 1]['tail'] = substr($up, $prevEnd, $from - $prevEnd);
+        $prevEnd = $start + strlen($x[0][0]);
+        $legs[] = ['code' => $x[1][0], 'no' => $x[2][0], 'from' => $x[3][0], 'to' => $x[4][0], 'lead' => $lead, 'tail' => substr($up, $prevEnd)];
     }
     $leg = $kind === 'departure' ? $legs[0] : $legs[count($legs) - 1];
     $tail = $leg['tail'];
     $out['flight_no'] = $leg['code'] . ' ' . (ltrim($leg['no'], '0') ?: '0');
     $out['airline'] = ITI_IF_AIRLINES[$leg['code']] ?? '';
     $out['from_code'] = $leg['from']; $out['to_code'] = $leg['to'];
-    if (preg_match('/\b(\d{1,2})\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b/u', $tail, $d)) {
-        $mon = array_search($d[2], ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], true) + 1;
-        $y = preg_match('/^\d{4}/', $startDate) ? (int)substr($startDate, 0, 4) : (int)date('Y');
-        if (checkdate($mon, (int)$d[1], $y)) {
-            $iso = sprintf('%04d-%02d-%02d', $y, $mon, (int)$d[1]);
-            if ($startDate !== '' && strtotime($iso) < strtotime($startDate . ' -6 months')) $iso = sprintf('%04d-%02d-%02d', $y + 1, $mon, (int)$d[1]);
-            $out['date'] = $iso;
-        }
-    }
-    if (preg_match_all('/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/u', $tail, $t, PREG_SET_ORDER)) {
-        $times = array_map(function ($x) { return sprintf('%02d:%s', (int)$x[1], $x[2]); }, $t);
-        if (count($times) >= 2) { $out['dep_time'] = $times[0]; $out['arr_time'] = $times[1]; }
+    $after = null;   // the date after the route
+    if (preg_match('/\b(\d{1,2})\s?(' . ITI_IF_MONTHS . ')\b/', $tail, $d)) $after = iti_if_date((int)$d[1], $d[2], '', $startDate);
+    elseif (preg_match('/' . FLT_DATE_RE . '/', $tail, $d)) $after = iti_if_date((int)$d['d'], $d['m'], $d['y'], $startDate);
+    $lead = $leg['lead']['date'] ?? null;
+    $out['date'] = $lead ?? $after;
+    // An arrival counts on the day it lands: "21FEB TK570 IST-JRO 17:10-00:15 (arr. 22FEB)" (program 587).
+    $landing = $kind === 'arrival' && $lead !== null && $after !== null && $after === date('Y-m-d', strtotime($lead . ' +1 day'));
+    if ($landing) $out['date'] = $after;
+
+    if (preg_match_all('/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d)' . FLT_AMPM_RE . '/', flt_blank_dates($tail), $t, PREG_SET_ORDER)) {
+        $t = array_slice($t, 0, 2);
+        $times = array_map(function ($x) { return flt_time_24h((int)$x[1], $x[2], $x[3] ?? ''); }, $t);
+        if (count($times) === 2) { $out['dep_time'] = $times[0]; $out['arr_time'] = $times[1]; }
         elseif ($kind === 'arrival') $out['arr_time'] = $times[0];
         else $out['dep_time'] = $times[0];
+        // "7:10-9:30 PM": the marker may be meant for both. Never guessed (00:xx and 13:00+ are clear without it).
+        $marked = array_filter($t, function ($x) { return ($x[3] ?? '') !== ''; });
+        foreach ($t as $i => $x) {
+            if ($marked && !isset($marked[$i]) && (int)$x[1] >= 1 && (int)$x[1] <= 12) {
+                $out['warning'] = $out['flight_no'] . ': AM / PM is written on one of the two times only. ' . $times[$i]
+                                . ' was kept as written: check it and write both times in 24 hours (e.g. 19:10-21:30).';
+            }
+        }
+    }
+    // Landing after midnight with the take-off date only: the next day (as the Operations extractor, mxResolve()).
+    if ($kind === 'arrival' && !$landing && $out['date'] !== null && $out['warning'] === null && $out['dep_time'] !== '' && $out['arr_time'] < $out['dep_time']) {
+        $out['date'] = date('Y-m-d', strtotime($out['date'] . ' +1 day'));
     }
     $out['parsed'] = true;
+    return $out;
+}
+
+/** Day + month ('SEP' | '09') + year ('' = from $startDate) → Y-m-d, null when it is no date. */
+function iti_if_date(int $day, string $month, string $year, string $startDate): ?string {
+    $mon = ctype_digit($month) ? (int)$month : array_search($month, explode('|', ITI_IF_MONTHS), true) + 1;
+    $y = $year !== '' ? (int)$year + (strlen($year) === 2 ? 2000 : 0)
+                      : (preg_match('/^\d{4}/', $startDate) ? (int)substr($startDate, 0, 4) : (int)date('Y'));
+    if (!checkdate($mon, $day, $y)) return null;
+    $iso = sprintf('%04d-%02d-%02d', $y, $mon, $day);
+    if ($year === '' && $startDate !== '' && strtotime($iso) < strtotime($startDate . ' -6 months')) $iso = sprintf('%04d-%02d-%02d', $y + 1, $mon, $day);
+    return $iso;
+}
+
+/**
+ * The date just before a flight number ("25.09.2027 ET 814 …", "Departure: 25SEP ET 814 …"): ['date', 'pos' in $prefix], or null.
+ * $words: words are allowed between the date and the flight ("25SEP by ET 814"), never digits (a time there = another leg's).
+ */
+function iti_if_lead_date(string $prefix, bool $words, string $startDate): ?array {
+    $gap = $words ? '[^\d]*$' : '[\s,;:\/–-]*$';
+    if (preg_match('/' . FLT_DATE_RE . $gap . '/', $prefix, $d, PREG_OFFSET_CAPTURE)) {
+        $iso = iti_if_date((int)$d['d'][0], $d['m'][0], $d['y'][0], $startDate);
+    } elseif (preg_match('/\b(\d{1,2})\s?(' . ITI_IF_MONTHS . ')(?:\s?(20\d{2}))?\b' . $gap . '/', $prefix, $d, PREG_OFFSET_CAPTURE)) {
+        $iso = iti_if_date((int)$d[1][0], $d[2][0], $d[3][0] ?? '', $startDate);
+    } else {
+        return null;
+    }
+    return $iso !== null ? ['date' => $iso, 'pos' => $d[0][1]] : null;
+}
+
+/** Warnings on the times of a Calc's arrival / departure texts (calc_read_file()). */
+function iti_if_calc_warnings(string $arrival, string $departure): array {
+    $out = [];
+    foreach (['arrival' => $arrival, 'departure' => $departure] as $kind => $text) {
+        $f = iti_if_parse($text, $kind);
+        if ($f && $f['warning'] !== null) $out[] = ucfirst($kind) . ' flight ' . $f['warning'];
+    }
     return $out;
 }
 

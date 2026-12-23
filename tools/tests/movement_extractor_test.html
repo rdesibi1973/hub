@@ -82,6 +82,14 @@ eq('1218 flight TK, date 22/12',[ma.date,ma.time,ma.flight],['22/12/2026','00:15
 eq('Calc line + flight date for the night dialog',[ma._calc,ma._flightDate],['JRO 22 DEC 00:15 TK (IST-JRO, da MXP il 21/12)','2026-12-22']);
 eq('mxFlight words',[mxFlight('arrivo il 21 alle 10:40'),mxFlight('by TK'),mxFlight('ET 815 ADD-JRO'),mxFlight('NO 1234 MXP-ZNZ')],['','TK','ET 815','NO 1234']);
 
+// 12-hour clock and full dates with dots (request 2727, 23 Dec 2026): 20.09.2027 is a date, not 20:09.
+const ap=extractMovements(calc([['20/09/2027','ARUSHA','Planet Lodge'],['25/09/2027','ARUSHA-JRO','']],
+  ['19.09.2027 ET 737 MXP/ADD 11.40 PM - 07.20 AM','20.09.2027 ET 815 ADD/JRO 08.20 AM -10.40 AM'],
+  ['25.09.2027 ET 814 JRO/ADD 07.10 PM -09.30 PM','26.09.2027 ET 736 ADD/MXP 12.15 AM -05.50 AM']),'Eliseo','x');
+eq('AM / PM arrival',pick(ap,'Main arrival'),[['20/09/2027','10:40','ET 815','2','']]);
+eq('AM / PM departure',pick(ap,'Main departure'),[['25/09/2027','19:10','ET 814','2','']]);
+eq('mxTimes',[mxTimes('20.09.2027 7:10 P.M.'),mxTimes('22/12/2026 18:00'),mxTimes('08:20-10:40')],[['19:10'],['18:00'],['08:20','10:40']]);
+
 // Typo far from the Calc day: Calc day kept + warning.
 const t=extractMovements(calc([['21/12/2026','ARUSHA','Planet Lodge'],['23/12/2026','ARUSHA-JRO','']],['22NOV ET815 ADD-JRO 10:40'],['ET816']),'Gialli','x');
 eq('far date kept Calc',pick(t,'Main arrival')[0][0],'21/12/2026');

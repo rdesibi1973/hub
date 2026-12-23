@@ -10,7 +10,8 @@
  *   - at booking (Confirm Safari / group import): iti_conf_auto() — the program chosen in the confirm panel,
  *     else the only active final program, else the only active program; several → left to the seller (the
  *     request page asks).
- * A final program regenerated from the same Calc keeps the mark (iti_final.php, supersede step).
+ * A final program regenerated from the same Calc keeps the mark (iti_final.php, supersede step). A confirmed proposal
+ * without a Calc gives the mark to the final generated from the booking's Calc (iti_conf_booking_final(), 17 Dec 2026, #3618).
  * Program number (Roberto, 2 Dec 2026): a program carries the number of its Calc (01_…, 02_… from Copy Programs) —
  * iti_conf_number(). Versions of each other = same number AND same programme (iti_conf_key(): "01|dumashort"; 4 Dec 2026:
  * 01_…_DumaShort and 01_…_Pumba are two alternatives quoted together, #409 / #410). At most ONE active program per key in a
@@ -30,6 +31,14 @@ const ITI_CONF_KINDS = [
     'import' => 'Imported',
     'manual' => 'Manual',
 ];
+
+/** Confirmed bookings' Dropbox folder (CK_BASE in ck_lib.php), as it appears in source_calc_path. */
+const ITI_CONF_BOOKING_DIR = '/001_Safari/';
+
+/** A final program generated from a Calc in 001_Safari, i.e. after the booking was confirmed (also used by iti_ck_export.php). */
+function iti_conf_booking_final(array $p): bool {
+    return ($p['stage'] ?? '') === 'final' && stripos((string)($p['source_calc_path'] ?? ''), ITI_CONF_BOOKING_DIR) !== false;
+}
 
 /**
  * Client programs of a request, confirmed first, then active (not cancelled / superseded), newest first.
@@ -181,11 +190,14 @@ function iti_conf_keys_differ(?string $a, ?string $b): bool {
  * What the one-active-program-per-key rule does on the programs of a request (rows of iti_programs). No DB.
  * 'restore' = [id => superseded_by]: marked as older versions of a different program (the rule before 4 Dec 2026 compared
  * the number only); 'groups' = [{key, keep, old[], move (the confirmed mark goes to keep), why}].
- * Among the active programs with the same key: the confirmed one stays — or the newest regeneration of its own Calc, which
- * takes the mark —, else the newest generated from a Calc (a copy of a sample must not hide it), else the newest.
+ * Among the active programs with the same key: the confirmed one stays — or the newest regeneration of its own Calc, or, when
+ * it has no Calc (a proposal), the newest final from the booking's Calc (iti_conf_booking_final()): that one takes the mark —,
+ * else the newest generated from a Calc (a copy of a sample must not hide it), else the newest.
  * A program whose name has no programme belongs to the only programme of its number; with several it stays on its own.
+ * $repair: 'restore' also has the finals hidden by a confirmed proposal before 17 Dec 2026 (iti_conf_hidden_final()). Only
+ * iti_conf_repair() asks for it: the list is shown before anything is written, so the rule run on every read leaves them.
  */
-function iti_conf_plan(array $rows): array {
+function iti_conf_plan(array $rows, bool $repair = false): array {
     $byId = [];
     foreach ($rows as $p) if (($p['program_type'] ?? 'personal') !== 'sample') $byId[(int)$p['id']] = $p;
     krsort($byId);   // newest first
@@ -195,7 +207,8 @@ function iti_conf_plan(array $rows): array {
         $key = iti_conf_key($p);
         $by  = (int)($p['superseded_by'] ?? 0);
         if ($by) {
-            if (!isset($byId[$by]) || !iti_conf_keys_differ($key, iti_conf_key($byId[$by]))) continue;
+            if (!isset($byId[$by])) continue;
+            if (!iti_conf_keys_differ($key, iti_conf_key($byId[$by])) && !($repair && iti_conf_hidden_final($p, $byId[$by]))) continue;
             $restore[$id] = $by;
             $p['status'] = '';   // a mark left on an older version does not come back with it
         }
@@ -220,15 +233,24 @@ function iti_conf_plan(array $rows): array {
             foreach ($ps as $p) if ($calcOf($p) !== '') { $keep = $p; break; }
             if ($conf) {
                 $keep = $conf;
-                if ($calcOf($conf) !== '') foreach ($ps as $p) if ($calcOf($p) === $calcOf($conf)) { $keep = $p; break; }   // its newest regeneration
+                $own  = $calcOf($conf);
+                foreach ($ps as $p) if ($own !== '' ? $calcOf($p) === $own : iti_conf_booking_final($p)) { $keep = $p; break; }   // newest first
             }
             $new  = (int)$keep['id'];
             $move = $conf && (int)$conf['id'] !== $new;
-            $groups[] = ['key' => $num . '|' . $prog, 'keep' => $new, 'old' => array_values(array_diff(array_keys($ps), [$new])), 'move' => $move,
-                         'why' => $conf && !$move ? 'the confirmed program stays.' : ($calcOf($keep) !== '' ? 'the newest generated from the Calc stays.' : 'the newest stays.')];
+            if ($move)     $why = $own !== '' ? 'the newest generated from the Calc stays.' : 'the final from the booking Calc replaces the confirmed proposal, which has no Calc.';
+            elseif ($conf) $why = 'the confirmed program stays.';
+            else           $why = $calcOf($keep) !== '' ? 'the newest generated from the Calc stays.' : 'the newest stays.';
+            $groups[] = ['key' => $num . '|' . $prog, 'keep' => $new, 'old' => array_values(array_diff(array_keys($ps), [$new])), 'move' => $move, 'why' => $why];
         }
     }
     return ['restore' => $restore, 'groups' => $groups];
+}
+
+/** $p = a final from the booking's Calc, marked as an older version of $by = the active confirmed proposal without a Calc. */
+function iti_conf_hidden_final(array $p, array $by): bool {
+    return iti_conf_booking_final($p) && iti_conf_key($p) !== null && iti_conf_key($by) !== null
+        && ($by['status'] ?? '') === 'confirmed' && empty($by['superseded_by']) && trim((string)($by['source_calc_path'] ?? '')) === '';
 }
 
 function iti_conf_rows(PDO $db, int $requestId): array {
@@ -249,16 +271,19 @@ function iti_conf_unsupersede(PDO $db, int $programId): void {
  * programs wrongly marked as older versions of a different program become active again.
  * Also heals the finals left active before 2 Dec 2026 next to a newer one of the same Calc (folder renamed: #379 / #447).
  * Called when a request's programs are read and after every path that creates / links a program. Idempotent, never
- * throws. Returns the ids marked superseded.
+ * throws. Returns the ids marked superseded. $repair: see iti_conf_plan().
  */
-function iti_conf_heal_superseded(PDO $db, int $requestId): array {
+function iti_conf_heal_superseded(PDO $db, int $requestId, bool $repair = false): array {
     $done = [];
     if ($requestId <= 0) return $done;
     try {
-        $plan = iti_conf_plan(iti_conf_rows($db, $requestId));
+        $rows = array_column(iti_conf_rows($db, $requestId), null, 'id');
+        $plan = iti_conf_plan($rows, $repair);
         foreach ($plan['restore'] as $id => $by) {
             iti_conf_unsupersede($db, $id);
-            iti_conf_log($requestId, $id, 'Program #' . $id . ' is not an older version of #' . $by . ' (different program): restored', '', '');
+            iti_conf_log($requestId, $id, iti_conf_keys_differ(iti_conf_key($rows[$id]), iti_conf_key($rows[$by]))
+                ? 'Program #' . $id . ' is not an older version of #' . $by . ' (different program): restored'
+                : 'Program #' . $id . ' (final from the booking Calc) was hidden by the confirmed proposal #' . $by . ': restored', '', '');
         }
         foreach ($plan['groups'] as $g) {
             $new = $g['keep']; $old = $g['old'];
@@ -270,11 +295,49 @@ function iti_conf_heal_superseded(PDO $db, int $requestId): array {
             }
             iti_conf_log($requestId, $new, 'Program ' . strstr($g['key'], '|', true) . ': #' . $new . ' is the current one; older version' . (count($old) > 1 ? 's' : '') . ' #' . implode(', #', $old),
                          'Same number and same program: ' . $g['why'],
-                         $g['move'] ? 'The confirmed mark moved to #' . $new . ' (same Calc, regenerated).' : '');
+                         $g['move'] ? 'The confirmed mark moved to #' . $new . '.' : '');
             $done = array_merge($done, $old);
         }
     } catch (Throwable $e) { error_log('iti_conf_heal_superseded #' . $requestId . ': ' . $e->getMessage()); }
     return $done;
+}
+
+/**
+ * Repair of the finals hidden before 17 Dec 2026: a final from the booking's Calc marked as an older version of the confirmed
+ * proposal becomes active again and takes the mark (iti_conf_plan() with $repair). $requestId 0 = every request; $go false =
+ * only the list. Idempotent. Rows: {request_id, folder, confirmed_now, start_now, restore[], confirmed_after, start_after, done}.
+ */
+function iti_conf_repair(PDO $db, int $requestId = 0, bool $go = false): array {
+    $st = $db->prepare("SELECT DISTINCT f.lead_request_id FROM iti_programs f JOIN iti_programs c ON c.id = f.superseded_by AND c.lead_request_id = f.lead_request_id
+                         WHERE f.stage = 'final' AND f.status <> 'cancelled' AND c.status = 'confirmed' AND c.superseded_by IS NULL
+                           AND (c.source_calc_path IS NULL OR c.source_calc_path = '')" . ($requestId > 0 ? ' AND f.lead_request_id = ?' : '') . ' ORDER BY f.lead_request_id');
+    $st->execute($requestId > 0 ? [$requestId] : []);
+    $hidden = function (array $rows): array {   // [final => the confirmed proposal that hides it]
+        return array_filter(iti_conf_plan($rows, true)['restore'], function ($by, $id) use ($rows) { return iti_conf_hidden_final($rows[$id], $rows[$by]); }, ARRAY_FILTER_USE_BOTH);
+    };
+    $out = [];
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $rid) {
+        $rid  = (int)$rid;
+        $rows = array_column(iti_conf_rows($db, $rid), null, 'id');
+        $fix  = $hidden($rows);
+        if (!$fix) continue;
+        $now = (int)reset($fix); $after = $now;
+        foreach (iti_conf_plan($rows, true)['groups'] as $g) if ($g['move'] && in_array($now, $g['old'], true)) $after = $g['keep'];
+        $folder = null;
+        try {
+            $q = $db->prepare('SELECT practice_code FROM requests WHERE id = ?');
+            $q->execute([$rid]);
+            $folder = $q->fetchColumn() ?: null;
+        } catch (Throwable $e) { /* only the name */ }
+        $r = ['request_id' => $rid, 'folder' => $folder, 'confirmed_now' => $now, 'start_now' => $rows[$now]['start_date'] ?? null,
+              'restore' => array_keys($fix), 'confirmed_after' => $after, 'start_after' => $rows[$after]['start_date'] ?? null, 'done' => false];
+        if ($go) {
+            iti_conf_heal_superseded($db, $rid, true);
+            $r['done'] = !$hidden(array_column(iti_conf_rows($db, $rid), null, 'id'));   // the heal never throws: read again
+        }
+        $out[] = $r;
+    }
+    return $out;
 }
 
 /**
@@ -338,9 +401,9 @@ function iti_conf_unmarked_status_sql(): string {
 /**
  * Mark $programId as the confirmed program of $requestId (the other confirmed ones of the request are unmarked).
  * $how: 'hub' | 'booking' | 'agent' | 'editor' (timeline text). Throws InvalidArgumentException on a program
- * not linked to the request, cancelled or superseded.
+ * not linked to the request, cancelled or superseded. $go false = only check (same refusals): 'changed' = it would change.
  */
-function iti_conf_set(PDO $db, int $requestId, int $programId, string $how = 'hub'): array {
+function iti_conf_set(PDO $db, int $requestId, int $programId, string $how = 'hub', bool $go = true): array {
     $progs = iti_conf_programs($db, $requestId);
     $p = null;
     foreach ($progs as $x) if ($x['id'] === $programId) $p = $x;
@@ -359,6 +422,7 @@ function iti_conf_set(PDO $db, int $requestId, int $programId, string $how = 'hu
     $others = [];
     foreach ($progs as $x) if ($x['id'] !== $programId && $x['status'] === 'confirmed') $others[] = $x['id'];
     if ($p['confirmed'] && !$others) return ['changed' => false, 'program_id' => $programId, 'unmarked' => []];
+    if (!$go) return ['changed' => true, 'program_id' => $programId, 'unmarked' => $others];
 
     $db->prepare('UPDATE iti_programs SET status = ' . iti_conf_unmarked_status_sql() . " WHERE lead_request_id = ? AND status = 'confirmed' AND id <> ?")
        ->execute([$requestId, $programId]);

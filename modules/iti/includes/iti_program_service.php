@@ -641,6 +641,7 @@ function iti_ps_update_program(PDO $db, int $id, array $fields, bool $go): array
             $fltChanges[$col] = $v;
             $changes[$kind] = ['from' => $from, 'to' => $v, 'parsed' => $parsed];
             if ($parsed && !$parsed['parsed']) $changes[$kind]['warning'] = 'Not readable as "<flight> <FROM>-<TO> <DDMON> <HH:MM>[-<HH:MM>]": kept and shown as text.';
+            elseif ($parsed && $parsed['warning'] !== null) $changes[$kind]['warning'] = $parsed['warning'];
         }
     }
     if ($lead !== false && (int)($p['lead_request_id'] ?? 0) !== (int)$lead) {
@@ -910,7 +911,9 @@ function iti_ps_calc_generate(PDO $db, int $rid, array $plan, array $who): array
     if (empty($plan['_auto'])) {   // no sample close enough to the Calc: probably a sample is missing
         iti_final_nofit_memo($db, (string)$plan['_calc']['file'], (int)$plan['_sample_id'], $rid, (string)($who['username'] ?? 'The agent'), $plan['_ranking'] ?? []);
     }
-    return ['program_id' => (int)$res['program_id'], 'superseded' => $res['superseded'],
+    return ['program_id' => (int)$res['program_id'], 'superseded' => $res['superseded'],   // older programs it replaces, never itself
+            'superseded_by' => $res['superseded_by'], 'warning' => $res['warning'],       // set when the new program did not stay active
+            'calc' => ['file' => $plan['_calc']['file'], 'warnings' => $plan['_calc']['warnings'] ?? []],   // as in the plan
             'locality' => $res['locality'] ?? '',   // beach place swapped in titles / subtitle, texts to check (iti_locality.php)
             'translation' => $res['translation'] ?? null,   // texts the sample lacked in the language, translated with AI
             'transfers_unlinked' => $res['transfers_unlinked'] ?? [],   // free-text transfers with no catalogue route (vouchers can't split them)

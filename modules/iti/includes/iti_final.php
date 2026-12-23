@@ -942,15 +942,34 @@ function iti_final_stay_text(string $lang, bool $beach): string {
 }
 
 /**
- * Client name for the program title: the first guest of the Calc with a name
- * ("Luca De Sanctis"), else the Hub customer name with its words split
- * ("LucaDeSanctis" → "Luca De Sanctis").
+ * Client name for the program title: the guest of the Calc who is the Hub customer
+ * ("MartinaEliseo" = "MARTINA ELISEO": the list may be alphabetical, request 2727), else the
+ * first guest with a name ("Luca De Sanctis"), else the Hub customer name with its words split
+ * ("LucaDeSanctis" → "Luca De Sanctis"). All capitals → proper case.
  */
 function iti_final_customer_name(array $calc, string $customer): string {
+    $key = iti_final_name_key($customer);
+    $first = '';
     foreach ($calc['guests'] ?? array() as $g) {
-        if (empty($g['tba']) && trim((string)$g['name']) !== '') return trim((string)$g['name']);
+        $name = trim((string)($g['name'] ?? ''));
+        if (!empty($g['tba']) || $name === '') continue;
+        if ($key !== '' && iti_final_name_key($name) === $key) return iti_final_proper_name($name);
+        if ($first === '') $first = $name;
     }
-    return trim(preg_replace('/(?<=\p{Ll})(?=\p{Lu})/u', ' ', $customer));
+    return iti_final_proper_name($first !== '' ? $first : trim(preg_replace('/(?<=\p{Ll})(?=\p{Lu})/u', ' ', $customer)));
+}
+
+/** Letters only, lower case, no accents: "Nicolò D'Angelo" → "nicolodangelo". */
+function iti_final_name_key(string $s): string {
+    $s = preg_replace('/&([a-z]{1,2})(?:acute|grave|circ|tilde|uml|cedil|ring|slash|caron|lig);/i', '$1', htmlentities($s, ENT_NOQUOTES | ENT_HTML5, 'UTF-8'));
+    return (string)preg_replace('/[^\p{L}]+/u', '', mb_strtolower(html_entity_decode($s, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'UTF-8'));
+}
+
+/** "MARTINA ELISEO" → "Martina Eliseo", "D'ANGELO" → "D'Angelo"; a name not all in capitals stays as written. */
+function iti_final_proper_name(string $s): string {
+    if ($s === '' || mb_strtoupper($s, 'UTF-8') !== $s) return $s;
+    $s = mb_convert_case($s, MB_CASE_TITLE, 'UTF-8');
+    return preg_replace_callback("/(?<!\\p{L})(\\p{L}['’])(\\p{Ll})/u", function ($m) { return $m[1] . mb_strtoupper($m[2], 'UTF-8'); }, $s);
 }
 
 // Two lodges this close count as the same area when aligning the Calc with the sample.
@@ -1657,13 +1676,19 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
                        'refs' => array('program_id' => $newId, 'calc_file' => isset($calc['file']) ? $calc['file'] : null)));
     // One program per number (01, 02…) in the request: e.g. a copy of a sample numbered like this Calc (iti_confirmed_service.php).
     require_once __DIR__ . '/iti_confirmed_service.php';
-    $old = array_values(array_unique(array_merge((array)$old, iti_conf_heal_superseded($db, $requestId))));
+    $old = array_values(array_diff(array_unique(array_merge((array)$old, iti_conf_heal_superseded($db, $requestId))), array((int)$newId)));
+    // The new program itself can end as an older version (the confirmed one has its own Calc, or this Calc is still a quote's).
+    $st = $db->prepare('SELECT superseded_by FROM iti_programs WHERE id = ?');
+    $st->execute(array($newId));
+    $by = (int)$st->fetchColumn();
+    $warning = $by ? 'Program #' . $newId . ' is NOT the active program: it was saved as an older version of #' . $by
+                     . ' (same number and program), which stays. To use #' . $newId . ' instead: remove the confirmed mark of #' . $by . ', then restore #' . $newId . '.' : null;
     // The sample's texts in $lang: most samples have no Spanish / German, and the program came out in English with
     // Italian pieces (30 Nov 2026). Before the caller saves the client document. Never throws.
     require_once __DIR__ . '/iti_translate.php';
     $tr = iti_translate_fill((int)$newId, $lang, array('request_id' => $requestId,
         'user' => array('id' => !empty($who['id']) ? (int)$who['id'] : null, 'username' => (string)($who['username'] ?? 'system'))));
-    return array('program_id' => $newId, 'locality' => iti_loc_message($loc), 'superseded' => $old, 'plan' => $plan, 'translation' => $tr,
+    return array('program_id' => $newId, 'locality' => iti_loc_message($loc), 'superseded' => $old, 'superseded_by' => $by ?: null, 'warning' => $warning, 'plan' => $plan, 'translation' => $tr,
                  'transfers_linked' => $trLink['linked'], 'transfers_unlinked' => $trLink['unlinked']);
 }
 

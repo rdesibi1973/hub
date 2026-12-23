@@ -17,11 +17,14 @@
  */
 require_once __DIR__ . '/../../leads/includes/folder_parser.php';
 require_once __DIR__ . '/../../leads/includes/ck_lib.php';   // ck_is_other_destination()
+require_once __DIR__ . '/../../../includes/flight_times.php';     // AM / PM, full dates (shared with ITI)
 
 const OPS_NIGHT_CUTOFF   = '06:00:00';
 const OPS_CALC_RECHECK   = 600;     // seconds before a cached Calc is compared with Dropbox again
 const OPS_CALC_VERSION   = 4;       // bump when ops_calc() reads differently: cached results are read again
 const OPS_WARN_DAYS      = 7;       // flight / time missing this close to the date → warning
+/** A time in a Calc flight text: 19:10, 19.10, 19H10, 07.10 PM (flt_time_24h()). */
+const OPS_TIME_RE        = '/\b(\d{1,2})[:.,;H](\d{2})(?!\d)' . FLT_AMPM_RE . '/';
 const OPS_TBA_RE         = '/\b(TBA|TBC|TBD)\b|to be (advised|confirmed)|da definire/i';
 /** Overnight in Arusha (Calc OVERNIGHT / HOTEL text). */
 const OPS_ARUSHA_WORDS   = ['ARUSHA', 'KIBO PALACE', 'GRAN MELIA', 'MOUNT MERU', 'MT MERU', 'ONSEA', 'RIVERTREES', 'DULUTI',
@@ -442,8 +445,8 @@ function ops_flight_facts(string $text): array {
     $mon = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
     $flights = ops_text_flights($text);
     $times = $dates = [];
-    if (preg_match_all('/\b(\d{1,2})[:.,;H](\d{2})\b/', $up, $m, PREG_SET_ORDER)) {
-        foreach ($m as $x) if ((int)$x[1] < 24 && (int)$x[2] < 60) $times[] = sprintf('%02d:%02d', (int)$x[1], (int)$x[2]);
+    if (preg_match_all(OPS_TIME_RE, flt_blank_dates($up), $m, PREG_SET_ORDER)) {
+        foreach ($m as $x) if ((int)$x[1] < 24 && (int)$x[2] < 60) $times[] = flt_time_24h((int)$x[1], $x[2], $x[3] ?? '');
     }
     // IATA lines: "ET 815 12OCT ADDJRO 1305 1440" → departure + arrival times.
     if (preg_match_all('/\b[A-Z]{6}\b[^\n]*?\b(\d{4})\s+#?(\d{4})\b/', $up, $m, PREG_SET_ORDER)) {
@@ -477,8 +480,8 @@ function ops_time_dates(string $text, string $time): array {
         if (preg_match_all('/\b(\d{1,2})(?:ST|ND|RD|TH)?\s?(' . $mon . ')[A-Z]*\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
             foreach ($m as $x) $dates[] = [$x[0][1], sprintf('%02d', (int)$x[1][0]) . $x[2][0]];
         }
-        if (preg_match_all('/\b(\d{1,2})[:.,;H](\d{2})\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
-            foreach ($m as $x) if ((int)$x[1][0] < 24 && (int)$x[2][0] < 60) $times[] = [$x[0][1], sprintf('%02d:%02d', (int)$x[1][0], (int)$x[2][0])];
+        if (preg_match_all(OPS_TIME_RE, flt_blank_dates($line), $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            foreach ($m as $x) if ((int)$x[1][0] < 24 && (int)$x[2][0] < 60) $times[] = [$x[0][1], flt_time_24h((int)$x[1][0], $x[2][0], $x[3][0] ?? '')];
         }
         if (preg_match_all('/\b[A-Z]{6}\b[^\n]*?\b(\d{4})\s+#?(\d{4})\b/', $line, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
             foreach ($m as $x) foreach ([$x[1], $x[2]] as $t) {

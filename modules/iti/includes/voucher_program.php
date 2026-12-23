@@ -353,6 +353,7 @@ function voucher_model_from_program(PDO $db, int $pid, array $opts = []): array
     if ($intl['departure'] && !$depUsed) $warn[] = 'Departure flight "' . $intl['departure']['raw'] . '" is on no airport transfer (no transfer to the airport on ' . voucher_fmt_date($depDate) . ').';
     foreach ([['arrival', 'arrival_details'], ['departure', 'departure_details']] as $x) {
         if ($intl[$x[0]] && !$intl[$x[0]]['parsed']) $warn[] = ucfirst($x[0]) . ' flight "' . $intl[$x[0]]['raw'] . '" not readable (expected e.g. "ET 867 ADD-JRO 21DEC 15:45-18:05"): shown as text.';
+        elseif ($intl[$x[0]] && $intl[$x[0]]['warning'] !== null) $warn[] = ucfirst($x[0]) . ' flight ' . $intl[$x[0]]['warning'];
     }
     if (!$intl['arrival'] && $transfers && $transfers[0]['date'] === (string)$p['start_date'] && voucher_prog_is_airport($transfers[0]['from'])) {
         $warn[] = 'No arrival flight: the airport pick-up has no time (iti_update_program fields.arrival).';

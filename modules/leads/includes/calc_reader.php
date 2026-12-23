@@ -17,6 +17,7 @@
  * Passport numbers are never read. Keep PHP-7 style (no match / arrow functions).
  */
 require_once __DIR__ . '/safari_check.php';
+require_once __DIR__ . '/../../iti/includes/iti_intl_flights.php';   // AM / PM warnings of the guests' flights
 
 /**
  * The Calc was found but cannot be read as it is (several pax sheets and none marked CONF,
@@ -448,6 +449,7 @@ function calc_read_file(string $path, string $wantSheet = ''): array {
     if ($tl['tl'] > 0) $paxOut['tl_source'] = $tl['source'];
 
     $flights = sc_flight_blocks($v);
+    $warnings = array_merge($warnings, iti_if_calc_warnings((string)$flights['arrival'], (string)$flights['departure']));
     $start = $days ? $days[0]['date'] : null;
     $end   = $days ? $days[count($days) - 1]['date'] : null;
     $jeeps = $paxNum('jeep');

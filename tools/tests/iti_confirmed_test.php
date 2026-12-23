@@ -65,6 +65,30 @@ $t('restored, then grouped',  array_keys($p['restore']) === [2, 1] && $p['groups
 $p = iti_conf_plan([$row(1, '01_A(A-B)_Duma', null, 99), $row(2, '01_A(A-B)_Pumba', null, 3, 'cancelled'), $row(3, '01_A(A-B)_Simba')]);
 $t('unknown / cancelled kept', $p === ['restore' => [], 'groups' => []]);
 
+// A confirmed proposal without a Calc and the final from the booking's Calc (17 Dec 2026, #3618: #554 / #603)
+$fin  = function (int $id, string $calc, ?int $by = null, string $status = 'draft') use ($row) {
+    return ['stage' => 'final'] + $row($id, '03_C(A-B)_Pumba', $calc, $by, $status);
+};
+$b = '/001_Safari/01_28JAN_C(A-B)_START28JAN_END01FEB2027_BALANCE/';
+$prop = $row(554, '03_Perotti2paxJan27(A-B)_Pumba', null, null, 'confirmed');
+$p = iti_conf_plan([$fin(603, $b . '03_C(A-B)_Pumba_Calc.xlsx'), $prop]);
+$t('booking final takes mark', count($p['groups']) === 1 && $p['groups'][0]['keep'] === 603 && $p['groups'][0]['old'] === [554] && $p['groups'][0]['move'] === true);
+$p = iti_conf_plan([$fin(605, $b . '03_C(A-B)_Pumba_Calc.xlsx'), $fin(603, $b . '03_C(A-B)_Pumba_Calc.xlsx'), $prop]);
+$t('… the newest one',        $p['groups'][0]['keep'] === 605 && $p['groups'][0]['old'] === [603, 554]);
+$p = iti_conf_plan([$fin(603, '/2026/C(A-B)/03_C(A-B)_Pumba_Calc.xlsx'), $prop]);
+$t('quote final: proposal stays', $p['groups'][0]['keep'] === 554 && $p['groups'][0]['move'] === false);
+$p = iti_conf_plan([$fin(603, $b . '03_C(A-B)_Pumba_Calc_FIXED.xlsx'), $fin(600, '/2026/C(A-B)/03_C(A-B)_Pumba_Calc.xlsx', null, 'confirmed')]);
+$t('confirmed with own Calc stays', $p['groups'][0]['keep'] === 600 && $p['groups'][0]['move'] === false);
+$p = iti_conf_plan([$fin(603, $b . '03_C(A-B)_Pumba_Calc.xlsx'), $fin(600, '/2026/C(A-B)/03_C(A-B)_Pumba_Calc.xlsx', null, 'confirmed')]);
+$t('… its regeneration takes it', $p['groups'][0]['keep'] === 603 && $p['groups'][0]['move'] === true);
+$alt = $row(554, '03_C(A-B)_DumaShort', null, null, 'confirmed');
+$t('other programme: both active', iti_conf_plan([$fin(603, $b . '03_C(A-B)_Pumba_Calc.xlsx'), $alt], true) === ['restore' => [], 'groups' => []]);
+$bad = [$fin(603, $b . '03_C(A-B)_Pumba_Calc.xlsx', 554), $prop];
+$t('hidden final: not by itself', iti_conf_plan($bad) === ['restore' => [], 'groups' => []]);
+$p = iti_conf_plan($bad, true);
+$t('hidden final: repair',    $p['restore'] === [603 => 554] && $p['groups'][0]['keep'] === 603 && $p['groups'][0]['move'] === true);
+$t('quote final: no repair',  iti_conf_plan([$fin(603, '/2026/C(A-B)/03_C(A-B)_Pumba_Calc.xlsx', 554), $prop], true) === ['restore' => [], 'groups' => []]);
+
 // Database part
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "SKIP database part (no pdo_sqlite)\n"; exit($fail ? 1 : 0); }
 $GLOBALS['tl'] = [];
@@ -100,4 +124,25 @@ $t('restore again: nothing',  iti_conf_restore($db, 7, 1)['was_superseded_by'] =
 $add(11, 8, '01_A(A-B)_Duma', 'x/01_A(A-B)_Duma_Calc.xlsx', 12);
 $add(12, 8, '01_A(A-B)_Duma', 'y/01_A(A-B)_Duma_Calc.xlsx');
 $t('set: same Calc text',     strpos($err(function () use ($db) { iti_conf_set($db, 8, 11); }), 'regenerated from the same Calc') !== false);
+// Repair of #3618 (603 saved as an older version of the confirmed proposal 554), and a new final
+$st8 = function (int $id) use ($db) { return $db->query('SELECT status FROM iti_programs WHERE id = ' . $id)->fetchColumn(); };
+$add(554, 3618, '03_Perotti2paxJan27(A-B)_Pumba');
+$add(603, 3618, '03_C(A-B)_Pumba', $b . '03_C(A-B)_Pumba_Calc.xlsx', 554);
+$db->exec("UPDATE iti_programs SET status = 'confirmed', is_published = 1 WHERE id = 554");
+$t('set dry run refuses too', strpos($err(function () use ($db) { iti_conf_set($db, 3618, 603, 'agent', false); }), 'older version of #554') !== false);
+$t('read leaves it',          iti_conf_get($db, 3618)['id'] === 554 && (int)$by(603) === 554);
+$r = iti_conf_repair($db);
+$t('repair dry run',          count($r) === 1 && $r[0]['request_id'] === 3618 && $r[0]['restore'] === [603] && $r[0]['confirmed_now'] === 554
+                              && $r[0]['confirmed_after'] === 603 && !$r[0]['done'] && (int)$by(603) === 554 && $st8(554) === 'confirmed');
+$t('repair other request',    iti_conf_repair($db, 7, true) === []);
+$r = iti_conf_repair($db, 0, true);
+$t('repair',                  $r[0]['done'] && $by(603) === null && $st8(603) === 'confirmed' && (int)$by(554) === 603 && $st8(554) === 'sent');
+$t('repair again: nothing',   iti_conf_repair($db, 0, true) === [] && iti_conf_heal_superseded($db, 3618) === [] && iti_conf_get($db, 3618)['id'] === 603);
+$add(701, 9, '01_A(A-B)_Duma');
+$db->exec("UPDATE iti_programs SET status = 'confirmed' WHERE id = 701");
+$add(702, 9, '01_A(A-B)_Duma', $b . '01_A(A-B)_Duma_Calc.xlsx');
+$t('new final: replaces 701', iti_conf_after_change($db, 702) === [701] && iti_conf_get($db, 9)['id'] === 702);
+$add(703, 9, '02_A(A-B)_Duma');
+$r = iti_conf_set($db, 9, 703, 'agent', false);
+$t('set dry run',             $r['changed'] && $r['unmarked'] === [702] && $st8(702) === 'confirmed' && $st8(703) === 'draft');
 exit($fail ? 1 : 0);

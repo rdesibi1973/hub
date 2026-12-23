@@ -1619,7 +1619,7 @@ left out), `preview` (true = the vouchers' content + `warnings`, no file), and `
   pick-up time** = flight − 3 h at the airport − the routes' `duration_min`, "to be reconfirmed by the guide"; Zanzibar keeps its own
   note). Text not readable (expected "ET 867 ADD-JRO 21DEC 15:45-18:05", several legs allowed) → put as text in the transfer notes +
   warning. Preview: `intl_flights {arrival, departure}` (raw + parsed: `flight_no`, `airline`, `from_code`, `to_code`, `date`,
-  `dep_time`, `arr_time`, `parsed`).
+  `dep_time`, `arr_time`, `parsed`, `warning` = AM / PM on one of the two times only, also in `warnings`).
 - Preview also lists `activities[{date, name}]` (no voucher).
 - **Header** (every voucher): Office, Emergency Mobile and Email always; "Zanzibar, Dar es Salaam & Pemba transfers: +255 773 053 725"
   only when the program goes there (`beach_contact`, same on all its vouchers; 1 Dec 2026): a night's lodge in the `Zanzibar`
@@ -1700,6 +1700,10 @@ with `"remove": true`). Not on samples (client field).
 ("ET 867 ADD-JRO 21DEC 15:45-18:05", "ET 814 JRO-ADD 26DEC 19:10"; `""` / null = remove) → `iti_program_booking`, used by
 `iti_vouchers`, the documents (a ✈ line on the arrival / departure day) and `iti_program` (`arrival` / `departure`: raw + parsed +
 `day`). `changes.arrival {from, to, parsed}`; a text not readable is kept and shown as text (`changes.arrival.warning`).
+Times in 24 or 12 hours (23 Dec 2026): "07.10 PM" = 19:10, "12.15 AM" = 00:15; the text stays as written, `parsed` has 24 h. AM / PM
+on one of the two times only ("7:10-9:30 PM") → the other is kept as written, never guessed, and `changes.arrival.warning` (also
+`parsed.warning`) says to check it. The leg's date is read after the route or before the flight number, `25SEP` or `25.09.2027` /
+`25/09/2027`; an arrival landing after midnight (23:30-01:10) has the landing day.
 Not on samples. The final from the Calc fills them from the Calc's arrival / departure cells.
 
 #### T&C of the programs (30 Nov 2026)
@@ -2012,7 +2016,11 @@ from_sample_day, flags), `unmapped` {lodge|activity|route: {norm: text}}, `block
 superseded_by). Several Calc files (e.g. the same safari with other lodges) → pass `file`; each file has its own final.
 GRP member: the Calc is found in the group folder when the client folder has none, read on the client's sheet (see `read_calc`).
 `iti_final_from_calc` with `"confirm": true` generates the final program (an older final built from the same Calc
-file is superseded) → `program_id`, `program`. 409 when the Calc cannot be read.
+file is superseded) → `program_id`, `program`, `calc {file, warnings}`. 409 when the Calc cannot be read.
+`calc.warnings` (plan, dry run and generation; also in `read_calc`) has a line when AM / PM is written on only one of the two times of
+the guests' arrival / departure flight (23 Dec 2026, see `iti_update_program`).
+Title = sample title + client name: the Calc guest who is the Hub customer (case, accents, spaces ignored), else the first guest;
+a name all in capitals is written in proper case ("MARTINA ELISEO" → "Martina Eliseo").
 How the plan and the final are built (`modules/iti/includes/iti_final.php`, same on the Hub page "Create Itinerary Program
 from Excel Calc"):
 - **Sample choice**: from the Calc content (`iti_final_pick_sample()`, see above). The Hub shows the reason and the next

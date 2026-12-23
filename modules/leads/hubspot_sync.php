@@ -15,24 +15,21 @@
 //   php hubspot_sync.php --email=a@b.c  stage one contact by email
 //   php hubspot_sync.php --contact=ID   stage one contact by HubSpot numeric ID
 
-// ── Credentials (safe to define here — skipped if already defined by config.php) ──
-if (!defined('DB_HOST'))       define('DB_HOST',       'localhost');
-if (!defined('DB_NAME'))       define('DB_NAME',       'savannp5_savannah_leads');
-if (!defined('DB_USER'))       define('DB_USER',       'savannp5_rdesibi');
-if (!defined('DB_PASS'))       define('DB_PASS',       'Savannah2026');
+// ── Configuration: DB_* and HUBSPOT_TOKEN come only from config.php (server-only, never in git) ──
+// Web request: already loaded by the caller. CLI (cron): loaded here.
 require_once __DIR__ . '/../../includes/timezone.php';   // Tanzania time (date(), hs_db() session)
-
-// ── HubSpot token ────────────────────────────────────────────────────────────
-// When running as web request, config.php is loaded first by the caller.
-// When running as CLI (cron), load config.php directly from this file.
-if (!defined('HUBSPOT_TOKEN')) {
+if (!defined('HUBSPOT_TOKEN') || !defined('DB_PASS')) {
     $cfgFile = __DIR__ . '/config.php';
     if (file_exists($cfgFile)) require_once $cfgFile;
 }
-if (!defined('HUBSPOT_TOKEN')) {
-    fwrite(STDERR, "ERROR: HUBSPOT_TOKEN not defined. Check config.php.\n");
-    exit(1);
+foreach (['HUBSPOT_TOKEN', 'DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASS'] as $hsConst) {
+    if (!defined($hsConst)) {
+        error_log("hubspot_sync: $hsConst not defined. Check config.php.");
+        if (PHP_SAPI === 'cli') fwrite(STDERR, "ERROR: $hsConst not defined. Check config.php.\n");
+        exit(1);
+    }
 }
+unset($hsConst);
 
 // ── Lag floor: HubSpot's /search endpoint indexes asynchronously and a freshly
 //    created contact can be invisible there for up to ~1h. The incremental cron
