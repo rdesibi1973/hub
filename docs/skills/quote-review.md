@@ -37,7 +37,7 @@ Check every day row against:
 - Tarangire Safari Lodge (inside the park): 237 pp FB (STO 2027) + concession rounded to 71 (real 59) = about 600 per double room: ok.
 - External lodges: compare with the contract in `/000_Contracts` only if Roberto asks (say which ones you did not check).
 - Bank Commission (D-block "Bank Commission"): must be 100. Sellers who price "all'osso" often set it to 0 — always flag it.
-- Supplements by date: August 35 pp per safari night (1–25 Aug), festive 35 pp for the nights of 24, 25, 26, 31 Dec.
+- Supplements by date: August 35 pp per safari night (1–25 Aug; **not for English-speaking clients**, direct or agency: no supplement is right, and the program's exclusions must not list an August supplement — Roberto, 23 Dec 2026), festive 35 pp for the nights of 24, 25, 26, 31 Dec.
 - Totals row = sum of the columns; Total Costs = totals + Bank Commission.
 
 ### 2c. Markup actually applied
