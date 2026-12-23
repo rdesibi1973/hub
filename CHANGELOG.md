@@ -20,6 +20,14 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-23 — ITI: agency link without prices
+
+- Every personal program has a second public link, which the agency can forward to its client: same Magazine page without prices, price
+  notes and T&C, with the emergency contact only. Program page → "Agency link (no prices)"; Agent API → `links.agency`.
+- The existing link is unchanged and now labelled "Client link (with prices)": direct clients only.
+- Own token (`iti_programs.agency_token`, migration 097, also added on first use); prices removed on the server
+  (`iti_doc_agency_view()`), `layout=classic` ignored. Cancelled program → 404.
+
 ## 2026-12-23 — Travel info: pause between automatic mails
 
 - The daily run waits 4 seconds between two mails (`PREDEP_AUTO_PAUSE`): sent in a burst, BlueHost refused the ones after the tenth.

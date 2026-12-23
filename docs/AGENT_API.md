@@ -1470,7 +1470,12 @@ are changed; **samples** too (13 Nov 2026) for their content only — `iti_updat
 `iti_publish`, `iti_document`'s guide and `iti_save_as_sample` stay personal-only. Every response with a program carries `links`:
 `preview` (internal, magazine), `edit`, `word` (editable .docx for agencies, Hub login), `public` (client link,
 magazine layout). A personal program's public link is always on — no publishing step; the token is made the
-first time it is needed — until the program is cancelled. The PDF and the Word carry it too.
+first time it is needed — until the program is cancelled. The PDF carries it too (not the Word).
+`agency` (23 Dec 2026; personal only, null for a sample or a cancelled program) = the same magazine page for the agency to
+**forward to its client**: no prices, price notes or T&C, and only the emergency contact; logo, photos, map, days, included /
+excluded, tip note and "Download PDF" stay. It has a token of its own (made on first use, a copy of the program gets a new one),
+so the page with prices cannot be reached from it. `public` shows our price: direct clients only, never an agency. Prices typed by
+hand in the free texts (intro, days, inclusions) are not detected. Without the Savannah brand: `iti_document` `neutral=1`.
 
 Typical flows:
 - **Proposal:** `iti_samples` → `iti_create_personal` (sample + client data) → `iti_update_program` / `iti_update_day`
@@ -1501,7 +1506,7 @@ no `\ / : * ? " < > |`. `iti_create_personal` sets it from the folder; `iti_upda
 `program_id`, `lang?` → `ref_number`, header (title, subtitle, intro, start_date, pax, prices, included / excluded), `days[]`
 (`day, date, title, destination, lodge, meals, transfers, activities, narrative, lodge_photos, dest_photo`), `arrival` / `departure`
 (the guests' international flights: raw + parsed + `day`, null = none; also a line in that day's `flights`), `terms` and `links`
-(`preview`, `edit`, `word`, `pdf`, `guide` (personal only, else null), `public` — `word` / `pdf` / `guide` need a Hub login).
+(`preview`, `edit`, `word`, `pdf`, `guide` (personal only, else null), `public` (with prices), `agency` (no prices, personal only, else null) — `word` / `pdf` / `guide` need a Hub login).
 `terms` = the T&C the documents print: `{variant (direct | agency | custom), terms_id, name, source (program = chosen on the
 program | request = from the linked request | default), request_variant}`.
 `missing_texts[]` `{type (activity | lodge | destination | transfer), id, name, field (name_<lang> | description_<lang>), days[]}` = the
@@ -1583,7 +1588,8 @@ To put it in Dropbox instead: `save: true` (the program's `lead_request_id` fold
 `<ref>_Guida.pdf` (guide), `<ref>_Guida.docx` (guide_docx), `<ref>_SenzaPrezzi.pdf` / `.docx` (`no_prices`, same Italian suffix
 in every language — the file with prices is never overwritten by it); `save_as` overrides it. A program without `ref_number` keeps the old name
 (`<Title>_<LANG>.docx`, `<Title>_<LANG>_SenzaPrezzi.pdf`) and the reply has `file.warning` — set it with `iti_update_program` first.
-On the Hub: program page → "📕 PDF senza prezzi" / "⬇ Word senza prezzi" (`export_mag_word.php?…&no_prices=1`). The public magazine page keeps the prices.
+On the Hub: program page → "📕 PDF senza prezzi" / "⬇ Word senza prezzi" (`export_mag_word.php?…&no_prices=1`). For a web page without
+prices send `links.agency` (`links.public` keeps the prices). Every non-neutral PDF of a personal program, `no_prices` included, has a button to `links.public`: not for agencies. The Word has none.
 A Word copied by `copy_program` with `with_word: true` has the same name as the `docx`: the first save → **409** (expected); ask Roberto
 before resending with `"overwrite": true`. (By default `copy_program` copies no Word since 9 Dec 2026.)
 Photos make files of a few MB; generating can take up to a minute.
@@ -1939,7 +1945,7 @@ memo to check the new sample (the code applies to every booking). The code is wh
 `…_ChuiSafari_Calc.xlsx` → `ChuiSafari`.
 
 #### `iti_publish` (POST)
-`program_id`, `publish?` (default true; false = unpublish) → `links.public`. Dry-run unless confirm.
+`program_id`, `publish?` (default true; false = unpublish) → `links.public` (with prices), `links.agency` (no prices, for agencies). Dry-run unless confirm.
 Only needed for samples: a personal program's link is on without it (unpublish does not turn it off; cancel does).
 
 #### `iti_delete_draft` (POST, 21 Nov 2026)

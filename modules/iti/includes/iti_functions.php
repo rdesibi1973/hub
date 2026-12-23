@@ -530,6 +530,24 @@ function iti_public_url(array &$p): string {
     return ITI_MODULE_URL . '/itinerary.php?token=' . $p['public_token'];
 }
 
+// Agency link (23 Dec 2026): the same page without prices, T&C and office contacts, for the agency to forward to
+// its client. Personal programs only, until cancelled. A token of its own: the normal link shows our net price.
+const ITI_AGENCY_SQL = "(program_type = 'personal' AND status <> 'cancelled')";
+
+/** Agency link of a personal program, '' when there is none. Its token is made the first time it is needed. */
+function iti_agency_url(array &$p): string {
+    if (($p['program_type'] ?? '') !== 'personal' || ($p['status'] ?? '') === 'cancelled') return '';
+    if (empty($p['agency_token'])) {
+        iti_ensure_doc_columns();   // agency_token
+        // updated_at kept: showing the link is not a change of the program
+        db()->prepare('UPDATE iti_programs SET agency_token = COALESCE(agency_token, UUID()), updated_at = updated_at WHERE id = ?')->execute([(int)$p['id']]);
+        $st = db()->prepare('SELECT agency_token FROM iti_programs WHERE id = ?');
+        $st->execute([(int)$p['id']]);
+        $p['agency_token'] = (string)$st->fetchColumn();
+    }
+    return ITI_MODULE_URL . '/itinerary.php?token=' . $p['agency_token'];
+}
+
 function iti_get_program_by_token(string $token): array|false {
     $st = db()->prepare(
         'SELECT * FROM iti_programs WHERE public_token = ? AND ' . ITI_PUBLIC_SQL
@@ -879,6 +897,7 @@ function iti_duplicate_program(int $src_id, string $dest_type, string $created_b
         'lead_request_id'   => null,
         'is_published'      => 0,
         'public_token'      => null,
+        'agency_token'      => null,
         'published_at'      => null,
     ), $set);
     // Client programme from a sample: private / group from the sample and the GRP tags (a given value wins).
@@ -1090,6 +1109,8 @@ function iti_ensure_doc_columns(): void {
         if ($c && preg_match('/varchar\((\d+)\)/i', (string)$c['Type'], $m) && (int)$m[1] < 120) {
             db()->exec('ALTER TABLE iti_programs MODIFY ref_number VARCHAR(120) NULL DEFAULT NULL');
         }
+        // Token of the agency link, no prices (iti_agency_url()); migration 097.
+        iti_add_column('iti_programs', 'agency_token', 'CHAR(36) NULL DEFAULT NULL, ADD UNIQUE KEY uq_agency_token (agency_token)');
     } catch (PDOException $e) {
         error_log('iti_ensure_doc_columns: ' . $e->getMessage());
     }

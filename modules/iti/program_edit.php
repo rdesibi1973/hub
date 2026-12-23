@@ -810,6 +810,9 @@ $current_transfers = $all_days_data[(int)($days[0]['id'] ?? 0)]['transfers'] ?? 
 
 $is_personal = ($program['program_type'] ?? '') === 'personal';
 $public_url = iti_public_url($program);   // personal: always on (token made on first use), no Publish step; sample: once published
+$agency_url = iti_agency_url($program);   // personal only: the same page without prices, T&C and office contacts
+$client_tip = 'Direct clients only: shows our price. For agencies use the agency link.';
+$agency_tip = 'For the agency to forward to its client: no prices, no T&C, emergency contact only.';
 
 // Room field suggestions: rooms already typed in this programme, the Calc's room line (final
 // programme), then the usual room types in the programme's language.
@@ -915,8 +918,12 @@ include __DIR__ . '/../../includes/layout_header.php';
     <?php endif; ?>
     <a href="program_doc.php?id=<?= $id ?>" class="btn btn-outline btn-sm" target="_blank" title="The program as the client sees it">👁 Preview</a>
     <?php if ($public_url !== ''): ?>
-    <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm">🔗 Public Link</a>
+    <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm"<?= $is_personal ? ' title="' . h($client_tip) . '"' : '' ?>>🔗 <?= $is_personal ? 'Client link (with prices)' : 'Public Link' ?></a>
     <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy link</button>
+    <?php endif; ?>
+    <?php if ($agency_url !== ''): ?>
+    <a href="<?= h($agency_url) ?>" target="_blank" class="btn btn-green btn-sm" title="<?= h($agency_tip) ?>">🔗 Agency link (no prices)</a>
+    <button type="button" class="btn btn-outline btn-sm" title="<?= h($agency_tip) ?>" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy agency link</button>
     <?php endif; ?>
     <?php if ($is_personal): /* no Publish / Unpublish: the link is always on until the program is cancelled */ ?>
     <?php elseif ($program['is_published']): ?>
@@ -1259,11 +1266,21 @@ include __DIR__ . '/../../includes/layout_header.php';
     <div class="form-actions">
       <button type="submit" class="btn btn-red">💾 Save</button>
       <?php if ($public_url !== ''): ?>
-      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
-        <span style="font-size:.78rem;color:var(--green);font-weight:700;">🟢 <?= $is_personal ? 'Online' : 'Published' ?></span>
+      <div style="margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+      <div style="display:flex;align-items:center;gap:8px;"<?= $is_personal ? ' title="' . h($client_tip) . '"' : '' ?>>
+        <span style="font-size:.78rem;color:var(--green);font-weight:700;">🟢 <?= $is_personal ? 'Client link (with prices)' : 'Published' ?></span>
         <input type="text" readonly value="<?= h($public_url) ?>" onclick="this.select()" style="width:360px;font-size:.75rem;">
         <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy</button>
-        <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm">Open public link</a>
+        <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm"><?= $is_personal ? 'Open' : 'Open public link' ?></a>
+      </div>
+      <?php if ($agency_url !== ''): ?>
+      <div style="display:flex;align-items:center;gap:8px;" title="<?= h($agency_tip) ?>">
+        <span style="font-size:.78rem;color:var(--green);font-weight:700;">🟢 Agency link (no prices)</span>
+        <input type="text" readonly value="<?= h($agency_url) ?>" onclick="this.select()" style="width:360px;font-size:.75rem;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy</button>
+        <a href="<?= h($agency_url) ?>" target="_blank" class="btn btn-green btn-sm">Open</a>
+      </div>
+      <?php endif; ?>
       </div>
       <?php endif; ?>
     </div>

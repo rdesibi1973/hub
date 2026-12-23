@@ -3,6 +3,8 @@
  * modules/iti/itinerary.php
  * Pagina pubblica cliente — accesso via ?token=UUID
  * NO autenticazione richiesta
+ * Two tokens: public_token = the client link; agency_token = the agency link (iti_agency_url()): always the
+ * Magazine, prices / T&C / office contacts removed on the server (iti_doc_agency_view()).
  */
 require_once __DIR__ . '/../../includes/config.php';   // solo config/db, non auth
 require_once __DIR__ . '/includes/iti_functions.php';
@@ -19,6 +21,15 @@ $stmt = $db->prepare('SELECT * FROM iti_programs WHERE public_token=? AND ' . IT
 $stmt->execute([$token]);
 $program = $stmt->fetch();
 
+$agencyView = false;
+if (!$program) {
+    iti_ensure_doc_columns();   // agency_token
+    $stmt = $db->prepare('SELECT * FROM iti_programs WHERE agency_token=? AND ' . ITI_AGENCY_SQL);
+    $stmt->execute([$token]);
+    $program = $stmt->fetch();
+    $agencyView = (bool)$program;
+}
+
 if (!$program) {
     http_response_code(404);
     die('<h1>Itinerary not found</h1><p>This link may have expired or been deactivated.</p>');
@@ -30,14 +41,15 @@ $id = (int)$program['id'];
 $lang = $_GET['lang'] ?? $program['display_language'] ?? 'en';
 if (!in_array($lang, ITI_LANGS)) $lang = 'en';
 
-// Magazine layout (photos); &layout=classic = the old page below.
+// Magazine layout (photos); &layout=classic = the old page below, never on the agency link (it loads the prices itself).
 $layout = $_GET['layout'] ?? '';
 $personal = ($program['program_type'] ?? '') === 'personal';
 if ($personal && in_array($program['display_language'] ?? '', ITI_LANGUAGES, true)) $lang = $program['display_language'];
-if ($layout !== 'classic') {
+if ($agencyView || $layout !== 'classic') {
     require_once __DIR__ . '/includes/iti_doc.php';
     if (!in_array($lang, ITI_LANGUAGES, true)) $lang = 'it';
     $D = iti_doc_data($id, $lang);
+    if ($agencyView) $D = iti_doc_agency_view($D);
     require_once __DIR__ . '/includes/iti_mag.php';
     $self = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'hub.savannahexplorers.com') . strtok($_SERVER['REQUEST_URI'] ?? '', '?')
           . '?token=' . rawurlencode($token) . '&lang=' . $lang;

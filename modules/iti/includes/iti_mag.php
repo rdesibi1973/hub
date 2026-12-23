@@ -659,7 +659,8 @@ $cover = iti_mag_cover($D);
     <?php if ($D['logo']): ?><img src="<?= h($D['logo']) ?>" alt=""><?php endif; ?>
     <div>
       <div class="mag-serif">Savannah Explorers</div>
-      <?= h($D['contacts'][0]['phone'] ?? '') ?> · <a href="mailto:<?= h($D['contacts'][0]['email'] ?? '') ?>"><?= h($D['contacts'][0]['email'] ?? '') ?></a>
+      <?php $fMail = (string)($D['contacts'][0]['email'] ?? '');   // '' on the agency link (emergency phone only) ?><?= h($D['contacts'][0]['phone'] ?? '') ?><?= $fMail !== '' ? ' · <a href="mailto:' . h($fMail) . '">' . h($fMail) . '</a>' : '' ?>
+
       <?php if ($publicUrl !== ''): ?><br><a href="<?= h($publicUrl) ?>" target="_blank" style="display:inline-block;margin-top:10px;background:var(--red);color:#fff;font-weight:700;padding:7px 16px;border-radius:18px;text-decoration:none"><?= h($M['online_btn']) ?> →</a><?php endif; ?>
     </div>
   </div></footer>

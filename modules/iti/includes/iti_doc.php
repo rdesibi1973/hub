@@ -645,11 +645,25 @@ function iti_doc_data(int $id, string $lang): ?array {
         'logo'     => iti_setting('logo_url', 'https://hub.savannahexplorers.com/modules/iti/uploads/logo/logo_1781526818.png'),
         // Office and emergencies only (no personal contact of the consultant).
         'contacts' => [
-            ['name' => 'Savannah Explorers Ltd — ' . $T['office'],
+            ['kind' => 'office', 'name' => 'Savannah Explorers Ltd — ' . $T['office'],
              'phone' => iti_setting('office_phone', '+255 768 900 199'), 'email' => iti_setting('office_email', 'info@savannahexplorers.com')],
-            ['name' => $T['emergency'], 'phone' => iti_setting('emergency_phone', '+255 768 900 199 · +255 747 777 315'), 'email' => ''],
+            ['kind' => 'emergency', 'name' => $T['emergency'], 'phone' => iti_setting('emergency_phone', '+255 768 900 199 · +255 747 777 315'), 'email' => ''],
         ],
     ];
+}
+
+/**
+ * The document as the agency's client sees it (agency link, iti_agency_url()): no prices, price notes or T&C, only the
+ * emergency contact. Taken out of the data, never hidden in the page; the program row loses its prices and normal token too.
+ */
+function iti_doc_agency_view(array $D): array {
+    $D['prices'] = [];
+    $D['price_notes'] = '';
+    $D['terms'] = '';
+    $D['contacts'] = array_values(array_filter($D['contacts'], function ($c) { return ($c['kind'] ?? '') === 'emergency'; }));
+    unset($D['public_url']);
+    foreach (array_keys($D['program']) as $k) if ($k === 'public_token' || strpos((string)$k, 'price_') === 0) unset($D['program'][$k]);
+    return $D;
 }
 
 /**

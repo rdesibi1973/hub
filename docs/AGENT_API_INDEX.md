@@ -91,7 +91,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | iti_programs | GET | `q`, `type` (sample/personal), `lead_request_id` | | L904 |
 | iti_confirmed_program | GET / POST D | `request_id`, `program_id` (segna il confermato), `unset`, `restore` (non è più una versione vecchia) | versioni = stesso numero **e** stesso programma (`version_key`); 01 Duma e 01 Pumba sono alternative | L1196 |
 | iti_samples | GET | `q` | id, code Calc, titolo, giorni | L942 |
-| iti_program | GET | `program_id`, `lang` | controllo giorni/lodge/prezzi, `links.preview` | L945 |
+| iti_program | GET | `program_id`, `lang` | controllo giorni/lodge/prezzi, `links.preview`, `links.agency` (link senza prezzi per le agenzie) | L945 |
 | iti_document | GET | `program_id`, `format` (docx/pdf/guide), `lang`, `save`, `request_id`/`folder_path`, `overwrite`, `save_as` | risposta in base64: decodificala in un file, **non stamparla** | L1002 |
 | iti_create_personal | POST D | `sample_id`, `lead_request_id`, `fields` (ref_number, title_<lang>, start_date, pax_*, display_language, price_table_json…), `days[]` | senza sample: L1113 | L1034 |
 | iti_vouchers | GET | `program_id`, `format` (pdf/docx), `your_ref`, `preview`, `save`, `request_id`/`folder_path`, `overwrite` | pasti notte per notte, transfer da route (lodge di partenza / arrivo), voli internazionali + orario pick-up; base64 come iti_document | sez. "iti_vouchers" |
@@ -107,7 +107,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | iti_import_program | POST D | testo del programma di un partner | | L1178 |
 | iti_supplier_blocklist | GET / POST D | — | nomi fornitori da non mostrare | L1218 |
 | iti_save_as_sample | POST D | `program_id`, `title` | | L1223 |
-| iti_publish | POST D | `program_id`, `publish` | `links.public` per il cliente | L1230 |
+| iti_publish | POST D | `program_id`, `publish` | `links.public` per il cliente diretto (con prezzi), `links.agency` per le agenzie (senza prezzi) | L1230 |
 | iti_calc_plan / iti_final_from_calc | GET / POST D | `request_id`, `sample_id` | programma finale dal Calc; `blocking` | L1234 |
 | iti_save_alias | POST D | `type` (lodge/activity/route), `text`, `lodge_id`/`activity_id`/… | | L1331 |
 | iti_alias_propose | POST D | `request_id*`, `type*`, `text*`, `lodge_id`/`activity_id`/… | mapping solo per quella pratica (come lo staff); usato dal worker AI | L490 |

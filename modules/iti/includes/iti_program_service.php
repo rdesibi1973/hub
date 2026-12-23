@@ -256,8 +256,10 @@ function iti_ps_links(array $p, string $lang = ''): array {
         'guide'   => ($p['program_type'] ?? '') === 'personal' ? $base . '/export_mag_word.php?id=' . (int)$p['id'] . '&lang=' . $lang . '&format=guide' : null,
         'guide_word' => ($p['program_type'] ?? '') === 'personal' ? $base . '/export_mag_word.php?id=' . (int)$p['id'] . '&lang=' . $lang . '&format=guide_docx' : null,
         'public'  => null,
+        'agency'  => null,
     ];
     if (($pub = iti_public_url($p)) !== '') $out['public'] = $pub . '&lang=' . $lang;   // personal: always (token on first use)
+    if (($ag = iti_agency_url($p)) !== '') $out['agency'] = $ag . '&lang=' . $lang;    // personal: the same page without prices, for agencies
     return $out;
 }
 
