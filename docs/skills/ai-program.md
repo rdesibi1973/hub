@@ -100,7 +100,8 @@ Read before working: `docs/skills/sales-agent.md` §2 (steps 2–7) and `docs/sk
    - no cost found → step 2 (`needs_info`), never an invented or "similar lodge" cost.
 4. `get_rates` for flights (Arusha → Zanzibar always 235) and activities; transfers per §F only.
 5. `fill_calc` dry run with `start_date`, the days (template days kept / removed / added in order, from row 17), the lodges with
-   `accommodation`, activities on their day, beach nights, `august_supplement`, `notes` (e.g. "AI job #<id>"), guests' `room_type`
+   `accommodation`, activities on their day, beach nights, `august_supplement` (`false` for an English-speaking
+   client: exceptions §D, 23 Dec 2026; its line also goes out of the program's exclusions in §4), `notes` (e.g. "AI job #<id>"), guests' `room_type`
    (A37, from `spec.rooms`: "1 DBL + 1 TWIN") and `adults_teen_chd` (A35: "2 adults, 1 teen 14 y.o., 1 child 8 y.o."). Check `rows[]`
    as sales-agent §2 step 4 says (J on every changed night, jeep / drinks on safari days, no activity left on a moved day), then
    `"confirm": true`, then `read_calc`.
