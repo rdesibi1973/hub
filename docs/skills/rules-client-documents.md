@@ -17,7 +17,7 @@ When a rule changes, change it here (with the date) and not in a skill.
 
 ## 2. Links and attachments
 
-- **Agencies:** never the `links.public` programme link, in an email or anywhere else. The programme shows our net price and the agency must not forward it to its client. The programme goes as the Word attachment (`<ref_number>.docx`) (19 Oct 2026).
+- **Agencies:** never `links.public`, in an email or anywhere else: it shows our net price. To forward to its client, the agency gets `links.agency` (same page with photos and map, no prices, no T&C, emergency contact only; it keeps the Savannah name and logo) (23 Dec 2026). The Word attachment (`<ref_number>.docx`) stays (19 Oct 2026). Never the normal PDF either: it has a button to the page with prices. An agency that wants no Savannah brand: the neutral PDF (`iti_document` `neutral=1`). `links.agency` hides the price table, not a price typed in the texts: check intro, days and inclusions first. Programs still in Wetu don't have this link: they need a personal program in ITI.
 - **Direct clients:** the link in the email ("Qui trovi il programma dettagliato giorno per giorno, con le foto dei lodge: <link>") and the PDF attached.
 
 ## 3. Names never shown
