@@ -485,6 +485,22 @@ $siRun = fn(array $rooms, $ad) => $issues(bg_evaluate($siSnap, [$doc('invoices/T
 $t('Simion: 4 guests in 2 rooms + guide → no stay_pax', !array_intersect(['stay_pax!', 'stay_pax'], $siRun([$rm('Accommodation', 2), $rm('DRIVER GUIDE')], 4)), $siRun([$rm('Accommodation', 2), $rm('DRIVER GUIDE')], 4));
 $t('Simion: old reading, or really 2 guests in 1 room → stay_pax blocks', in_array('stay_pax!', $siRun([$rm('DRIVER GUIDE')], 2), true)
    && in_array('stay_pax!', $siRun([$rm('Accommodation'), $rm('DRIVER GUIDE')], 2), true), [$siRun([$rm('DRIVER GUIDE')], 2), $siRun([$rm('Accommodation'), $rm('DRIVER GUIDE')], 2)]);
+// Simion: day room on the departure day at another lodge than the last night's, booked as one night on the Orangi SV.
+$drSnap = $snap([['day_room' => 'Arusha Explorers day room + dinner'] + $stay('Marera View Lodge', '2027-07-27', '2027-07-28', 1, 500.0, true)],
+                ['pax' => ['adults' => 4, 'teen' => 0, 'child' => 0], 'room_config' => '2 DBL', 'jeeps' => 1, 'start_date' => '2027-07-21', 'end_date' => '2027-07-28']);
+$drRun = fn(string $lodge, string $in, string $out, array $over = [], array $clients = ['Cavalli'], ?array $sn = null) => bg_evaluate($sn ?? $drSnap, [$doc('invoices/The Orangi Collection - SV.pdf', [
+    $dsStay('Ngorongoro Marera Mountain View Lodge', '2027-07-27', '2027-07-28', ['supplier' => 'The Orangi Collection', 'adults' => 4, 'rooms' => [$rm('Double', 2)]]),
+    $dsStay($lodge, $in, $out, $over + ['supplier' => 'The Orangi Collection', 'adults' => 4, 'rooms' => [$rm('Double', 2)]])], $clients)]);
+$drOk = $drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29');
+$t('day room at another lodge: matched, note, no finding', $issues($drOk) === [] && $drOk['unmatched'] === [] && strpos(implode(' ', $drOk['services'][0]['notes']), 'Day room Arusha Explorers') !== false,
+   [$issues($drOk), $drOk['unmatched'], $drOk['services'][0]['notes']]);
+$drNo = ['another lodge' => $drRun('Serengeti Kifaru Tented Lodge', '2027-07-28', '2027-07-29'), 'two nights' => $drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-30'),
+         'no day room in the Calc' => $drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', [], ['Cavalli'], ['services' => [$stay('Marera View Lodge', '2027-07-27', '2027-07-28', 1, 500.0, true)]] + $drSnap)];
+$t('day room: another lodge, two nights, none in the Calc → still doc_unmatched', !array_filter($drNo, fn($r) => !in_array('doc_unmatched', $issues($r), true)), array_map($issues, $drNo));
+$t('day room: another client\'s name → still doc_unmatched', in_array('doc_unmatched', $issues($drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', [], ['Bianchi'])), true));
+$t('day room: other pax / provisional → warnings, not blocking', $issues($drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', ['adults' => 2])) === ['stay_pax_note']
+   && $issues($drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', ['status' => 'provisional'])) === ['booking_provisional'],
+   [$issues($drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', ['adults' => 2])), $issues($drRun('Arusha Explorers Lodge', '2027-07-28', '2027-07-29', ['status' => 'provisional']))]);
 // Papa (23 Dec 2026): "Tourist Trophy 3pax", Qty 1, Calc 1 triple; KateGreen: "Relax", "Hot Liunch".
 $paSnap = $snap([$stay('Tarangire Pure', '2026-12-26', '2026-12-27', 1, 843.0)],
                 ['pax' => ['adults' => 3, 'teen' => 0, 'child' => 0], 'room_config' => '1 triple', 'jeeps' => 1, 'start_date' => '2026-12-26', 'end_date' => '2027-01-02']);

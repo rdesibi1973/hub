@@ -2250,10 +2250,41 @@ function bg_evaluate(array $snap, array $docs, ?callable $alias = null, ?callabl
         }
     }
     $custWords = bg_name_words((string)($snap['customer'] ?? ''));
+    // Day room on the departure day at another lodge than the last night's (Simion #3232, 23 Dec 2026: last night Marera, Calc
+    // "Arusha Explorers day room + dinner" 28 Jul, Orangi SV Arusha Explorers 28–29 Jul): the Calc's day room, booked as one
+    // night. Same lodge = bg_eval_stay(). Pax and status are checked; a document in another client's name stays unmatched.
+    foreach ($svcs as $i => $s) {
+        if ($s['type'] !== 'accommodation' || empty($s['day_room']) || empty($s['check_out'])) continue;
+        $lodge = trim(preg_replace('/\bday[\s-]*(room|use)\b|\b(dinner|lunch|breakfast|with|and|at|in)\b|[+&,]/i', ' ', (string)$s['day_room']));
+        $lodge = trim(preg_replace('/\s+/', ' ', $lodge));
+        if ($lodge === '') continue;
+        $perFile = [];
+        foreach ($items as $k => $it) {
+            $ds = $it['ds'];
+            if ($it['used'] || ($ds['type'] ?? '') !== 'stay' || bg_date($ds['check_in'] ?? null) !== $s['check_out']) continue;
+            if (!in_array(bg_date($ds['check_out'] ?? null), [$s['check_out'], date('Y-m-d', strtotime($s['check_out'] . ' +1 day'))], true)) continue;
+            if ($it['clients'] && $custWords && !array_intersect($custWords, bg_name_words(implode(' ', $it['clients'])))) continue;
+            $dn = (string)(($ds['property'] ?? '') ?: ($ds['supplier'] ?? ''));
+            $v = bg_lodge_verdict($lodge, $dn, $lodgeOf);
+            if ($v === 'different' || ($v === null && !bg_same_name($lodge, $dn))) continue;
+            $useItem($k, $i);
+            $svcs[$i]['notes'][] = 'Day room ' . $lodge . ' on ' . bg_dm($s['check_out']) . ' booked as one night, ' . basename($it['file'])
+                                 . (bg_net($ds) !== null ? ' (amount not checked)' : '') . '.';
+            $status($ds + ['_file' => $it['file']], ['name' => $lodge . ' (day room)', 'check_in' => $s['check_out']] + $s);
+            $p = $paxOf($ds);
+            if ($p !== null) $perFile[$it['file']] = max($perFile[$it['file']] ?? 0, $p);
+        }
+        $dp = $s['_pp'] ?? $pp;
+        if ($perFile && !bg_pax_ok(array_sum($perFile), $dp)) {   // one document per party: their sum
+            $add('stay_pax_note', 'Day room ' . $lodge . ' ' . bg_dm($s['check_out']) . ': ' . array_sum($perFile) . ' pax on the document, the Calc has ' . bg_pax_text($dp)
+                 . ': check with the lodge.', ['name' => $lodge . ' (day room)', 'check_in' => $s['check_out']] + $s,
+                 ['source_file' => array_key_first($perFile), 'label' => 'Day room pax differ']);
+        }
+    }
     foreach ($items as $k => $it) {
         if ($it['used']) continue;
         $ds = $it['ds'];
-        if (($ds['type'] ?? '') === 'request') continue;   // a wish in a voucher's notes with no Calc line: nothing booked, nothing to say
+        if (($ds['type'] ?? '') === 'request') continue;  // a wish in a voucher's notes with no Calc line: nothing booked, nothing to say
         $dates = array_filter([bg_date($ds['check_in'] ?? null), bg_date($ds['check_out'] ?? null), bg_date($ds['service_date'] ?? null)]);
         foreach ($ds['legs'] ?? [] as $l) if (bg_date($l['date'] ?? null)) $dates[] = $l['date'];
         $outside = $dates && $start && $end && max($dates) < date('Y-m-d', strtotime($start . ' -1 day')) || ($dates && $start && $end && min($dates) > date('Y-m-d', strtotime($tripEnd . ' +1 day')));
