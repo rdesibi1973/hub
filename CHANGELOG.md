@@ -20,6 +20,15 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Program editor: days on top, one day at a time
+
+- `program_edit.php` tab Days: the days are tiles on top (always in view), only the chosen day is shown below; "Show all days" = the old continuous view.
+  Script moved to `assets/program_days.js`. Starting point, transfer and destination on one row; "Delete day" inside the open day.
+- A changed day has a dot and is named "not saved"; saving another day asks to save them together; leaving the page asks first. The page reopens on
+  the day just saved (`&day=`). Add / delete / change the order save the changed days first. The header Save sends only the changed days.
+- A day that fails to save is now reported (the AJAX save always answered ok) and stays on the page.
+- Fixed: "Own Arrangement" and the language tabs of a sample acted on Day 1 whatever day they were used on.
+
 ## 2026-12-24 — Final program from the Calc: start of the day, Orangi meal plan
 
 - Each day starts where the guests slept the night before (`iti_final_check_starts()`, `iti_final_match_sample()`): a sample day that leaves from

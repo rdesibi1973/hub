@@ -387,16 +387,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 iti_flash_set('success', trim('Day saved. ' . implode(' ', array_unique($_SESSION['iti_loc_msgs'][$id] ?? []))));
             } catch (\PDOException $e) {
-                iti_flash_set('error', 'Save failed: ' . $e->getMessage());
+                $dayError = 'Save failed: ' . $e->getMessage();
+                iti_flash_set('error', $dayError);
             }
         } else {
-            iti_flash_set('error', 'Save failed: day_id missing.');
+            $dayError = 'Save failed: day_id missing.';
+            iti_flash_set('error', $dayError);
         }
         // AJAX (Save All from header): respond with JSON, no redirect
         if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
             while (ob_get_level() > 0) ob_end_clean();
             header('Content-Type: application/json');
-            echo json_encode(['ok' => true, 'day_id' => $day_id]);
+            echo json_encode(isset($dayError) ? ['ok' => false, 'error' => $dayError] : ['ok' => true, 'day_id' => $day_id], JSON_INVALID_UTF8_SUBSTITUTE);
             exit;
         }
         iti_redirect("program_edit.php?id={$id}&tab=days&day={$day_id}");
@@ -471,7 +473,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $new_day_id = (int)$db->lastInsertId();
         $db->prepare('UPDATE iti_programs SET duration_days=? WHERE id=?')->execute([$new_num, $id]);
         iti_flash_set('success', "Day {$new_num} added.");
-        iti_redirect("program_edit.php?id={$id}&tab=days&day={$new_day_id}#day-anchor-{$new_day_id}");
+        iti_redirect("program_edit.php?id={$id}&tab=days&day={$new_day_id}");
     }
 
     // ── Cancella giorno ──
@@ -491,7 +493,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->prepare('UPDATE iti_programs SET duration_days=? WHERE id=?')->execute([$new_count, $id]);
             iti_flash_set('success', 'Day deleted and days renumbered.');
         }
-        iti_redirect("program_edit.php?id={$id}&tab=days");
+        $next_day = (int)($_POST['next_day'] ?? 0);   // the day next to it opens
+        iti_redirect("program_edit.php?id={$id}&tab=days" . ($next_day ? "&day={$next_day}" : ''));
     }
 
     // ── Sposta giorno su / giù ──
@@ -846,14 +849,48 @@ include __DIR__ . '/../../includes/layout_header.php';
 ?>
 
 <style>
-.day-nav { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:20px; }
-.day-btn { padding:6px 14px; border-radius:6px; font-size:.78rem; font-weight:700;
+#day-nav-panel { position:sticky; top:0; z-index:210; background:var(--off-white); padding:10px 0; border-bottom:1px solid var(--grey-lt); }
+.days-info { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:10px; font-size:.78rem; color:var(--grey-dk); }
+#days-unsaved { color:#9a4a0c; font-weight:700; }
+#day-sort-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; }
+#day-add-form { margin:0; order:1; }
+.day-sort-item { min-width:0; }
+.day-btn { display:block; height:100%; padding:6px 10px 7px; border-radius:7px; font-size:.8rem; font-weight:700; line-height:1.4;
            text-decoration:none; border:1.5px solid var(--grey-lt); background:var(--white); color:var(--grey-dk);
-           transition:all .15s; }
+           transition:border-color .15s; overflow:hidden; cursor:pointer; }
 .day-btn:hover  { border-color:var(--grey-mid); }
+.day-btn .d { float:right; font-size:.68rem; font-weight:400; line-height:1.65; color:#6b6b6b; }
+.day-btn .t { display:block; font-size:.7rem; font-weight:400; color:var(--grey-dk); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.day-btn .oa { color:#7A4F01; font-weight:700; }
+.day-btn.filled { color:var(--green); }
 .day-btn.active { background:var(--red); border-color:var(--red); color:var(--white); }
-.day-btn.filled { border-color:var(--green); color:var(--green); }
-.day-btn.active.filled { background:var(--green); border-color:var(--green); color:var(--white); }
+.day-btn.active.filled { background:var(--green); border-color:var(--green); }
+.day-btn.active .d, .day-btn.active .t { color:var(--white); }
+.day-btn.unsaved { border-color:var(--amber); }
+.day-btn.unsaved .n::after { content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--amber); margin-left:5px; box-shadow:0 0 0 1.5px #fff; }
+.day-add-btn { width:100%; height:100%; min-height:44px; border:1.5px dashed var(--grey-mid); border-radius:7px; background:transparent; font:inherit; font-size:.76rem; font-weight:700; color:var(--grey-dk); cursor:pointer; }
+.day-add-btn:hover { border-color:var(--red); color:var(--red); }
+.day-sort-ghost { opacity:.4; }
+.day-btn:focus-visible, .day-add-btn:focus-visible { outline:2px solid var(--red); outline-offset:1px; }
+.day-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:18px 0 12px; }
+.day-head .day-head-title { flex:1; min-width:200px; font-size:.85rem; color:var(--grey-dk); }
+.day-del-btn { background:transparent; color:var(--red-dk); }
+.day-del-btn:hover { background:var(--red-lt); }
+.day-foot { display:flex; gap:10px; align-items:center; margin-top:16px; }
+.day-foot .day-save-btn { flex:1; padding:12px; font-size:.95rem; box-shadow:0 2px 8px rgba(0,0,0,.2); }
+.btn:disabled { opacity:.4; cursor:default; }
+.all-days .day-editor-block { margin-bottom:36px; }
+.all-days .day-step { display:none; }
+.day-where { display:grid; grid-template-columns:minmax(200px,1fr) minmax(420px,2fr) minmax(200px,1fr); border-bottom:1px solid var(--grey-lt); }
+.day-where > div { padding:14px 20px; min-width:0; }
+.day-where > .w-transfer { background:var(--off-white,#f7f6f3); }
+@media (max-width:1200px) { .day-where { grid-template-columns:1fr 1fr; } .day-where > .w-transfer { grid-column:1 / -1; order:3; } }
+@media (max-width:700px)  { .day-where { grid-template-columns:1fr; } .day-where > .w-transfer { order:0; } }
+@media (max-width:700px), (max-height:560px) { #day-nav-panel { position:static; } }
+.days-dialog { border:0; border-radius:12px; padding:22px 24px; max-width:440px; margin:auto; box-shadow:0 12px 40px rgba(0,0,0,.25); font-size:.88rem; }
+.days-dialog::backdrop { background:rgba(0,0,0,.35); }
+.days-dialog p { margin:8px 0 18px; line-height:1.5; }
+.days-dialog div { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
 .iti-tabs { display:flex; gap:0; border-bottom:2px solid var(--grey-lt); margin-bottom:24px; }
 .iti-tab  { padding:10px 20px; font-size:.8rem; font-weight:700; text-decoration:none; color:var(--grey-mid);
             border-bottom:2px solid transparent; margin-bottom:-2px; transition:color .15s; }
@@ -1353,17 +1390,10 @@ include __DIR__ . '/../../includes/layout_header.php';
 
 <?php if ($active_tab === 'days'): ?>
 <!-- ═══════════ TAB DAYS ═══════════ -->
-<div id="days-grid" style="display:grid;grid-template-columns:220px 1fr;gap:24px;align-items:start;position:relative;">
+<div id="days-grid">
 
-  <!-- Day navigator -->
-  <div id="day-nav-panel" style="position:sticky;top:72px;max-height:calc(100vh - 90px);overflow-y:auto;overflow-x:hidden;padding-right:2px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-      <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--grey-mid);">Days</div>
-      <button type="button" id="nav-toggle-btn" onclick="toggleDayNav()"
-              title="Collapse day list"
-              style="border:none;background:none;cursor:pointer;font-size:.8rem;color:var(--grey-mid);
-                     padding:2px 6px;border-radius:4px;line-height:1;">◀</button>
-    </div>
+  <!-- Days on top: the open one is below (assets/program_days.js) -->
+  <div id="day-nav-panel">
     <?php
       $start_date = !empty($program['start_date']) ? new DateTime($program['start_date']) : null;
       $total_days = count($days);
@@ -1375,18 +1405,18 @@ include __DIR__ . '/../../includes/layout_header.php';
       }
       $total_nights = max(0, $total_nights - 1);
     ?>
-    <?php if ($start_date): ?>
-    <div class="nav-hide-when-collapsed" style="font-size:.72rem;color:var(--grey-mid);margin-bottom:10px;padding:6px 10px;background:var(--off-white);border-radius:6px;">
-      📅 <?= $start_date->format('d M Y') ?><br>
-      <?php $end = clone $start_date; $end->modify("+{$total_nights} days"); ?>
-      → <?= $end->format('d M Y') ?><br>
-      <strong><?= $total_days ?> days / <?= $total_nights ?> nights</strong>
+    <div class="days-info">
+      <?php if ($start_date): $end = clone $start_date; $end->modify("+{$total_nights} days"); ?>
+      <strong>📅 <?= $start_date->format('d M Y') ?> → <?= $end->format('d M Y') ?></strong>
+      <?php else: ?>
+      <span style="color:#9a4a0c;">⚠ Set start date in Settings</span>
+      <?php endif; ?>
+      <span><?= $total_days ?> days / <?= $total_nights ?> nights</span>
+      <span id="days-unsaved" role="status"></span>
+      <span style="flex:1;"></span>
+      <button type="button" id="btn-days-mode" class="btn btn-outline btn-sm">Show all days</button>
+      <button type="button" id="btn-save-strip" class="btn btn-red btn-sm">💾 Save</button>
     </div>
-    <?php else: ?>
-    <div class="nav-hide-when-collapsed" style="font-size:.72rem;color:var(--amber);margin-bottom:10px;">
-      ⚠ Set start date in Settings
-    </div>
-    <?php endif; ?>
     <?php
       // Build a date map: day_id → actual calendar date
       $day_date_map = [];
@@ -1399,57 +1429,53 @@ include __DIR__ . '/../../includes/layout_header.php';
           }
       }
     ?>
-    <div class="nav-hide-when-collapsed">
-    <div id="day-sort-list" style="margin-bottom:4px;">
-    <?php foreach ($days as $d_idx => $d): ?>
-    <?php $has_lodge = !empty($d['start_lodge_id']) || !empty($d['end_lodge_id']); ?>
     <?php
-      $d_is_oa = !empty($d['own_arrangement'] ?? 0);
-      $d_oa_n  = (int)(isset($d['own_arrangement_nights']) ? $d['own_arrangement_nights'] : 0);
+      // Tiles and headings in the program's language (samples: English). "Day 3–5" = own arrangement of several nights.
+      $day_labels = $day_titles = [];
+      foreach ($days as $d) {
+          $d_oa_n = !empty($d['own_arrangement'] ?? 0) ? (int)($d['own_arrangement_nights'] ?? 0) : 0;
+          $day_labels[(int)$d['id']] = 'Day ' . $d['day_number'] . ($d_oa_n > 1 ? '–' . ($d['day_number'] + $d_oa_n - 1) : '');
+          $day_titles[(int)$d['id']] = trim((string)($d['day_title_' . ($one_lang ?: 'en')] ?? '')) ?: trim((string)$d['day_title_en']);
+      }
+      $day_ids  = array_keys($day_labels);
+      $open_day = in_array((int)($_GET['day'] ?? 0), $day_ids, true) ? (int)$_GET['day'] : ($day_ids[0] ?? 0);
     ?>
-    <div class="day-sort-item" data-id="<?= $d['id'] ?>" style="display:flex;gap:3px;align-items:stretch;margin-bottom:6px;cursor:default;">
-      <div class="day-drag-handle" title="Drag to reorder"
-           style="display:flex;align-items:center;padding:0 4px;color:var(--grey-mid);cursor:grab;font-size:.9rem;user-select:none;">⠿</div>
-      <a href="#day-anchor-<?= $d['id'] ?>"
-         class="day-btn<?= $has_lodge?' filled':'' ?>"
-         id="day-nav-<?= $d['id'] ?>"
-         onclick="scrollToDay(<?= $d['id'] ?>); return false;"
-         style="flex:1;display:block;text-align:center;">
-        Day <?= $d['day_number'] ?><?= ($d_is_oa && $d_oa_n > 1) ? '–'.($d['day_number']+$d_oa_n-1) : '' ?>
-        <?php if ($d_is_oa): ?>
-          <div style="font-size:.62rem;font-weight:700;color:#7A4F01;background:#fff8e1;border-radius:3px;padding:1px 4px;margin-top:2px;">🏨 OA ×<?= $d_oa_n ?>n</div>
-        <?php elseif ($d['day_title_en']): ?>
-          <div style="font-size:.68rem;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><?= h(mb_substr($d['day_title_en'],0,20)) ?></div>
-        <?php endif; ?>
-        <?php if (isset($day_date_map[(int)$d['id']])): ?>
-          <div style="font-size:.62rem;color:var(--grey-mid);margin-top:1px;"><?= $day_date_map[(int)$d['id']]->format('d M') ?></div>
-        <?php endif; ?>
+    <div id="day-sort-list">
+    <?php foreach ($days as $d): $d_id = (int)$d['id']; ?>
+    <div class="day-sort-item" data-id="<?= $d_id ?>">
+      <a href="program_edit.php?id=<?= $id ?>&tab=days&day=<?= $d_id ?>" id="day-nav-<?= $d_id ?>"
+         class="day-btn<?= !empty($d['start_lodge_id']) || !empty($d['end_lodge_id']) ? ' filled' : '' ?><?= $d_id === $open_day ? ' active' : '' ?>"
+         data-label="<?= h($day_labels[$d_id]) ?>" data-title="<?= h($day_titles[$d_id] ?: 'No title yet') ?>">
+        <?php if (isset($day_date_map[$d_id])): ?><span class="d"><?= $day_date_map[$d_id]->format('d M') ?></span><?php endif; ?>
+        <span class="n"><?= h($day_labels[$d_id]) ?></span>
+        <span class="t"><?php if (!empty($d['own_arrangement'] ?? 0)): ?><span class="oa">🏨 OA ×<?= (int)($d['own_arrangement_nights'] ?? 0) ?>n</span> <?php endif; ?><?= h($day_titles[$d_id] ?: 'No title yet') ?></span>
       </a>
-      <form method="POST" action="program_edit.php?id=<?= $id ?>&tab=days" style="margin:0;"
-            onsubmit="return confirm('Delete Day <?= $d['day_number'] ?>?')">
-        <input type="hidden" name="_sub" value="delete_day">
-        <input type="hidden" name="day_id" value="<?= $d['id'] ?>">
-        <button title="Delete day" style="height:100%;padding:2px 6px;font-size:.65rem;border:1px solid var(--red-lt);border-radius:4px;background:var(--red-lt);color:var(--red-dk);cursor:pointer;">✕</button>
-      </form>
     </div>
     <?php endforeach; ?>
-    </div><!-- end day-sort-list -->
-    <form method="POST" action="program_edit.php?id=<?= $id ?>&tab=days" style="margin-top:10px;">
+    <form method="POST" id="day-add-form" action="program_edit.php?id=<?= $id ?>&tab=days">
       <input type="hidden" name="_sub" value="add_day">
-      <button class="btn btn-red" style="width:100%;font-size:.75rem;">+ Add Day</button>
+      <button class="day-add-btn">+ Add Day</button>
     </form>
-    </div><!-- end nav-hide-when-collapsed -->
+    </div><!-- end day-sort-list -->
   </div><!-- end day-nav-panel -->
 
-  <!-- Day editor — sequential scroll view -->
-  <div id="days-scroll-container" style="max-height:calc(100vh - 120px);overflow-y:auto;overflow-x:hidden;padding-right:4px;">
+  <!-- Day editor: one block per day, only the open one shown -->
+  <div id="days-scroll-container">
   <?php foreach ($all_days_data as $_day_id => $_day_bundle):
     $current_day_data  = $_day_bundle['day'];
     $current_acts      = $_day_bundle['acts'];
     $current_flights   = $_day_bundle['flights'];
     $current_transfers = $_day_bundle['transfers'];
+    $_pos  = array_search((int)$_day_id, $day_ids, true);
+    $_prev = $day_ids[$_pos - 1] ?? 0;
+    $_next = $day_ids[$_pos + 1] ?? 0;
   ?>
-  <div id="day-anchor-<?= $current_day_data['id'] ?>" class="day-editor-block" style="margin-bottom:32px;scroll-margin-top:80px;">
+  <div id="day-anchor-<?= $current_day_data['id'] ?>" class="day-editor-block"<?= (int)$_day_id === $open_day ? '' : ' hidden' ?>>
+  <form method="POST" class="day-delete-form" id="day-del-form-<?= $current_day_data['id'] ?>" data-day="<?= $current_day_data['id'] ?>" action="program_edit.php?id=<?= $id ?>&tab=days">
+    <input type="hidden" name="_sub"     value="delete_day">
+    <input type="hidden" name="day_id"   value="<?= $current_day_data['id'] ?>">
+    <input type="hidden" name="next_day" value="<?= $_next ?: $_prev ?>">
+  </form>
   <!-- Form for this day -->
   <form id="day-save-form-<?= $current_day_data['id'] ?>"
         method="POST"
@@ -1457,11 +1483,12 @@ include __DIR__ . '/../../includes/layout_header.php';
     <input type="hidden" name="_sub"   value="day">
     <input type="hidden" name="day_id" value="<?= $current_day_data['id'] ?>">
 
-    <div style="margin-bottom:16px;display:flex;align-items:center;gap:12px;">
-      <div style="font-family:'Merriweather',serif;font-size:1rem;font-weight:700;">Day <?= $current_day_data['day_number'] ?></div>
-      <?php if (!empty($current_day_data['day_title_en'])): ?>
-      <div style="font-size:.85rem;color:var(--grey-mid);"><?= h($current_day_data['day_title_en']) ?></div>
-      <?php endif; ?>
+    <div class="day-head">
+      <div style="font-family:'Merriweather',serif;font-size:1.05rem;font-weight:700;"><?= h($day_labels[(int)$_day_id]) ?></div>
+      <div class="day-head-title"><?= isset($day_date_map[(int)$_day_id]) ? $day_date_map[(int)$_day_id]->format('d M') . ' · ' : '' ?><?= h($day_titles[(int)$_day_id] ?: 'No title yet') ?></div>
+      <button type="button" class="btn btn-outline btn-sm day-step" data-go-day="<?= $_prev ?>" <?= $_prev ? '' : 'disabled' ?>>◀ Previous day</button>
+      <button type="button" class="btn btn-outline btn-sm day-step" data-go-day="<?= $_next ?>" <?= $_next ? '' : 'disabled' ?>>Next day ▶</button>
+      <button type="submit" class="btn btn-sm day-del-btn" form="day-del-form-<?= $current_day_data['id'] ?>">🗑 Delete day</button>
     </div>
 
     <!-- ── BLOCCHI SEQUENZIALI DEL GIORNO ── -->
@@ -1481,8 +1508,10 @@ include __DIR__ . '/../../includes/layout_header.php';
 
     <div class="form-card" style="margin-bottom:16px;padding:0;overflow:hidden;">
 
+      <!-- 1–3 on one row on a wide screen -->
+      <div class="day-where">
       <!-- 1. STARTING POINT -->
-      <div style="padding:14px 20px;border-bottom:1px solid var(--grey-lt);">
+      <div>
         <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--grey-mid);margin-bottom:8px;">📍 Starting point</div>
         <?php
         // Determine current display value for starting point
@@ -1532,8 +1561,8 @@ include __DIR__ . '/../../includes/layout_header.php';
       </div>
 
       <!-- 2. TRANSFER (multi-line, optional) -->
-      <div style="background:var(--off-white,#f7f6f3);border-bottom:1px dashed var(--grey-lt);padding:12px 20px;">
-        <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--grey-mid);margin-bottom:10px;">🚌 Transfer <span style="font-weight:400;">(optional)</span></div>
+      <div class="w-transfer">
+        <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--grey-mid);margin-bottom:8px;">🚌 Transfer <span style="font-weight:400;">(optional)</span></div>
 
         <?php
         // Catalogue routes (labels in the programme language, printed in every language): id "<route>" or
@@ -1567,7 +1596,7 @@ include __DIR__ . '/../../includes/layout_header.php';
       </div>
 
       <!-- 3. MAIN DESTINATION -->
-      <div style="padding:14px 20px;border-bottom:1px solid var(--grey-lt);">
+      <div>
         <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--grey-mid);margin-bottom:8px;">🗺️ Main destination</div>
         <?php
         $dest_display = '';
@@ -1593,6 +1622,8 @@ include __DIR__ . '/../../includes/layout_header.php';
           <div class="iti-combo-drop" data-opts='<?= json_encode($dest_opts, JSON_HEX_APOS) ?>'></div>
         </div>
       </div>
+
+      </div><!-- end day-where -->
 
       <!-- 4. DAY TITLE & DESCRIPTION -->
       <div style="padding:14px 20px;border-bottom:1px solid var(--grey-lt);">
@@ -1635,7 +1666,7 @@ include __DIR__ . '/../../includes/layout_header.php';
           <input type="checkbox" name="own_arrangement" value="1" id="oa-check"
                  <?= $is_oa ? 'checked' : '' ?>
                  style="width:16px;height:16px;accent-color:var(--red);"
-                 onchange="toggleOA(this.checked)">
+                 onchange="toggleOA(this)">
           <span style="font-size:.85rem;font-weight:600;">🏨 Own Arrangement</span>
           <span style="font-size:.72rem;color:var(--grey-mid);">— hotel booked by the agency / clients: no voucher, no meals or room in the documents (type the hotel name below)</span>
         </label>
@@ -1842,11 +1873,10 @@ include __DIR__ . '/../../includes/layout_header.php';
             onclick="addFlightRow(<?= $current_day_data['id'] ?>)">+ Add Flight</button>
   </div>
 
-  <div style="margin-top:16px;">
-    <button type="submit"
-            class="btn btn-red" style="width:100%;padding:12px;font-size:.95rem;box-shadow:0 2px 8px rgba(0,0,0,.2);">
-      💾 Save
-    </button>
+  <div class="day-foot">
+    <button type="button" class="btn btn-outline day-step" data-go-day="<?= $_prev ?>" <?= $_prev ? '' : 'disabled' ?>>◀ Previous day</button>
+    <button type="submit" class="btn btn-red day-save-btn">💾 Save <?= h($day_labels[(int)$_day_id]) ?></button>
+    <button type="button" class="btn btn-outline day-step" data-go-day="<?= $_next ?>" <?= $_next ? '' : 'disabled' ?>>Next day ▶</button>
   </div>
 
   </form><!-- end day-save-form-{id} -->
@@ -2064,11 +2094,11 @@ function toggleProgDetails() {
     } catch(e) {}
 })();
 
-function switchLang(prefix, lang) {
-  document.querySelectorAll(`[id^="${prefix}-"]`).forEach(el => el.classList.remove('active'));
-  document.querySelectorAll(`#${prefix}-tabs .lang-tab`).forEach(el => el.classList.remove('active'));
-  document.getElementById(`${prefix}-${lang}`).classList.add('active');
-  event.target.classList.add('active');
+function switchLang(prefix, lang) {   // the day tabs repeat the same ids: every day switches together
+  var all = function (id) { return document.querySelectorAll('[id="' + id + '"]'); };
+  var idx = Array.prototype.indexOf.call(event.target.parentNode.children, event.target);
+  INC_LANGS_ALL.forEach(function (l) { all(prefix + '-' + l).forEach(function (el) { el.classList.toggle('active', l === lang); }); });
+  all(prefix + '-tabs').forEach(function (t) { Array.prototype.forEach.call(t.children, function (el, i) { el.classList.toggle('active', i === idx); }); });
 }
 // Hub Request field: suggest leads requests while typing (value = request id)
 (function () {
@@ -2405,34 +2435,23 @@ function initCombo(combo) {
     });
 }
 
-function toggleOA(checked) {
-    document.getElementById('oa-nights-wrap').style.display = checked ? '' : 'none';
-    var n = document.getElementById('oa-nights');
-    if (n) n.value = checked ? (n.value > 0 ? n.value : '1') : '0';
+function toggleOA(cb) {   // of the same day: the ids repeat in every day
+    var form = cb.closest('form'), n = form.querySelector('[name="own_arrangement_nights"]');
+    form.querySelector('[id="oa-nights-wrap"]').style.display = cb.checked ? '' : 'none';
+    if (n) n.value = cb.checked ? (n.value > 0 ? n.value : '1') : '0';
 }
 
 // ── Program Details: unsaved changes ──
 // The header SAVE saves the days AND the Program Details panel when it was changed;
 // leaving the page with unsaved details asks first.
 var progDetailsDirty = false;
-// Open day changed since the page loaded (typed, picked, or a button pressed inside its form):
-// only then "Save PDF to Dropbox" asks first — the document is built from what is saved.
-var dayDirty = false;
-(function() {
-    var mark = function(e) {
-        if (e.target && e.target.closest && e.target.closest('[id^="day-save-form-"]')) dayDirty = true;
-    };
-    document.addEventListener('input', mark, true);
-    document.addEventListener('change', mark, true);
-    document.addEventListener('click', function(e) {
-        if (e.target && e.target.closest && e.target.closest('[id^="day-save-form-"] button')) mark(e);
-    }, true);
-})();
+// "Save PDF to Dropbox" asks first while something is not saved: the document is built from what is saved.
 function itiSaveDbxOk() {
-    if (!dayDirty && !progDetailsDirty) return true;
-    var ok = confirm('You changed ' + (dayDirty ? 'the open day' : 'Program Details') + ' without saving: those changes are NOT in the document. '
-                   + 'Cancel, press 💾 Save, then Save to Dropbox again — or OK to save the document without them.');
-    if (ok) progDetailsDirty = false;   // already answered: no second "leave page?" prompt
+    var days = window.itiUnsavedDays ? itiUnsavedDays() : '';
+    if (!days && !progDetailsDirty) return true;
+    var ok = confirm('You changed ' + (days || 'Program Details') + ' without saving: those changes are NOT in the document. '
+                   + 'Cancel, press 💾 Save, then Save to Dropbox again — or OK to save the document without them (they are lost).');
+    if (ok) { progDetailsDirty = false; if (window.itiLeaving) itiLeaving(); }   // already answered: no second "leave page?" prompt
     return ok;
 }
 (function() {
@@ -2449,145 +2468,8 @@ function itiSaveDbxOk() {
     });
 })();
 
-// ── Save current visible day from header button ──
-function saveCurrentDay() {
-    var btn = document.getElementById('btn-save-current');
-    var forms = Array.prototype.slice.call(document.querySelectorAll('[id^="day-save-form-"]'));
-    var details = document.getElementById('prog-details-form');
-    if (progDetailsDirty && details) forms.push(details);   // Program Details changed: save it too
-    if (!forms.length) return;
-    if (btn) { btn.disabled = true; btn.textContent = '💾 Saving…'; }
-
-    var i = 0;
-    function saveNext() {
-        if (i >= forms.length) {
-            // All saved — reload to reflect changes
-            progDetailsDirty = false;
-            window.location.reload();
-            return;
-        }
-        var form = forms[i];
-        i++;
-        var fd = new FormData(form);
-        fetch(form.getAttribute('action'), {
-            method: 'POST',
-            body: fd,
-            headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        }).then(function(r){
-            return r.text();
-        }).then(function(){
-            saveNext();
-        }).catch(function(err){
-            if (btn) { btn.disabled = false; btn.textContent = '💾 Save'; }
-            alert('Save failed for one of the days. Please try again.\n' + err);
-        });
-    }
-    saveNext();
-}
-
-// ── Day nav collapse/expand ──
-function toggleDayNav() {
-    var grid = document.getElementById('days-grid');
-    var btn  = document.getElementById('nav-toggle-btn');
-    var collapsed = grid.classList.toggle('nav-collapsed');
-    btn.textContent = collapsed ? '▶' : '◀';
-    btn.title = collapsed ? 'Expand day list' : 'Collapse day list';
-    try { localStorage.setItem('iti_nav_collapsed', collapsed ? '1' : '0'); } catch(e){}
-}
-// Restore collapse state
-(function() {
-    try {
-        if (localStorage.getItem('iti_nav_collapsed') === '1') {
-            document.getElementById('days-grid').classList.add('nav-collapsed');
-            var btn = document.getElementById('nav-toggle-btn');
-            if (btn) { btn.textContent = '▶'; btn.title = 'Expand day list'; }
-        }
-    } catch(e){}
-})();
-
-// ── Scroll-to-day and active highlight ──
-function scrollToDay(dayId) {
-    var el = document.getElementById('day-anchor-' + dayId);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setActiveNav(dayId);
-}
-function setActiveNav(dayId) {
-    document.querySelectorAll('.day-btn').forEach(function(a) {
-        a.classList.remove('active');
-    });
-    var nav = document.getElementById('day-nav-' + dayId);
-    if (nav) nav.classList.add('active');
-}
-
-// IntersectionObserver: highlight nav as user scrolls
-(function() {
-    var blocks = document.querySelectorAll('.day-editor-block');
-    if (!blocks.length) return;
-    // Set first active on load
-    var firstId = blocks[0].id.replace('day-anchor-', '');
-    setActiveNav(firstId);
-    var observer = new IntersectionObserver(function(entries) {
-        entries.forEach(function(entry) {
-            if (entry.isIntersecting) {
-                var id = entry.target.id.replace('day-anchor-', '');
-                setActiveNav(id);
-                // Scroll nav item into view if needed
-                var navBtn = document.getElementById('day-nav-' + id);
-                if (navBtn) navBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        });
-    }, { threshold: 0.25, rootMargin: '-60px 0px -60% 0px' });
-    blocks.forEach(function(b) { observer.observe(b); });
-})();
-
-// ── Ctrl+S to save focused day ──
-document.addEventListener('keydown', function(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        var active = document.querySelector('.day-btn.active');
-        if (active) {
-            var id = active.id.replace('day-nav-', '');
-            var form = document.getElementById('day-save-form-' + id);
-            if (form) form.submit();
-        }
-    }
-});
-
-// Scroll to URL anchor day on load
-(function() {
-    var hash = window.location.hash;
-    if (hash && hash.startsWith('#day-anchor-')) {
-        var el = document.getElementById(hash.substring(1));
-        if (el) setTimeout(function() { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 200);
-    }
-})();
-
-// ── Drag & drop day reorder via SortableJS ──
-(function() {
-    var list = document.getElementById('day-sort-list');
-    if (!list) return;
-    var script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js';
-    script.onload = function() {
-        Sortable.create(list, {
-            handle: '.day-drag-handle',
-            animation: 150,
-            ghostClass: 'day-sort-ghost',
-            onEnd: function() {
-                var ids = Array.from(list.querySelectorAll('.day-sort-item'))
-                              .map(function(el){ return el.dataset.id; });
-                var fd = new FormData();
-                fd.append('_sub', 'reorder_days');
-                ids.forEach(function(id){ fd.append('order[]', id); });
-                fetch('program_edit.php?id=<?= $id ?>', { method:'POST', body: fd })
-                    .then(function(r){ return r.json(); })
-                    .then(function(){ window.location.reload(); })
-                    .catch(function(){ window.location.reload(); });
-            }
-        });
-    };
-    document.head.appendChild(script);
-})();
+// Days on top, open day, saving, order: assets/program_days.js
+var ITI_DAYS = {program: <?= (int)$id ?>};
 </script>
 <script>
 // Room category: the suggestions follow the lodge chosen in the same day form (it may change without a reload).
@@ -2605,21 +2487,7 @@ document.addEventListener('keydown', function(e) {
     });
 })();
 </script>
-<style>
-.day-sort-ghost  { opacity:.4; background:var(--red-lt,#fde8e8); }
-.day-drag-handle { touch-action:none; }
-
-/* Day nav collapsed state */
-#days-grid.nav-collapsed { grid-template-columns:36px 1fr; gap:12px; }
-#days-grid.nav-collapsed #day-nav-panel .nav-hide-when-collapsed { display:none; }
-#days-grid.nav-collapsed #day-nav-panel { padding:0; overflow:hidden; }
-#days-grid.nav-collapsed #nav-toggle-btn {
-    width:32px; height:32px; border:1.5px solid var(--grey-lt) !important;
-    background:var(--off-white); border-radius:6px; float:none;
-    display:flex; align-items:center; justify-content:center;
-    margin:0 auto;
-}
-</style>
+<script src="assets/program_days.js?v=1"></script>
 <?php endif; ?>
 
 <?php include __DIR__ . '/../../includes/layout_footer.php'; ?>
