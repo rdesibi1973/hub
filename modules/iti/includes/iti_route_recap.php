@@ -18,6 +18,29 @@ function iti_route_time(int $min): string {
     return intdiv($min, 60) . ' h' . ($min % 60 ? sprintf(' %02d', $min % 60) : '');
 }
 
+/**
+ * Driving time and km written in a free transfer text, any language: "circa 1 ora e mezza" → 90, "3 h 30 min" → 210,
+ * "2 heures 30" → 150, "circa 6-7 ore" → 420 (the longer one); several legs are added up, "per tratta" counts twice.
+ * A train or boat is no driving. → [minutes, km], 0 = not written.
+ */
+function iti_route_text_drive(string $text): array {
+    if (preg_match('~^\s*(?:treno|train|barca|boat|bateau|traghetto|ferry)\b~iu', $text)) return [0, 0];
+    $text = preg_replace(['~\bmezz[\'’]\s*ora\b|\bhalf an hour\b|\bune demi-heure\b|\bmedia hora\b~iu', '~\bun[\'’]\s*ora\b|\b(?:an|one) hour\b|\bune heure\b|\buna hora\b|\beine Stunde\b~iu'],
+                         ['30 min', '1 h'], $text);
+    $num = function (string $n): float { return (float)str_replace(',', '.', $n); };
+    $min = 0;
+    $rest = preg_replace_callback('~(?<![\d:.,/])(?:\d+(?:[.,]\d+)?\s*[-–]\s*)?(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|heures?|horas?|or[ae]|stunden?|std\.?|h)(?!\p{L})'
+        . '(?:\s*(?:(?:e|y|and|et|und)\s+)?(?:(mezz[ao]|media|demie|a half)\b|(\d{1,2})\s*min|(\d{2})(?![\d.,:/]|\s*(?:km|h|or[ae]|[-–]\s*\d))))?~iu',
+        function ($m) use (&$min, $num) {
+            $min += (int)round($num($m[1]) * 60) + (!empty($m[2]) ? 30 : (int)(($m[3] ?? '') ?: ($m[4] ?? 0)));
+            return ' ; ';
+        }, $text);
+    if (preg_match_all('~(?<![\d:.,/])(\d{1,3})\s*min(?:ut\p{L}*)?(?!\p{L})~iu', $rest, $m)) $min += array_sum($m[1]);
+    $km = preg_match_all('~(?<![\d.,])(\d{1,4})\s*km\b~iu', $text, $m) ? array_sum($m[1]) : 0;
+    $twice = preg_match('~\bper tratta\b|\beach way\b|\bpar trajet\b|\bpor trayecto\b|\bpro strecke\b~iu', $text) ? 2 : 1;
+    return [$min * $twice, $km * $twice];
+}
+
 /** "Arusha – Tarangire" for a catalogue route (English, short names; no duration: it has its own column). */
 function iti_route_name(PDO $db, array $route): string {
     $dests = iti_tr_dests($db);
@@ -68,7 +91,12 @@ function iti_route_rows(PDO $db, array $days, array $bundles, ?string $startDate
             } else {
                 $text = trim((string)($t['description_en'] ?? '')) ?: trim((string)($t['description'] ?? ''));
                 if ($text === '') continue;
-                if (!$own) $partial = true;
+                if (!$own) {
+                    list($tm, $tk) = iti_route_text_drive($text);
+                    if (!$tm) list($tm, $tk) = iti_route_text_drive((string)($t['description'] ?? ''));   // time only in the original
+                    $min += $tm; $km += $tk;
+                    if (!$tm) $partial = true;
+                }
             }
             $moves[] = ['type' => 'road', 'text' => $text, 'own' => $own];
         }

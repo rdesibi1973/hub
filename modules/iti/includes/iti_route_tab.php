@@ -51,7 +51,7 @@ $lang = 'en';
     <td><?= h($r['from'] ?: '—') ?></td>
     <td><?= h($r['destination'] ?: '—') ?></td>
     <td><?php foreach ($r['moves'] as $m): ?><span class="rt-item"><?= $m['type'] === 'flight' ? '✈️' : '🚙' ?> <?= h($m['text']) ?><?= $m['own'] ? ' <em>(own arrangement)</em>' : '' ?></span><?php endforeach; ?><?= $r['moves'] ? '' : '—' ?></td>
-    <td style="white-space:nowrap;"<?= $r['drive_partial'] ? ' title="A transfer written by hand or without a time in the transfer list is not counted"' : '' ?>><?php
+    <td style="white-space:nowrap;"<?= $r['drive_partial'] ? ' title="A transfer without a time (in its text or in the transfer list) is not counted"' : '' ?>><?php
         if ($r['drive_min']) echo iti_route_time($r['drive_min']) . ($r['drive_partial'] ? ' +' : '') . ($r['km'] ? '<span class="rt-sub">' . $r['km'] . ' km</span>' : '');
         else echo $r['drive_partial'] ? '?' : '—'; ?></td>
     <td><?php foreach ($r['activities'] as $a): ?><span class="rt-item"><?= h($a) ?></span><?php endforeach; ?><?= $r['activities'] ? '' : '—' ?></td>

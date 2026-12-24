@@ -38,6 +38,19 @@ $eq('no transfer between two areas', $run($ok)[4]['warnings'], ['No transfer fro
 $ok[4][3] = ['Transfer to Seronera'];
 $x = $run($ok)[4];
 $eq('free text: shown, time not known', [$x['moves'][0]['text'], $x['drive_partial'], $x['warnings']], ['Transfer to Seronera', true, []]);
+foreach ([['Karatu – Ngorongoro – Serengeti Settentrionale, circa 8 ore con fotosafari lungo il percorso', 480, 0], ['Tarangire – Karatu circa 1 ora e mezza', 90, 0],
+          ['Karatu – cratere del Ngorongoro 1.5 ora di trasferimento.', 90, 0], ['Trasferimento su strada da Karatu a Arusha Town — circa 160 km, 2 h 30 min.', 150, 160],
+          ['Trasferimento all’aeroporto di Zanzibar 1 ora e 15 circa.', 75, 0], ['Karatu - Manyara 30 min. di trasferimento.', 30, 0], ['Lodge – aéroport d\'Arusha, environ 2 heures 30 de route', 150, 0],
+          ['Karatu – Arusha circa 3 ore, Arusha – Aeroporto del Kilimanjaro circa 1 ora.', 240, 0], ['Tarangire – Lago Manyara 1 ora e mezza circa, Manyara – Karatu 40 minuti circa', 130, 0],
+          ['Serengeti – Ngorongoro – Arusha (circa 7-8 ore di trasferimento)', 480, 0], ['Namanga – Amboseli National Park, about 2–2.5 hours', 150, 0], ['Aeroporto – Lodge circa 45–50 minuti.', 50, 0],
+          ['Arusha – Materuni (Moshi) e ritorno, circa 2 ore per tratta', 240, 0], ['Resort – aeroporto, circa 1 ora (pick-up in hotel alle 7:35)', 60, 0], ['Arusha – Karatu, circa 3 ore e 2 soste', 180, 0],
+          ['Treno SGR Dar es Salaam – Morogoro, circa 1 ora e 30', 0, 0], ['hotel (14/02) e hotel – aeroporto (23/02)', 0, 0], ['Arusha – Karatu, ca. 1,5 Stunden', 90, 0], ['Mezz’ora di strada', 30, 0],
+          ['Arusha – Karatu, aprox. 1 hora y media', 90, 0], ['Arusha – Lago Natron, diverse ore di trasferimento', 0, 0]] as $t) {
+    $eq('time in “' . $t[0] . '”', iti_route_text_drive($t[0]), [$t[1], $t[2]]);
+}
+$ok[4][3] = ['Northern – Central Serengeti, circa 8 ore'];
+$x = $run($ok)[4];
+$eq('free text with a time: counted, long drive', [$x['drive_min'], $x['drive_partial'], $x['warnings']], [480, false, ['Long drive: 8 h in one day.']]);
 $ok[4] = $ROUTE_TRIP[4]; $ok[4][3] = [117]; $ok[4][6] = ['start_lodge_id' => 2, 'start_lodge_name' => 'Karatu Demo Lodge'];
 $eq('start written by hand', $run($ok)[4]['warnings'], ['The day starts from Karatu Demo Lodge, but the guests slept at Mara Demo Camp.']);
 

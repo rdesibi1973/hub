@@ -20,6 +20,11 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Route tab: time of the transfers written by hand
+
+- Driving time and km are read from the transfer text too ("circa 1 ora e mezza", "3 h 30 min", "6-7 ore" = the longer one), so they count for the total and the long drive warning.
+  Without a time in the text it stays "?" / "+". Trains and boats are not counted as driving.
+
 ## 2026-12-24 — Program editor: Route tab (read only)
 
 - New tab after Days: one row per day with start, destination, transfers / flights, driving time and km, activities, overnight + meal basis, and the itinerary map.
