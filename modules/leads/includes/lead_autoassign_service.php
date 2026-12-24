@@ -99,8 +99,9 @@ const LA_STOPWORDS = [
 ];
 
 // HubSpot properties of the Italian / English forms and iBot (hubspot_sync.php): a filled one tells the form language.
+// Not here: numero_di_persone and periodo, which the English forms and iBot fill too (Gary Gastman, 24 Dec 2026).
 const LA_FIELDS_IT = ['ibotdestinazioni', 'ibotperiodo', 'nome_cognome', 'numero_whatsapp', 'attivita', 'durata',
-                      'livello_sistemazione', 'numero_di_persone', 'periodo', 'destinazioni'];
+                      'livello_sistemazione', 'destinazioni'];
 const LA_FIELDS_EN = ['ibotdestinations', 'ibotperiod', 'contact_name', 'whatsapp_phone_number', 'activities', 'duration',
                       'accommodation_level', 'number_of_people', 'period', 'other_info_and_requests', 'destinations'];
 
@@ -116,7 +117,7 @@ const LA_FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.it', 'ya
 
 // ── Italian client writing in English (Roberto, 30 Nov 2026) ─────────────────
 // Points per signal; >= LA_IT_ORIGIN_MIN → the English lead goes to the least loaded of Agustin / Nuru / Anderson
-// (en + en_help pools) instead of Agustin first. Strong = 2: email .it, phone +39 / Italian mobile, Italian HubSpot form,
+// (en + en_help pools) instead of Agustin first. Strong = 2: email .it, phone +39 / Italian mobile, Italian HubSpot form (1 with a foreign contact),
 // "Italy / Italian" in the text, Italian first name + Italian-style surname. Medium = 1: first name or surname alone,
 // an Italian city / airport in the text, HubSpot IP country Italy.
 const LA_IT_ORIGIN_MIN = 2;
@@ -528,6 +529,16 @@ function la_raw(array $lead): array {
     return $out;
 }
 
+/** Language of the last web form from its name ("Beach Simba Form EN", "Booking Form IT"). → it | en | ''. */
+function la_form_language(array $raw): string {
+    $form = strtolower(trim((string)($raw['recent_conversion_event_name'] ?? '')));
+    if ($form === '') return '';
+    if (preg_match('/\bform (it|en)$/', $form, $m)) return $m[1];
+    if (preg_match('/\b(it|ita|italian|italiano)\b|richiesta|preventivo|contatt/', $form)) return 'it';
+    if (preg_match('/\b(en|eng|english)\b|booking form|request|contact us/', $form)) return 'en';
+    return '';
+}
+
 /**
  * Language of the lead. → ['lang' => it|en|fr|es|de|pt|'', 'group' => it|en|other|'', 'why' => string].
  * Order: the free text (stop words, clear winner), the form fields (Italian / English HubSpot properties), the email
@@ -562,14 +573,14 @@ function la_detect_language(array $lead, string $given = ''): array {
     foreach (LA_FIELDS_EN as $f) if (isset($raw[$f])) $en++;
     foreach ($raw as $k => $v) {
         if (strpos($k, 'cf:') !== 0) continue;
-        if (preg_match('/nome|cognome|persone|periodo|viaggio|messaggio|partenza|date_del|richiesta/', $k)) $it++;
+        if (preg_match('/nome|cognome|viaggio|messaggio|partenza|date_del|richiesta/', $k)) $it++;
         elseif (preg_match('/name|surname|people|travel|arrival|departure|request/', $k)) $en++;
     }
-    $form = strtolower((string)($raw['recent_conversion_event_name'] ?? ''));
-    if ($form !== '') {
-        if (preg_match('/\b(it|ita|italian|italiano)\b|richiesta|preventivo|contatt/', $form)) $it += 2;
-        elseif (preg_match('/\b(en|eng|english)\b|booking form|request|contact us/', $form)) $en += 2;
-    }
+    // A web form: its name decides, the fields may be left from an earlier iBot chat. iBot: the form may be the old one.
+    $form = la_form_language($raw);
+    if ($form !== '' && !$isBot) { $it = $form === 'it' ? 1 : 0; $en = 1 - $it; }
+    elseif ($form === 'it') $it += 2;
+    elseif ($form === 'en') $en += 2;
     $contact = la_contact_language($lead);
     if ($it !== $en && max($it, $en) >= 1) {
         $l = $it > $en ? 'it' : 'en';
@@ -624,15 +635,20 @@ function la_italian_origin(array $lead): array {
     elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(1, 'cellulare italiano?');   // 1 only: US numbers (305…, 312…) look the same
 
     $raw = la_raw($lead);
-    $itForm = false;
-    foreach (LA_FIELDS_IT as $f) if (isset($raw[$f])) { $itForm = true; break; }
-    if (!$itForm) {
+    $form = la_form_language($raw);
+    $byName = $form !== '' && ($lead['source'] ?? '') !== 'iBot';   // the name of the web form decides, not its fields
+    $itForm = $form === 'it';
+    if (!$byName && !$itForm) {
+        foreach (LA_FIELDS_IT as $f) if (isset($raw[$f])) { $itForm = true; break; }
+    }
+    if (!$byName && !$itForm) {
         foreach ($raw as $k => $v) {
-            if (strpos($k, 'cf:') === 0 && preg_match('/nome|cognome|persone|periodo|viaggio|messaggio|partenza|richiesta/', $k)) { $itForm = true; break; }
+            if (strpos($k, 'cf:') === 0 && preg_match('/nome|cognome|viaggio|messaggio|partenza|richiesta/', $k)) { $itForm = true; break; }
         }
     }
-    if (!$itForm && preg_match('/\b(ita|italian|italiano)\b|richiesta|preventivo|contatt/', strtolower((string)($raw['recent_conversion_event_name'] ?? '')))) $itForm = true;
-    if ($itForm) $add(2, 'modulo italiano');
+    // The form is only where the client clicked: with a phone / email of another country it needs a second signal.
+    $contact = la_contact_language($lead)['lang'];
+    if ($itForm) $add($contact === '' || $contact === 'it' ? 2 : 1, 'modulo italiano');
 
     $ipc = strtolower(trim((string)($raw['ip_country_code'] ?? '')));
     $ipn = strtolower(trim((string)($raw['ip_country'] ?? '')));

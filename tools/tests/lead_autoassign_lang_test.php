@@ -1,7 +1,8 @@
 <?php
 /**
  * Incoming auto-assign: language of a lead when the form and the contact disagree (21 Dec 2026, Ava Kim: "Booking Form IT",
- * phone +1 415, no text of her own → was Italian → Paola). Only la_detect_language(), no DB.
+ * phone +1 415, no text of her own → was Italian → Paola), and la_italian_origin(): the fields numero_di_persone / periodo are
+ * filled by the English forms and iBot too (24 Dec 2026, Gary Gastman: "Form EN", +1 → was "cliente italiano"). No DB.
  * Run: php -d extension_dir=C:/Utility/PHP/ext -d extension=mbstring tools/tests/lead_autoassign_lang_test.php
  */
 error_reporting(E_ALL);
@@ -44,5 +45,37 @@ foreach ($cases as $label => [$lead, $want]) {
     if (!$ok) $fail++;
     printf("%s %-55s %s (%s)\n", $ok ? 'ok  ' : 'FAIL', $label, $r['lang'], $r['why']);
 }
+
+// Italian client writing in English: [lead, Italian?]
+$raw = fn(array $p) => json_encode($p);
+$shared = ['numero_di_persone' => '2', 'periodo' => 'May 2027'];
+$simbaEn = ['recent_conversion_event_name' => 'Beach Safari Tarangire, Serengeti, Ngorongoro and Zanzibar: Beach Simba Form EN'];
+$lead = fn(string $src, string $name, string $email, string $phone, array $p, string $text = '') => [
+    'source' => $src, 'customer_name' => $name, 'email' => $email, 'phone' => $phone, 'initial_request' => $text, 'raw_data' => $raw($p)];
+$origin = [
+    'Gary Gastman: EN form, +1' => [$lead('Form', 'Gary Gastman', 'g@gmail.com', '+19785550101', $simbaEn + $shared + ['ip_country' => 'united states']), false],
+    'Tiffany Lim: EN form, 1408 without +' => [$lead('Form', 'Tiffany Lim', 't@gmail.com', '14085550101', $simbaEn + $shared), false],
+    'EN form, captured fields' => [$lead('Form', 'John Smith', 'j@gmail.com', '', $simbaEn + ['_captured_form' => $shared]), false],
+    'Ruairi: iBot in English' => [$lead('iBot', 'Ruairi', 'r@gmail.com', '', ['numero_di_persone' => '2', 'ibotdestinations' => 'Tanzania', 'ibotperiod' => 'June 2027']), false],
+    'Rosa Casas: iBot, Spain' => [$lead('iBot', 'Rosa Casas', 'c@gmail.com', '', ['numero_di_persone' => '4', 'ibotperiod' => 'August 27', 'ip_country' => 'spain']), false],
+    'Ava Kim: IT form, +1' => [$lead('Form', 'Ava Kim', 'a@gmail.com', '+1 (415) 555-0101', ['recent_conversion_event_name' => 'subscribe: Booking Form IT']), false],
+    'EN form, old Italian iBot fields' => [$lead('Form', 'John Smith', 'j@gmail.com', '+441632960101', $simbaEn + ['ibotdestinazioni' => 'Tanzania']), false],
+    'IT form, no other sign' => [$lead('Form', 'Kim B', 'k@gmail.com', '', ['recent_conversion_event_name' => 'Form di Prenotazione | Savannah Explorers: Booking Form IT']), true],
+    'IT form, +44, Italian name' => [$lead('Form', 'Marco Rossi', 'm@gmail.com', '+441632960101', ['recent_conversion_event_name' => 'Booking Form IT']), true],
+    'EN form, +39' => [$lead('Form', 'Marianna S', 'm@gmail.com', '+393330000000', $simbaEn + $shared), true],
+    'iBot, IP Italy + first name' => [$lead('iBot', 'Giorgia', 'g@gmail.com', '', ['numero_di_persone' => '1', 'ibotperiod' => 'safari', 'ip_country' => 'italy']), true],
+    'iBot in Italian' => [$lead('iBot', 'Kim', 'k@gmail.com', '', ['ibotdestinazioni' => 'Tanzania', 'numero_di_persone' => '2']), true],
+];
+foreach ($origin as $label => [$l, $want]) {
+    $r = la_italian_origin($l);
+    $ok = $r['it'] === $want;
+    if (!$ok) $fail++;
+    printf("%s %-55s %s (%s)\n", $ok ? 'ok  ' : 'FAIL', $label, $r['it'] ? 'Italian' : 'not Italian', $r['why']);
+}
+$r = la_detect_language($lead('Form', 'Kim B', 'k@gmail.com', '', $simbaEn + $shared));
+if ($r['lang'] !== 'en') { $fail++; echo "FAIL EN form with shared fields, no text → {$r['lang']}\n"; }
+$r = la_detect_language($lead('Form', 'Anna B', 'a@gmail.com', '', ['recent_conversion_event_name' => 'Booking Form IT', 'ibotdestinations' => 'Tanzania',
+    'ibotperiod' => 'May', 'activities' => 'safari']));
+if ($r['lang'] !== 'it') { $fail++; echo "FAIL IT form with old English iBot fields → {$r['lang']}\n"; }
 echo $fail ? "$fail failed\n" : "all passed\n";
 exit($fail ? 1 : 0);
