@@ -483,6 +483,22 @@ function iti_final_sample_days(PDO $db, int $sampleId): array {
     return $rows;
 }
 
+/** First road transfer and flight of each sample day, for iti_final_check_starts(). $sampleDays = iti_final_sample_days(). */
+function iti_final_sample_transfers(PDO $db, array $sampleDays): array {
+    $out = array(); $at = array();
+    foreach ($sampleDays as $j => $s) { $out[$j] = array('route' => 0, 'text' => '', 'flight' => false); $at[(int)$s['id']] = $j; }
+    if (!$at) return $out;
+    $in = implode(',', array_keys($at));
+    foreach ($db->query("SELECT program_day_id, transfer_route_id, description FROM iti_day_transfers WHERE program_day_id IN ($in) ORDER BY sort_order DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        $id = (int)$t['transfer_route_id'];
+        if (!$id && ($r = iti_tr_match_text($db, (string)$t['description']))) $id = (int)($r['routes'][0] ?? 0);   // free text naming a route
+        $out[$at[(int)$t['program_day_id']]]['route'] = $id;
+        $out[$at[(int)$t['program_day_id']]]['text'] = trim((string)$t['description']);
+    }
+    foreach ($db->query("SELECT DISTINCT program_day_id FROM iti_day_flights WHERE program_day_id IN ($in)")->fetchAll(PDO::FETCH_COLUMN) as $id) $out[$at[(int)$id]]['flight'] = true;
+    return $out;
+}
+
 /** Lodge id for a free lodge text of a sample: its alias, else the closest name (without "(…)"), else 0. */
 function iti_final_lodge_from_text(string $txt): int {
     static $names = null, $cache = array();
@@ -540,43 +556,202 @@ function iti_final_places_clash(array $a, array $b): bool {
     return $a && $b && !array_intersect_key($a, $b);
 }
 
+/** Latitudes that split the Serengeti: north of the first = Northern Serengeti (Kogatende, Lobo), south of the second = Ndutu. */
+if (!defined('ITI_FINAL_SERENGETI_LAT')) define('ITI_FINAL_SERENGETI_LAT', array(-2.0, -2.9));
+
+/**
+ * Area of a place for the start-of-day check (24 Dec 2026): iti_final_places() of the destination, with the Serengeti told
+ * apart in Northern Serengeti / Central Serengeti / Ndutu — by the coordinates, since most lodges there have the generic
+ * destination "Serengeti National Park", else by the names; 'Serengeti' = which part is not known.
+ */
+function iti_final_area(string $destName, ?array $geo, string $name = ''): string {
+    if ($destName === '') return '';
+    $area = iti_final_first_place(iti_final_places($destName));
+    $txt = mb_strtolower($destName . ' ' . $name, 'UTF-8');
+    if ($area === 'Serengeti' || preg_match('/\b(lobo|grumeti|lamai)\b/u', mb_strtolower($destName, 'UTF-8'))) {
+        if ($geo) return $geo[0] > ITI_FINAL_SERENGETI_LAT[0] ? 'Northern Serengeti' : ($geo[0] < ITI_FINAL_SERENGETI_LAT[1] ? 'Ndutu' : 'Central Serengeti');
+        if (preg_match('/\bndutu\b/u', $txt)) return 'Ndutu';
+        if (preg_match('/\b(north(ern)?|kogatende|lamai|lobo|mara)\b/u', $txt)) return 'Northern Serengeti';
+        if (preg_match('/\b(central|seronera)\b/u', $txt)) return 'Central Serengeti';
+        return 'Serengeti';
+    }
+    if ($area === '' && preg_match('/\b(machame|marangu|lemosho|rongai|meru)\b/u', $txt)) return 'Kilimanjaro';
+    return $area !== '' ? $area : $destName;
+}
+
+/**
+ * Where a lodge is: ['area', 'geo', 'name'], or null when not known. A migration camp follows the herds: one of a
+ * north / Ndutu pair is in its own area; one that moves itself (Ubuntu, Untamed) is where the month says, and with no date
+ * (a sample) or between two seasons only somewhere in the Serengeti.
+ */
+function iti_final_lodge_spot(PDO $db, int $lodgeId, ?string $ymd = null): ?array {
+    $li = $lodgeId ? iti_final_lodge_info($db, $lodgeId) : null;
+    if (!$li || (string)$li['dest_name'] === '') return null;
+    $geo = iti_final_geo($li);
+    if (($li['lodge_type'] ?? '') === 'mobile_camp') {
+        $c = iti_final_migration_camps()[$lodgeId] ?? null;
+        if ($c && !$c['twin']) {
+            $m = $ymd ? (int)date('n', strtotime($ymd)) : 0;
+            $area = in_array($m, array(7, 8, 9, 10), true) ? 'Northern Serengeti' : (in_array($m, array(12, 1, 2, 3), true) ? 'Ndutu' : 'Serengeti');
+            return array('area' => $area, 'geo' => null, 'name' => $li['name']);
+        }
+        if ($c && $c['area'] !== '') return array('area' => $c['area'] === 'north' ? 'Northern Serengeti' : 'Ndutu', 'geo' => $geo, 'name' => $li['name']);
+    }
+    return array('area' => iti_final_area((string)$li['dest_name'], $geo, (string)$li['name']), 'geo' => $geo, 'name' => $li['name']);
+}
+
+/** Two spots in the same area, in neighbouring ones (Karatu / Ngorongoro / Manyara…) or within ITI_FINAL_NEAR_KM; true when one is not known. */
+function iti_final_spots_near(?array $a, ?array $b): bool {
+    if (!$a || !$b || $a['area'] === '' || $b['area'] === '' || $a['area'] === $b['area']) return true;
+    $ser = array('Serengeti', 'Northern Serengeti', 'Central Serengeti', 'Ndutu');
+    if ($a['area'] === 'Serengeti' || $b['area'] === 'Serengeti') return in_array($a['area'], $ser, true) && in_array($b['area'], $ser, true);
+    if (in_array($b['area'], iti_final_near_places()[$a['area']] ?? array(), true)) return true;
+    return $a['geo'] && $b['geo'] && iti_haversine($a['geo'][0], $a['geo'][1], $b['geo'][0], $b['geo'][1]) <= ITI_FINAL_NEAR_KM;
+}
+
+/** The road routes of the catalogue: [id => ['from' => spot, 'to' => spot, 'to_id' => destination id, 'active' => bool]] (cached). */
+function iti_final_routes(PDO $db): array {
+    static $routes = null;
+    if ($routes !== null) return $routes;
+    $routes = array();
+    foreach ($db->query('SELECT tr.id, tr.to_destination, tr.is_active, f.name_en AS fn, f.latitude AS fa, f.longitude AS fo, t.name_en AS tn, t.latitude AS ta, t.longitude AS tl
+                           FROM iti_transfer_routes tr JOIN iti_destinations f ON f.id = tr.from_destination
+                           JOIN iti_destinations t ON t.id = tr.to_destination ORDER BY tr.id')->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $fg = iti_final_geo(array('latitude' => $r['fa'], 'longitude' => $r['fo']));
+        $tg = iti_final_geo(array('latitude' => $r['ta'], 'longitude' => $r['tl']));
+        $routes[(int)$r['id']] = array('from' => array('area' => iti_final_area((string)$r['fn'], $fg), 'geo' => $fg, 'name' => $r['fn']),
+                                       'to' => array('area' => iti_final_area((string)$r['tn'], $tg), 'geo' => $tg, 'name' => $r['tn']),
+                                       'to_id' => (int)$r['to_destination'], 'active' => !empty($r['is_active']));
+    }
+    return $routes;
+}
+
+/**
+ * Road route for a day that starts at $from (last night's lodge) and ends at $to, when the route of the Calc label starts
+ * elsewhere: a route of the catalogue between the two areas, the same areas before neighbouring ones. $routes = iti_final_routes().
+ * Returns the route id, or 0.
+ */
+function iti_final_find_route(array $routes, array $from, array $to): int {
+    $best = 0; $top = 0;
+    foreach ($routes as $id => $r) {
+        if (!$r['active'] || !iti_final_spots_near($r['from'], $from) || !iti_final_spots_near($r['to'], $to)) continue;
+        if ($r['from']['area'] === $to['area'] || $r['to']['area'] === $from['area']) continue;   // inside the area reached, or left
+        $pts = 1 + ($r['from']['area'] === $from['area'] ? 2 : 0) + ($r['to']['area'] === $to['area'] ? 2 : 0);
+        if ($pts > $top) { $top = $pts; $best = (int)$id; }
+    }
+    return $best;
+}
+
+/**
+ * The start of each day against last night's lodge, once the plan is aligned with the sample (24 Dec 2026). Sets on each day
+ * 'start_area' and 'use_route' (the road route of an added / rewritten day), and adds the flags:
+ *  - added or rewritten day ('start_clash'): the label's route only when it starts where the guests slept, else the
+ *    catalogue's route between the two areas, else no transfer;
+ *  - day kept from the sample: its first road transfer must start there too (flag only).
+ * A day with a flight, or to / from an island, is left alone (the road transfer can follow the flight), and so is another
+ * night in the same lodge.
+ * $sampleTransfers = [sample index => ['route' => id of its first road transfer or 0, 'text' => its text, 'flight' => bool]].
+ */
+function iti_final_check_starts(PDO $db, array $days, array $sampleTransfers): array {
+    $routes = null;
+    foreach ($days as $i => $d) {
+        $alias = $d['route'] && $d['route']['transfer_route_id'] ? (int)$d['route']['transfer_route_id'] : 0;
+        $days[$i]['use_route'] = $alias ?: null;
+        $prev = $i > 0 ? $days[$i - 1] : null;
+        $from = $prev && $prev['lodge_id'] ? iti_final_lodge_spot($db, (int)$prev['lodge_id'], $prev['date']) : null;
+        $days[$i]['start_area'] = $from ? $from['area'] : null;
+        $rewrite = $d['sample_index'] === null || !empty($d['start_clash']);
+        $sample = !$rewrite && isset($sampleTransfers[$d['sample_index']]) ? $sampleTransfers[$d['sample_index']] : null;
+        $flight = $rewrite ? ($d['route'] && $d['route']['flight_route_id']) : ($sample && $sample['flight']);
+        // An island on one side only: there is a flight (or ferry), written or not.
+        $at = $d['lodge_id'] ? iti_final_lodge_spot($db, (int)$d['lodge_id'], $d['date']) : null;
+        if (!$from || $flight || ($d['flight_cost'] !== null && $d['flight_cost'] > 0)
+            || in_array($from['area'], ITI_FINAL_BEACH_AREAS, true) || ($at && in_array($at['area'], ITI_FINAL_BEACH_AREAS, true))) continue;
+        if ($routes === null) $routes = iti_final_routes($db);
+
+        if (!$rewrite) {
+            if ($sample && $sample['route'] && isset($routes[$sample['route']]) && !iti_final_spots_near($routes[$sample['route']]['from'], $from)) {
+                $days[$i]['start_note'] = 'Day ' . ($i + 1) . ' starts from ' . $from['name'] . ' (' . $from['area'] . '), but the transfer “' . $sample['text'] . '” starts from '
+                    . $routes[$sample['route']]['from']['name'] . ': check the transfer.';
+                $days[$i]['flags'][] = $days[$i]['start_note'];
+            }
+            continue;
+        }
+        if ($d['lodge_id'] && $d['lodge_id'] === $prev['lodge_id']) continue;   // same lodge: no transfer, or a day trip (iti_final_is_day_trip())
+        if (!$alias && empty($d['start_clash'])) continue;                      // the label is known to have no transfer
+        $a = $alias && isset($routes[$alias]) ? $routes[$alias] : null;
+        if ($a && iti_final_spots_near($a['from'], $from)) continue;
+        $to = $at ?: ($a ? $a['to'] : null);
+        $was = $a ? 'the route of “' . $d['route']['text'] . '” starts from ' . $a['from']['name'] . ', the guests slept at ' . $from['name'] . ' (' . $from['area'] . ')'
+                  : 'the guests slept at ' . $from['name'] . ' (' . $from['area'] . ')';
+        $days[$i]['use_route'] = null;
+        if (!$to) {
+            $note = 'Transfer to add: ' . $was . '.';
+        } elseif ($from['area'] === $to['area']) {
+            $note = 'No transfer: ' . $was . ' and stay in the same area.';
+        } elseif ($id = iti_final_find_route($routes, $from, $to)) {
+            $days[$i]['use_route'] = $id;
+            $note = 'Transfer ' . $routes[$id]['from']['name'] . ' → ' . $routes[$id]['to']['name'] . ' used: ' . $was . '. Check it.';
+        } else {
+            $note = 'No route from ' . $from['area'] . ' to ' . $to['area'] . ' in the catalogue: ' . $was . '. No transfer that day, add it by hand.';
+        }
+        $days[$i]['start_note'] = $note;
+        $days[$i]['flags'][] = $note;
+    }
+    return $days;
+}
+
 /**
  * Align the plan's nights with a sample's days on the lodge sequence. Same lodge
  * = 2; same destination, or another lodge within ITI_FINAL_NEAR_KM (The Manor at
  * Ngorongoro ~ Marera in Karatu: two destinations, one area) = 1; the departure
  * day with the sample's last day = 2, unless the Calc label and the sample day name
  * different places ("Znz-Home" vs "Karatu-Arusha-Kilimanjaro": the day is added from the Calc).
- * Returns ['map' => [planIndex => sampleIndex], 'score' => matched points, 'max' => 2 × the longer list].
+ * Start of the day (24 Dec 2026): when the night before is in another area in the Calc and in the sample (Kifaru vs
+ * Karatu), the sample day's title, text and transfer tell another day. Same lodge = 0.4, a last resort, listed in 'clash' (the
+ * caller rewrites the day); any other pair, or a second night in that lodge = 0. Two lodges in different parts of the Serengeti are not the same destination.
+ * Returns ['map' => [planIndex => sampleIndex], 'clash' => [planIndex => true], 'score' => matched points, 'max' => 2 × the longer list].
  */
 function iti_final_match_sample(PDO $db, array $planDays, array $sampleDays): array {
     $ka = array(); $kb = array();
+    $start = null;   // where the day starts: last night's lodge (null = first day, or not known: no check)
+    $last = 0;
     foreach ($planDays as $d) {
         $li = $d['lodge_id'] ? iti_final_lodge_info($db, (int)$d['lodge_id']) : null;
-        $ka[] = array('l' => $d['lodge_id'], 'd' => $d['dest_id'], 'end' => $d['last'] && $d['hotel_text'] === '',
+        $ka[] = array('stay' => $d['lodge_id'] && (int)$d['lodge_id'] === $last, 'l' => $d['lodge_id'], 'd' => $d['dest_id'], 'end' => $d['last'] && $d['hotel_text'] === '',
                       'geo' => $li ? iti_final_geo($li) : null, 'p' => iti_final_places((string)$d['label']),
-                      's' => iti_final_first_place(iti_final_places((string)$d['label'])));
+                      's' => iti_final_first_place(iti_final_places((string)$d['label'])),
+                      'from' => $start, 'at' => $start = $d['lodge_id'] ? iti_final_lodge_spot($db, (int)$d['lodge_id'], $d['date'] ?? null) : null);
+        $last = (int)$d['lodge_id'];
     }
     $m = count($sampleDays);
+    $start = null;
     foreach ($sampleDays as $j => $s) {
         $kb[] = array('l' => $s['end_lodge_id'] ? (int)$s['end_lodge_id'] : null,
                       'd' => $s['destination_id'] ? (int)$s['destination_id'] : null,
                       'end' => !$s['end_lodge_id'] && $j === $m - 1,
-                      'geo' => iti_final_geo($s), 'p' => $s['places'] ?? array(), 's' => $s['start_place'] ?? '');
+                      'geo' => iti_final_geo($s), 'p' => $s['places'] ?? array(), 's' => $s['start_place'] ?? '',
+                      'from' => $start, 'at' => $start = $s['end_lodge_id'] ? iti_final_lodge_spot($db, (int)$s['end_lodge_id']) : null);
     }
-    $score = function ($x, $y) {
+    $clash = function ($x, $y) { return !($x['end'] && $y['end']) && !iti_final_spots_near($x['from'], $y['from']); };
+    $score = function ($x, $y) use ($clash) {   // × 10: whole numbers only (iti_final_align() compares with ===)
         // Departure days: they must leave from the same place ("Serengeti Kogatende-Arusha" never takes the
         // sample's "Karatu-Arusha-Kilimanjaro", although both name Arusha).
         if ($x['end'] && $y['end']) return iti_final_places_clash($x['p'], $y['p'])
-                                        || ($x['s'] !== '' && $y['s'] !== '' && $x['s'] !== $y['s']) ? 0 : 2;
-        if ($x['l'] && $x['l'] === $y['l']) return 2;
-        if ($x['d'] && $x['d'] === $y['d']) return 1;
-        if ($x['geo'] && $y['geo'] && iti_haversine($x['geo'][0], $x['geo'][1], $y['geo'][0], $y['geo'][1]) <= ITI_FINAL_NEAR_KM) return 1;
+                                        || ($x['s'] !== '' && $y['s'] !== '' && $x['s'] !== $y['s']) ? 0 : 20;
+        if ($x['l'] && $x['l'] === $y['l']) return $clash($x, $y) ? ($x['stay'] ? 0 : 4) : 20;   // another night there never takes a journey
+        if ($clash($x, $y) || !iti_final_spots_near($x['at'], $y['at'])) return 0;
+        if ($x['d'] && $x['d'] === $y['d']) return 10;
+        if ($x['geo'] && $y['geo'] && iti_haversine($x['geo'][0], $x['geo'][1], $y['geo'][0], $y['geo'][1]) <= ITI_FINAL_NEAR_KM) return 10;
         return 0;
     };
     $map = iti_final_align($ka, $kb, $score);
-    $total = 0;
-    foreach ($map as $i => $j) $total += $score($ka[$i], $kb[$j]);
-    return array('map' => $map, 'score' => $total, 'max' => 2 * max(count($ka), count($kb)));
+    $total = 0; $clashes = array();
+    foreach ($map as $i => $j) {
+        $total += $score($ka[$i], $kb[$j]);
+        if ($clash($ka[$i], $kb[$j])) $clashes[$i] = true;
+    }
+    return array('map' => $map, 'clash' => $clashes, 'score' => $total / 10, 'max' => 2 * max(count($ka), count($kb)));
 }
 
 /**
@@ -823,6 +998,10 @@ function iti_final_calc_review(array $calc): array {
                   . 'enter likely ones: the next step asks whether they are exact or indicative.';
     }
 
+    $orangi = iti_final_orangi_review($calc);   // AI or full board not written and not clear from the price
+    $errors = array_merge($errors, $orangi['errors']);
+    $warnings = array_merge($warnings, $orangi['warnings']);
+
     $expected = null;
     if (!$isRecap && !$open && count($calc['price_options'] ?? array()) <= 1) {
         $need = array(array($t, $calc['price_teen'] ?? null, 'teenager price'), array($c, $calc['price_child'] ?? null, 'child price'),
@@ -974,6 +1153,72 @@ function iti_final_proper_name(string $s): string {
 
 // Two lodges this close count as the same area when aligning the Calc with the sample.
 if (!defined('ITI_FINAL_NEAR_KM')) define('ITI_FINAL_NEAR_KM', 30);
+
+/**
+ * Serengeti Orangi River Luxury Lodge: sold all inclusive (740 USD per double room per night), full board when given at the
+ * Kifaru price as a free upgrade (527; 500 in March–May). The sellers do not always write it: the price in the Calc tells
+ * which one (Roberto, 24 Dec 2026). USD per double: up to fb_max = FB, from ai_min = AI, in between never guessed.
+ */
+if (!defined('ITI_FINAL_ORANGI')) define('ITI_FINAL_ORANGI', array('lodge_id' => 1, 'fb_max' => 560, 'ai_min' => 640));
+
+/**
+ * Accommodation cost of a Calc night per double room: the night's total ÷ (paying pax ÷ 2), as the templates write it
+ * ("527*pax/2"; the free Tour Leader is not counted). $singles = paying guests in a single room, or one pax with no
+ * room text: the figure is then not a double's price. Returns ['price' => ?int, 'reliable' => bool].
+ */
+function iti_final_price_per_double(array $calc, array $cd): array {
+    $pax = $calc['pax'] ?? array();
+    $n = (int)($pax['adults'] ?? 0) + (int)($pax['teen'] ?? 0) + (int)($pax['child'] ?? 0);
+    $cost = $cd['stay_cost'] ?? null;
+    if ($n <= 0 || $cost === null || $cost <= 0) return array('price' => null, 'reliable' => false);
+    $rooms = (string)($calc['room_config'] ?? '');
+    $singles = iti_final_single_rooms($rooms) - (int)($pax['tl'] ?? 0) > 0 || iti_final_single_rooms((string)($cd['hotel_text'] ?? '')) > 0
+            || ($n === 1 && trim($rooms) === '');
+    return array('price' => (int)round($cost / ($n / 2)), 'reliable' => !$singles);
+}
+
+/**
+ * Meal plan of an Orangi night: written in the Calc ($written) → always that; else from the price per double; else the
+ * alias's, with an error (the seller writes AI or FB in the Calc). Used by iti_final_plan() (Hub page and Agent API) and,
+ * for the error that stops the program, by iti_final_calc_review().
+ * Returns ['meal' => ?string, 'from' => 'text'|'price'|'alias'|null, 'flag' => ?string, 'error' => ?string].
+ */
+function iti_final_orangi_meal(array $calc, array $cd, ?string $written, ?string $aliasMeal): array {
+    $p = iti_final_price_per_double($calc, $cd);
+    if ($written) {
+        $low = $written === 'AI' && $p['price'] !== null && $p['price'] < ITI_FINAL_ORANGI['ai_min'];
+        return array('meal' => $written, 'from' => 'text', 'flag' => $low ? 'Orangi AI at ' . $p['price'] . ' per double: check the price.' : null, 'error' => null);
+    }
+    if ($p['reliable'] && $p['price'] >= ITI_FINAL_ORANGI['ai_min']) return array('meal' => 'AI', 'from' => 'price', 'flag' => null, 'error' => null);
+    if ($p['reliable'] && $p['price'] <= ITI_FINAL_ORANGI['fb_max']) {
+        return array('meal' => 'FB', 'from' => 'price', 'flag' => 'Orangi at the Kifaru price: full board.', 'error' => null);
+    }
+    $why = $p['price'] === null ? 'no price to tell it from'
+         : (!$p['reliable'] ? 'with single rooms the price does not tell it' : $p['price'] . ' USD per double is neither the full price nor the Kifaru price');
+    return array('meal' => $aliasMeal, 'from' => $aliasMeal ? 'alias' : null, 'flag' => null,
+                 'error' => 'Orangi without a meal plan (' . $why . '): write "Orangi AI" or "Orangi FB" in the hotel column of the Calc.');
+}
+
+/** Meal checks of the Calc's Orangi nights for iti_final_calc_review(): ['errors' => [], 'warnings' => []], one line per text and price. */
+function iti_final_orangi_review(array $calc): array {
+    $out = array('errors' => array(), 'warnings' => array());
+    $rid = (int)($calc['request_id'] ?? 0);
+    foreach (($calc['days'] ?? array()) as $i => $cd) {
+        $text = (string)($cd['hotel_text'] ?? '');
+        if ($text === '' || iti_oa_text_says($text)) continue;
+        list($base, $written) = iti_alias_split_meal($text);
+        $a = iti_alias_lookup('lodge', $text, $rid) ?? ($base !== $text ? iti_alias_lookup('lodge', $base, $rid) : null);
+        if (!$a || (int)$a['lodge_id'] !== ITI_FINAL_ORANGI['lodge_id']) continue;
+        $m = iti_final_orangi_meal($calc, $cd, $written, $a['meal_basis'] ?: null);
+        if ($m['error']) $out['errors'][$m['error']][] = $i + 1;
+        elseif ($m['from'] === 'text' && $m['flag']) $out['warnings'][$m['flag']][] = $i + 1;
+    }
+    foreach ($out as $k => $list) {
+        $out[$k] = array();
+        foreach ($list as $text => $days) $out[$k][] = 'Day ' . implode(', ', $days) . ': ' . $text;
+    }
+    return $out;
+}
 
 /** Meal flags [breakfast, lunch, dinner, all_inclusive] for a meal basis code. */
 function iti_final_meals(?string $basis): ?array {
@@ -1140,8 +1385,8 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
         $d = array('i' => $i, 'date' => $cd['date'], 'label' => $cd['label'], 'hotel_text' => $cd['hotel_text'],
                    'invoice' => $cd['invoice'], 'checked' => $cd['checked'], 'flight_cost' => $cd['flight_cost'],
                    'last' => $last, 'lodge_id' => null, 'lodge_name' => '', 'lodge_custom' => null, 'dest_id' => null,
-                   'meal' => null, 'room_category' => null, 'lodge_state' => 'none', 'own_arrangement' => false, 'lodge_local' => false, 'acts' => array(), 'route' => null,
-                   'sample_index' => null, 'sample_lodge' => null, 'flags' => array());
+                   'meal' => null, 'meal_from' => null, 'room_category' => null, 'lodge_state' => 'none', 'own_arrangement' => false, 'lodge_local' => false, 'acts' => array(), 'route' => null,
+                   'use_route' => null, 'start_area' => null, 'start_clash' => false, 'start_note' => null, 'sample_index' => null, 'sample_lodge' => null, 'flags' => array());
 
         // Lodge (every night; the departure day normally has none).
         if ($cd['hotel_text'] !== '') {
@@ -1160,7 +1405,7 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
             } elseif ($a === null) {
                 $d['lodge_state'] = 'unmapped';
                 $unmapped['lodge'][iti_alias_norm($base)] = $base;
-                if ($mealSfx) $hints['lodge_meal'][$base] = $mealSfx;
+                if ($mealSfx) { $hints['lodge_meal'][$base] = $mealSfx; $d['meal'] = $mealSfx; $d['meal_from'] = 'text'; }
                 if (!isset($hints['lodge_date'][$base])) $hints['lodge_date'][$base] = $cd['date'];   // first night: season of the suggestion
             } else {   // a lodge (an alias without lodge_id is an own arrangement, above)
                 $sea = iti_final_season_lodge((int)$a['lodge_id'], $cd['date']);   // migration camps: north / Ndutu by month
@@ -1179,6 +1424,12 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
                     }
                 }
                 $d['meal'] = $mealSfx ?: ($a['meal_basis'] ?: null);
+                $d['meal_from'] = $mealSfx ? 'text' : ($d['meal'] ? 'alias' : null);
+                if ($d['lodge_id'] === ITI_FINAL_ORANGI['lodge_id'] && !$d['own_arrangement']) {   // AI or FB: the text, else the price
+                    $om = iti_final_orangi_meal($calc, $cd, $mealSfx, $a['meal_basis'] ?: null);
+                    $d['meal'] = $om['meal']; $d['meal_from'] = $om['from'];
+                    if ($om['flag'] || $om['error']) $d['flags'][] = $om['flag'] ?: $om['error'];
+                }
             }
         } elseif (!$last) {
             $d['flags'][] = 'Night without hotel in the Calc (col K).';
@@ -1219,9 +1470,16 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
     $sampleDays = array();
     if ($sampleId) {
         $sampleDays = iti_final_sample_days($db, $sampleId);
-        foreach (iti_final_match_sample($db, $days, $sampleDays)['map'] as $i => $j) {
+        $match = iti_final_match_sample($db, $days, $sampleDays);
+        foreach ($match['map'] as $i => $j) {
             $days[$i]['sample_index'] = $j;
             $s = $sampleDays[$j];
+            if (isset($match['clash'][$i])) {   // the sample day leaves from elsewhere: only its activities and meals are kept
+                $days[$i]['start_clash'] = true;
+                $days[$i]['flags'][] = 'Sample day ' . (int)$s['day_number'] . ' “' . $s['title'] . '” starts from ' . $sampleDays[$j - 1]['lodge_name'] . ', here the guests come from '
+                                     . $days[$i - 1]['lodge_name'] . ': title, text and transfer are not taken from it (to review).';
+                continue;
+            }
             if ($days[$i]['lodge_id'] && $s['end_lodge_id'] && (int)$s['end_lodge_id'] !== $days[$i]['lodge_id']) {
                 $days[$i]['sample_lodge'] = (string)$s['lodge_name'];
                 $days[$i]['flags'][] = 'Lodge changed from the sample (' . $s['lodge_name'] . ' → ' . $days[$i]['lodge_name']
@@ -1262,6 +1520,9 @@ function iti_final_plan(PDO $db, array $calc, int $sampleId): array {
         }
     }
     foreach ($unmapped['route'] as $t) $blocking[] = 'Route "' . $t . '" (a day not in the sample) has no route alias.';
+
+    // Each day starts where the guests slept (once every hotel is mapped: until then the alignment is not known).
+    if ($sampleId && !$unmapped['lodge']) $days = iti_final_check_starts($db, $days, iti_final_sample_transfers($db, $sampleDays));
 
     $flags = array();
     foreach ($sampleDays as $s) {
@@ -1458,6 +1719,7 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
         $multiPrice = count($calc['price_options'] ?? array()) > 1;
         foreach ($plan['days'] as $i => $d) {
             $isNew = $d['sample_index'] === null;
+            $rewrite = $isNew || !empty($d['start_clash']);   // title, text and transfer as for an added day
             $vals = array(
                 'day_number'     => $i + 1,
                 'start_lodge_id' => $prevLodge,
@@ -1472,10 +1734,12 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
                 'own_arrangement' => empty($d['own_arrangement']) ? 0 : 1,   // column from iti_tr_schema() (iti_transfers_schema() above)
                 'booked_status'  => $d['invoice'] !== '' ? mb_substr($d['invoice'], 0, 40) : null,
                 'booked_by'      => $d['checked'] !== '' ? mb_substr($d['checked'], 0, 60) : null,
-                'needs_review'   => ($isNew || $d['sample_lodge'] !== null) ? 1 : 0,
-                'review_note'    => $isNew ? 'Added from the Calc (not in the sample): check title, text, transfer and meals.'
-                                   : ($d['sample_lodge'] !== null ? mb_substr('Lodge changed from the sample (' . $d['sample_lodge'] . ' → '
-                                      . $d['lodge_name'] . '): check the text does not name the old lodge.', 0, 255) : null),
+                'needs_review'   => ($rewrite || $d['sample_lodge'] !== null || !empty($d['start_note'])) ? 1 : 0,
+                'review_note'    => $rewrite ? mb_substr(($isNew ? 'Added from the Calc (not in the sample): check title, text, transfer and meals.'
+                                       : 'The sample day starts from another place: check title, text, transfer and activities.')
+                                       . (!empty($d['start_note']) ? ' ' . $d['start_note'] : ''), 0, 255)
+                                   : (!empty($d['start_note']) ? mb_substr($d['start_note'], 0, 255) : ($d['sample_lodge'] !== null ? mb_substr('Lodge changed from the sample (' . $d['sample_lodge'] . ' → '
+                                      . $d['lodge_name'] . '): check the text does not name the old lodge.', 0, 255) : null)),
             );
             $meals = iti_final_meals($d['meal']);
             if ($isNew && $meals === null) $meals = array(1, 1, 1, 0);   // default full board, flagged for review
@@ -1494,11 +1758,11 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
             } elseif ($prevOwn) {
                 $vals['meal_breakfast'] = 0;
             }
-            if ($isNew) {
+            if ($rewrite) {
                 // Another night in the same lodge: no transfer, a full day there (the destination
                 // text is already shown in the day's destination block), unless it is a day trip.
                 $stay = $d['lodge_id'] && $d['lodge_id'] === $prevLodge;
-                $trip = ($d['route'] && $d['route']['transfer_route_id']) ? ($routeName($d['route']['transfer_route_id']) ?: null) : null;
+                $trip = $d['use_route'] ? ($routeName($d['use_route']) ?: null) : null;   // iti_final_check_starts()
                 // The second night under the same Calc label ("Serengeti-Northern" twice) only repeats the arrival day's route.
                 $sameLabel = $i > 0 && iti_alias_norm((string)$plan['days'][$i - 1]['label']) === iti_alias_norm((string)$d['label']);
                 $excursion = $stay && !$sameLabel && iti_final_is_day_trip($trip, (int)$d['dest_id']);
@@ -1512,14 +1776,27 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
                                             : ($stay ? iti_final_stay_text($lang, $isBeach($d['dest_id'])) : $destDesc($d['dest_id'])));
                 $vals['program_id'] = $newId;
                 $vals = array_intersect_key($vals, array_flip($dayCols));
-                $db->prepare('INSERT INTO iti_program_days (`' . implode('`,`', array_keys($vals)) . '`) VALUES ('
-                             . implode(',', array_fill(0, count($vals), '?')) . ')')->execute(array_values($vals));
-                $dayId = (int)$db->lastInsertId();
+                if ($isNew) {
+                    $db->prepare('INSERT INTO iti_program_days (`' . implode('`,`', array_keys($vals)) . '`) VALUES ('
+                                 . implode(',', array_fill(0, count($vals), '?')) . ')')->execute(array_values($vals));
+                    $dayId = (int)$db->lastInsertId();
+                } else {   // the sample's row: its transfers and flights go, and the activities whose text names a place of its route
+                    $dayId = (int)$copied[$d['sample_index']]['id'];
+                    $update($dayId, $vals);
+                    foreach (array('iti_day_flights', 'iti_day_transfers') as $t) {
+                        $db->prepare('DELETE FROM ' . $t . ' WHERE program_day_id = ?')->execute(array($dayId));
+                    }
+                    $st = $db->prepare('SELECT id, activity_custom FROM iti_day_activities WHERE program_day_id = ? AND activity_id IS NULL');
+                    $st->execute(array($dayId));
+                    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+                        if (iti_final_places((string)$x['activity_custom'])) $db->prepare('DELETE FROM iti_day_activities WHERE id = ?')->execute(array((int)$x['id']));
+                    }
+                }
                 // Transfer / flight of an added day, from its route alias (none on a stay day, except a day trip).
                 // The catalogue route itself (1 Dec 2026), not a "Road transfer from … to …" text: label in every
                 // language, and the vouchers know pick-up / drop-off and the duration.
                 if ($trip && (!$stay || $excursion)) {
-                    iti_transfers_replace($db, $dayId, array(array('route' => (int)$d['route']['transfer_route_id'], 'game_drive' => 0)));
+                    iti_transfers_replace($db, $dayId, array(array('route' => (int)$d['use_route'], 'game_drive' => 0)));
                 }
                 if (!$stay && $d['route'] && $d['route']['flight_route_id']) {
                     // No flight cost in the Calc that day: the clients book it (own arrangement), flagged for review.
@@ -1528,7 +1805,7 @@ function iti_final_generate(PDO $db, int $requestId, array $calc, int $sampleId,
                        ->execute(array($dayId, $d['route']['flight_route_id'], $oaFlight ? 1 : 0));
                     if ($oaFlight) {
                         $db->prepare('UPDATE iti_program_days SET review_note = ? WHERE id = ?')
-                           ->execute(array('Added from the Calc (not in the sample): check title, text and meals. Flight set as own arrangement (no flight cost in the Calc).', $dayId));
+                           ->execute(array(!$isNew ? 'The sample day starts from another place: check title, text and activities. Flight set as own arrangement (no flight cost in the Calc).' : 'Added from the Calc (not in the sample): check title, text and meals. Flight set as own arrangement (no flight cost in the Calc).', $dayId));
                     }
                 }
             } else {

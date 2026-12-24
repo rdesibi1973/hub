@@ -587,13 +587,13 @@ $mapRow = function (string $type, string $text, array $pre, string $extra = '') 
           <?php if ($d['hotel_text'] !== ''): ?>
             <code><?= h($d['hotel_text']) ?></code> <?= $badge($d['lodge_state']) ?><?= !empty($d['lodge_local']) ? ' ' . $badge('local') : '' ?><?= !empty($d['own_arrangement']) && $d['lodge_state'] !== 'own' ? ' ' . $badge('own') : '' ?>
             <?php if ($d['lodge_state'] === 'own' && $d['lodge_custom']): ?><br>→ <?= h($d['lodge_custom']) ?> <span style="color:var(--grey-mid);">(no voucher, meals, room)</span><?php endif; ?>
-            <?php if ($d['lodge_name']): ?><br>→ <strong><?= h($d['lodge_name']) ?></strong><?= $d['meal'] ? ' · ' . h($d['meal']) : '' ?><?= !empty($d['room_category']) ? ' · ' . h($d['room_category']) : '' ?><?php endif; ?>
+            <?php if ($d['lodge_name']): ?><br>→ <strong><?= h($d['lodge_name']) ?></strong><?= $d['meal'] ? ' · ' . h($d['meal']) . (($d['meal_from'] ?? '') === 'price' ? ' (from the price)' : '') : '' ?><?= !empty($d['room_category']) ? ' · ' . h($d['room_category']) : '' ?><?php endif; ?>
           <?php else: ?><span style="color:var(--grey-mid);"><?= $d['last'] ? 'departure' : '—' ?></span><?php endif; ?>
         </td>
         <td style="font-size:.8rem;">
           <?php foreach ($d['acts'] as $a): ?><div><code><?= h($a['text']) ?></code> <?= $badge($a['state']) ?><?= !empty($a['local']) ? ' ' . $badge('local') : '' ?></div><?php endforeach; ?>
         </td>
-        <td style="font-size:.8rem;"><?= $d['sample_index'] !== null ? 'Day ' . ($d['sample_index'] + 1) : ($sample ? '<span class="badge" style="background:#fff8e1;color:#8a6d00;">new</span>' : '—') ?></td>
+        <td style="font-size:.8rem;"><?= $d['sample_index'] !== null ? 'Day ' . ($d['sample_index'] + 1) . (!empty($d['start_clash']) ? '<br><span class="badge" style="background:#fff8e1;color:#8a6d00;">text rewritten</span>' : '') : ($sample ? '<span class="badge" style="background:#fff8e1;color:#8a6d00;">new</span>' : '—') ?></td>
         <td style="font-size:.75rem;color:var(--grey-mid);"><?= h(trim($d['invoice'] . ' ' . $d['checked'])) ?></td>
       </tr>
       <?php if ($d['flags']): ?>

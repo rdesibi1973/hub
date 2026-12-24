@@ -108,7 +108,7 @@ Quando aggiungi o cambi un'azione nell'API, aggiorna anche questo indice.
 | iti_supplier_blocklist | GET / POST D | — | nomi fornitori da non mostrare | L1218 |
 | iti_save_as_sample | POST D | `program_id`, `title` | | L1223 |
 | iti_publish | POST D | `program_id`, `publish` | `links.public` per il cliente diretto (con prezzi), `links.agency` per le agenzie (senza prezzi) | L1230 |
-| iti_calc_plan / iti_final_from_calc | GET / POST D | `request_id`, `sample_id` | programma finale dal Calc; `blocking` | L1234 |
+| iti_calc_plan / iti_final_from_calc | GET / POST D | `request_id`, `sample_id` | programma finale dal Calc; `blocking`; `nights[]` con `meal_from`, `start_area`, `sample_text_used` | L1234 |
 | iti_save_alias | POST D | `type` (lodge/activity/route), `text`, `lodge_id`/`activity_id`/… | | L1331 |
 | iti_alias_propose | POST D | `request_id*`, `type*`, `text*`, `lodge_id`/`activity_id`/… | mapping solo per quella pratica (come lo staff); usato dal worker AI | L490 |
 | ai_program_queued / ai_program_jobs | GET | — / `status`, `job_id` | coda "Create Program with AI" (skill ai-program) | L476 |

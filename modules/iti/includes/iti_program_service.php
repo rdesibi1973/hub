@@ -857,9 +857,11 @@ function iti_ps_calc_plan(PDO $db, int $rid, array $in): array {
         $nights[] = ['date' => $d['date'] ?? null, 'label' => $d['label'] ?? '', 'hotel' => $d['hotel_text'] ?? '',
                      'lodge' => ($d['lodge_name'] ?? '') !== '' ? $d['lodge_name'] : ($d['lodge_custom'] ?? null), 'lodge_state' => $d['lodge_state'] ?? null,
                      'own_arrangement' => !empty($d['own_arrangement']),   // booked by the agency / clients (lodge_state 'own'): no voucher, meals, room
-                     'meal' => $d['meal'] ?? null, 'room_category' => $d['room_category'] ?? null,
+                     'meal' => $d['meal'] ?? null, 'meal_from' => $d['meal_from'] ?? null, 'room_category' => $d['room_category'] ?? null,
                      'activities' => array_map(function ($a) { return $a['text'] . ' [' . $a['state'] . ']'; }, $d['acts'] ?? []),
-                     'from_sample_day' => $d['sample_index'] !== null ? $d['sample_index'] + 1 : null, 'flags' => $d['flags'] ?? []];
+                     'from_sample_day' => $d['sample_index'] !== null ? $d['sample_index'] + 1 : null,
+                     'sample_text_used' => $d['sample_index'] !== null && empty($d['start_clash']),   // false: added, or the sample day starts elsewhere
+                     'start_area' => $d['start_area'] ?? null, 'flags' => $d['flags'] ?? []];
     }
     return ['calc' => ['file' => $calc['file'], 'files' => $calc['candidates'] ?? [], 'rev' => $calc['calc_rev'] ?? null, 'pax' => $calc['pax'] ?? null,
                        'sheet' => $calc['sheet'] ?? null, 'sheets' => $calc['sheets'] ?? [], 'warnings' => $calc['warnings'] ?? [],

@@ -20,6 +20,16 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Final program from the Calc: start of the day, Orangi meal plan
+
+- Each day starts where the guests slept the night before (`iti_final_check_starts()`, `iti_final_match_sample()`): a sample day that leaves from
+  another area is no longer copied (Kifaru → Mara Pure got "Karatu – Ngorongoro – Serengeti"), and an added day takes its label's route only
+  when it starts there, else a catalogue route between the two areas, else none, with a flag. Northern Serengeti / Central Serengeti / Ndutu told apart by the coordinates.
+- Two lodges in different parts of the Serengeti no longer count as the same destination when the sample is matched.
+- Orangi without a meal in the Calc: full board up to 560 USD per double, all inclusive from 640; in between, no price or single rooms → the
+  seller must write AI or FB. A written meal always wins. `iti_calc_plan` `nights[]`: new `meal_from`, `start_area`, `sample_text_used`.
+- Test: `tools/tests/iti_final_start_test.php`.
+
 ## 2026-12-23 — Booking gate: Force unlock for everyone
 
 - Every logged-in Hub user can press "Force unlock" (before: Roberto only). Reason of at least 10 characters still required; panel and

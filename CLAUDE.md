@@ -101,6 +101,9 @@ outdated — this file wins where they disagree (PHP version, local lint).
   lodges vs each sample's days), not the file name; the Calc code tag (`hub_program_code` + extra codes in `iti_sample_codes`,
   one code → one sample, set by an admin only) is a tie-break and the prices source. Sellers / Agent API override for one
   booking only (`sample_id`); no sample close enough → memo to Roberto.
+  **Start of the day** (24 Dec 2026): `iti_final_check_starts()` / `iti_final_match_sample()` compare each day's start with last night's lodge
+  (`iti_final_lodge_spot()`: Serengeti north / centre / Ndutu by coordinates). An added or rewritten day (`start_clash`) uses `use_route`, never the alias's
+  route directly. Orangi AI / FB from the price: `iti_final_orangi_meal()`, limits in `ITI_FINAL_ORANGI`. Test: `tools/tests/iti_final_start_test.php`.
   **Trekking** (since 21 Nov 2026): `safari_type` `trekking` (labels in `iti_safari_labels()`), standard rows by
   `iti_standard_inclusions.program_kind` (`ALL` / `safari` / `trekking`, `iti_trek_kinds()`); a path that sets or changes a
   programme's type to / from trekking calls `iti_trek_sync_inclusions()`. Lodge types `hut` / `campsite` have no category.

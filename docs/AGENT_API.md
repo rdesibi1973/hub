@@ -2013,13 +2013,24 @@ flagged for review.
 "Riu Palace Nungwi", no room type / category, no lunch / dinner that day and no breakfast the next morning (see Day items).
 A text with "own arrangement" whose alias points to a lodge keeps the lodge and is flagged the same way. A second night under the same Calc label ("Serengeti-Northern" twice) is never a day trip: no transfer
 and no destination text that day.
+**Start of the day (24 Dec 2026):** each day must start where the guests slept the night before (`nights[]` `start_area`; the Serengeti
+is told apart by the lodge's coordinates: Northern Serengeti / Central Serengeti / Ndutu; Karatu, Ngorongoro, Manyara and Lake Eyasi are neighbours).
+A sample day that starts in another area is not matched, or only as a last resort when it ends in the same lodge: then
+`sample_text_used` is false, only its activities and meals are kept, and title, text and transfer are made as for an added day. The route
+of an added day comes from its label's alias only when it starts there; else from a catalogue route between the two areas (flagged); else there is
+no transfer and the flag "No route from X to Y in the catalogue". A day kept from the sample whose first road transfer starts elsewhere is
+flagged too. Never on day 1, on a day with a flight or to / from an island, or on another night in the same lodge.
+**Orangi meal plan (24 Dec 2026):** lodge 1 (Serengeti Orangi River Luxury Lodge) is AI, or FB at the Kifaru price. The meal written in the
+Calc always wins (`meal_from` `text`; AI under 640 USD per double = a `review.warnings` line); not written, it comes from the price per double
+= accommodation cost ÷ (paying pax ÷ 2): up to 560 → FB (flagged), 640 or more → AI (`price`), before the alias's `meal_basis`. In between, with no
+price or with single rooms → a `review.errors` line (blocking): the seller writes AI or FB in the Calc. Limits: `ITI_FINAL_ORANGI` (iti_final.php).
 **Seller:** the program goes under the request's seller (`seller` in the plan = username; pass `seller` for another active one), in `created_by`;
 who generates it stays in `generated_by`, so someone can finalise programs for other sellers.
 
 Plan: `calc` (file, files = every Calc of the folder, rev, pax, sheet, sheets = pickable sheets, warnings, days, nights,
 price_options [{sheet, pax_total, pax, price_to_customer, nights, same_itinerary}], price_table = the rows the programme
-will get), `sample`, `nights[]` (date, label, hotel text → lodge, state (`ok` | `unmapped` | `own` | `none`), own_arrangement, meal, room_category, activities,
-from_sample_day, flags), `unmapped` {lodge|activity|route: {norm: text}}, `blocking`, `existing_finals` (id, calc_file,
+will get), `sample`, `nights[]` (date, label, hotel text → lodge, state (`ok` | `unmapped` | `own` | `none`), own_arrangement, meal,
+meal_from (`text` | `price` | `alias` | null), room_category, activities, from_sample_day, sample_text_used, start_area, flags), `unmapped` {lodge|activity|route: {norm: text}}, `blocking`, `existing_finals` (id, calc_file,
 superseded_by). Several Calc files (e.g. the same safari with other lodges) → pass `file`; each file has its own final.
 GRP member: the Calc is found in the group folder when the client folder has none, read on the client's sheet (see `read_calc`).
 `iti_final_from_calc` with `"confirm": true` generates the final program (an older final built from the same Calc
