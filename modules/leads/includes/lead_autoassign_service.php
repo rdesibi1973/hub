@@ -756,6 +756,48 @@ function la_agency_domains(PDO $db): array {
 }
 
 /**
+ * Words in the text that show the writer is an agency, '' = none. Trade terms ("our clients", "net rates") count anywhere;
+ * "tour operator" / "travel agency" only when the writer means themselves ("we are a …", "our …", a signature line): private
+ * clients write them too, about us ("your tour operator licence") or about others (24 Dec 2026).
+ */
+function la_agency_words(string $text): string {
+    if (preg_match('/\b(nostr[io] client[ei]|per (un|una|dei|delle|alcuni) (nostr[aio] )?client[ei]|our clients?|my clients?|'
+            . 'on behalf of (a |my |our )?clients?|net rates?|tariffe nette|b2b|commissionabil)/iu', $text, $m)) return $m[0];
+
+    $trade = '(?:agenzi[ae] (?:di )?viagg(?:i|io)|agente (?:di )?viagg(?:i|io)|tour ?operators?|travel agen(?:ts?|cy|cies)|'
+           . 'agence de voyages?|reisebüro|agencia de viajes)\b';
+    // Up to N words between the opening and the trade word, in the same sentence and without a new clause.
+    $gap = function (int $n, string $end): string {
+        return '(?:(?!(?:and|or|but|with|from|for|to|e|ed|o|ma|con|per|da|che|who|et|avec|und|mit|y|que|\p{L}+ing|cerc\p{L}*)\b)[^\s.?!;:' . $end . ']+\s+){0,' . $n . '}';
+    };
+    $self = [
+        // "we are a Spanish travel agency", "siamo un'agenzia viaggi", "this is a tour operator in …"
+        '(?:siamo|sono|we are|we\'re|we’re|i am|i\'m|i’m|this is|nous sommes|je suis|wir sind|ich bin|somos|soy)\s+'
+            . '(?:(?:un|una|uno|an?|the|une|eine?)\s+' . $gap(3, ',') . '|(?:un|l)[\'’]\s*)?' . $trade,
+        // "I run a travel agency", "titolare di X, un tour operator", "I work with X, an Italian tour operator"
+        '(?:(?:i|we) (?:run|own|manage|represent|work (?:for|with|at|in))|titolare (?:di|della|dell[\'’])|lavoro (?:per|con|in|presso)|rappresent(?:o|iamo))\s*'
+            . $gap(6, '') . '(?:un[\'’]|l[\'’])?' . $trade,
+        // "our travel agency", "il nostro tour operator"
+        '(?:our|my|nostr[oa]|mi[oa]|notre|unser|nuestra)\s+' . $trade,
+        // "X is a tour operator company registered in …"
+        'is an?\s+' . $gap(2, ',') . $trade . '\s+(?:company\s+)?(?:registered|based|speciali[sz])\p{L}*',
+    ];
+    foreach ($self as $re) {
+        if (preg_match('/(?<![\p{L}\p{N}])' . $re . '/iu', $text, $m)) return trim(preg_replace('/\s+/u', ' ', $m[0]));
+    }
+
+    // Signature or company name: a short line with the capitalised trade word, not a greeting, a question or a list item.
+    foreach (preg_split('/\R/u', $text) as $line) {
+        $line = trim($line, " \t>*_");
+        if ($line === '' || mb_strlen($line) > 60 || !preg_match('/\b' . $trade . '/iu', $line, $m)) continue;
+        if (!preg_match('/^\p{Lu}/u', $m[0]) || preg_match('/^[-•]|[?]|^(subject|oggetto|re|fwd?)\s*:/iu', $line)) continue;
+        if (preg_match('/\b(gentil[ei]|spett\p{L}*|egregi\p{L}*|car[oi]|dear|hello|hi|salve|your|vostr[aoei]|licen[czs]\p{L}*|insurance|assicura\p{L}*)\b/iu', $line)) continue;
+        return $line;
+    }
+    return '';
+}
+
+/**
  * Rules for one Incoming lead. $ctx = ['sellers', 'loads', 'extra' (agent_id => leads given this run)].
  * → ['decision' => assign|hold, 'agent_id', 'agent_name', 'language', 'lang_why', 'direct_tag', 'reason', 'flags' => [code => detail]].
  */
@@ -796,11 +838,7 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
               && preg_match('/viagg|travel|tour|voyage|reise|viaje|vacanz|holiday|trip|safari|turism|tourism/i', $domain)) {
         $flags['agency'] = 'travel company domain: ' . $domain;
     }
-    if (!isset($flags['agency']) && preg_match('/\b(agenzia (di )?viaggi|tour ?operator|nostr[io] client[ei]|per (un|una|dei|delle|alcuni) (nostr[aio] )?client[ei]|'
-            . 'our clients?|my clients?|on behalf of (a |my |our )?clients?|travel agen(t|cy)|agence de voyages?|reisebüro|agencia de viajes|'
-            . 'net rates?|tariffe nette|b2b|commissionabil)/iu', $all, $m)) {
-        $flags['agency'] = 'text: "' . $m[0] . '"';
-    }
+    if (!isset($flags['agency']) && ($w = la_agency_words($all)) !== '') $flags['agency'] = 'text: "' . $w . '"';
 
     // Spam.
     $urls = preg_match_all('#https?://|www\.#i', $all);

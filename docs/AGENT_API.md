@@ -589,7 +589,7 @@ one is not. Live, a lead still in Incoming after 2 hours that the job neither as
 - Language: the client's text (stop words), else the Italian / English form fields, else the email domain / +39; iBot uses
   the form fields first (the conversation holds the bot's questions). `"Eleonora Ongaro"` in the text → folder tag `EleonoraOngaro`.
 - **Held** (stays in Incoming, Roberto gets a mail): duplicate / same email on a request, agency (agency email domain,
-  travel-trade domain, "nostri clienti", "tour operator" …), spam, no email nor phone, bad name, no data, language unknown,
+  travel-trade domain, "nostri clienti"; "tour operator" / "travel agency" only when the writer means themselves, `la_agency_words()`), spam, no email nor phone, bad name, no data, language unknown,
   nobody available.
 - **Shadow mode** until `LEAD_AUTOASSIGN_LIVE` (includes/config.php): proposals only (column "Auto" on Incoming, pre-selected
   in Approve), compared with what the person then does. Live: `bs_create_request()` as Approve (channel direct, seller notified,
