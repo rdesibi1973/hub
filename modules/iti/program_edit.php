@@ -1384,6 +1384,7 @@ include __DIR__ . '/../../includes/layout_header.php';
 
 <nav class="iti-tabs">
   <a class="iti-tab <?= $active_tab==='days'?'active':'' ?>"       href="program_edit.php?id=<?= $id ?>&tab=days">📅 Days</a>
+  <a class="iti-tab <?= $active_tab==='route'?'active':'' ?>"      href="program_edit.php?id=<?= $id ?>&tab=route">🗺️ Route</a>
   <a class="iti-tab <?= $active_tab==='prices'?'active':'' ?>"     href="program_edit.php?id=<?= $id ?>&tab=prices">💰 Prices</a>
   <a class="iti-tab <?= $active_tab==='inclusions'?'active':'' ?>" href="program_edit.php?id=<?= $id ?>&tab=inclusions">✅ Inclusions</a>
 </nav>
@@ -1887,6 +1888,14 @@ include __DIR__ . '/../../includes/layout_header.php';
   <?php endif; ?>
   </div><!-- end days-scroll-container -->
 </div><!-- end grid -->
+
+<?php elseif ($active_tab === 'route'): ?>
+<!-- ═══════════ TAB ROUTE (read only, from the days) ═══════════ -->
+<?php
+  require_once __DIR__ . '/includes/iti_final.php';
+  require_once __DIR__ . '/includes/iti_route_recap.php';
+  include __DIR__ . '/includes/iti_route_tab.php';
+?>
 
 <?php elseif ($active_tab === 'prices'): ?>
 <!-- ═══════════ TAB PRICES ═══════════ -->

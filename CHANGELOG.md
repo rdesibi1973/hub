@@ -20,6 +20,13 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Program editor: Route tab (read only)
+
+- New tab after Days: one row per day with start, destination, transfers / flights, driving time and km, activities, overnight + meal basis, and the itinerary map.
+  Everything is read from the days; click a day to change it.
+- "To check" lines: transfer that starts where the guests did not sleep, no transfer between two areas, no lodge, more than 6 hours of driving, start / end of the trip missing.
+- Logic `modules/iti/includes/iti_route_recap.php`, page part `iti_route_tab.php`; test `tools/tests/iti_route_recap_test.php`.
+
 ## 2026-12-24 — Interface texts in English
 
 - Italian labels and messages of the Hub pages put in English: program editor buttons ("PDF / Word without prices", "Neutral PDF (agency's client)", "Copied"),
