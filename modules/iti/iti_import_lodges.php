@@ -144,7 +144,7 @@ if ($do_run || $dry_run) {
     }
 
     if ($do_run && !$dry_run)
-        $log[] = "Import completato: {$ok} lodge inseriti, {$skip} skip, {$err} errori.";
+        $log[] = "Import completed: {$ok} lodges inserted, {$skip} skipped, {$err} errors.";
 }
 ?>
 <!DOCTYPE html>
@@ -180,16 +180,16 @@ td{padding:8px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 <div class="log"><?= implode("\n", array_map('htmlspecialchars', $log)) ?></div>
 <?php endif; ?>
 <?php if ($do_run && !$dry_run && $ok > 0): ?>
-<div class="ok-box">✅ <?= $ok ?> lodge inseriti. <a href="lodges.php">→ Vai ai Lodge</a></div>
+<div class="ok-box">✅ <?= $ok ?> lodges inserted. <a href="lodges.php">→ Go to Lodges</a></div>
 <?php endif; ?>
 <?php if ($skip > 0): ?>
-<div class="warn-box">⚠️ <?= $skip ?> destinazioni non trovate — assicurati che l'import destinazioni sia completato.</div>
+<div class="warn-box">⚠️ <?= $skip ?> destinations not found — check that the destinations import is complete.</div>
 <?php endif; ?>
 
 <div class="actions">
   <a href="?dry" class="btn btn-grey">🔍 Dry Run</a>
   <form method="POST" action="iti_import_lodges.php" style="margin:0;"
-        onsubmit="return confirm('Rimuovi i lodge Orangi Collection esistenti e reimporta?')">
+        onsubmit="return confirm('Remove the existing Orangi Collection lodges and import them again?')">
     <input type="hidden" name="run" value="1">
     <button class="btn btn-green">🚀 Import Lodges</button>
   </form>
@@ -215,7 +215,7 @@ td{padding:8px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 </tbody>
 </table>
 <?php elseif (!$do_run && !$dry_run): ?>
-<p style="color:#888;margin-top:12px;">Clicca "Dry Run" per anteprima o "Import Lodges" per procedere.</p>
+<p style="color:#888;margin-top:12px;">Click "Dry Run" for a preview, or "Import Lodges" to import.</p>
 <?php endif; ?>
 </body>
 </html>

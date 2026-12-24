@@ -56,7 +56,7 @@ const LA_POOLS_DEFAULT = [
     'kili'     => ['Nuru'],      // Kilimanjaro trekking, any language
     'kenya_it' => ['Daniela'],   // Kenya, Italian clients only
 ];
-const LA_TOPIC_LABELS = ['kili' => 'trekking Kilimanjaro', 'kenya_it' => 'Kenya, cliente italiano'];
+const LA_TOPIC_LABELS = ['kili' => 'Kilimanjaro trekking', 'kenya_it' => 'Kenya, Italian client'];
 // English goes to the helpers when Agustin's 7-day load > ratio × the helpers' average + margin.
 const LA_OVERFLOW_RATIO  = 1.5;
 const LA_OVERFLOW_MARGIN = 2;
@@ -65,18 +65,18 @@ const LA_BATCH           = 40;        // leads evaluated per run
 const LA_CLOSED_STATUSES = ['Booked', 'Lost', 'Cancelled', 'Parked'];
 
 const LA_FLAGS = [
-    'duplicate'     => 'Possibile duplicato / cliente già presente',
-    'agency'        => 'Sembra un\'agenzia',
-    'spam'          => 'Sembra spam',
-    'no_contact'    => 'Né email né telefono',
-    'name'          => 'Nome cliente non valido',
-    'empty'         => 'Richiesta senza dati (destinazione, periodo, persone, testo)',
-    'language'      => 'Lingua non riconosciuta',
-    'no_seller'     => 'Nessun venditore disponibile (ferie / pausa / massimo settimanale / non attivi)',
-    'create_failed' => 'Creazione della richiesta fallita',
+    'duplicate'     => 'Possible duplicate / client already in the Hub',
+    'agency'        => 'Looks like an agency',
+    'spam'          => 'Looks like spam',
+    'no_contact'    => 'No email and no phone',
+    'name'          => 'Client name not valid',
+    'empty'         => 'Request without data (destination, period, people, text)',
+    'language'      => 'Language not recognised',
+    'no_seller'     => 'No seller available (leave / pause / weekly maximum / not active)',
+    'create_failed' => 'Creating the request failed',
 ];
 
-const LA_LANG_NAMES = ['it' => 'italiano', 'en' => 'inglese', 'fr' => 'francese', 'es' => 'spagnolo', 'de' => 'tedesco', 'pt' => 'portoghese'];
+const LA_LANG_NAMES = ['it' => 'Italian', 'en' => 'English', 'fr' => 'French', 'es' => 'Spanish', 'de' => 'German', 'pt' => 'Portuguese'];
 
 const LA_STOPWORDS = [
     'it' => ['il', 'lo', 'gli', 'della', 'delle', 'dei', 'degli', 'che', 'non', 'per', 'siamo', 'vorremmo', 'vorrei', 'sono', 'ciao',
@@ -346,7 +346,7 @@ function la_sellers(PDO $db): array {
             $s['agent_name'] = (string)$rows[0]['name'];
             $s['active'] = (bool)$rows[0]['active'];
         } else {
-            $s['error'] = $rows ? 'più agenti per "' . $n . '"' : 'nessun agente "' . $n . '"';
+            $s['error'] = $rows ? 'several agents for "' . $n . '"' : 'no agent "' . $n . '"';
         }
         $s = array_merge($s, la_rule_on($rules[(int)$s['agent_id']] ?? null, $today));
         $s['paused_today'] = $s['pause_from'] !== null && $s['pause_from'] <= $today && $s['pause_to'] >= $today;
@@ -422,9 +422,9 @@ function la_share(array $s): float {
     return max(LA_SHARE_MIN, (int)($s['share_pct'] ?? 100)) / 100;
 }
 
-/** "Asia" / "Asia (quota 50%)" for the reasons. */
+/** "Asia" / "Asia (share 50%)" for the reasons. */
 function la_seller_label(array $s): string {
-    return $s['name'] . ((int)($s['share_pct'] ?? 100) !== 100 ? ' (quota ' . (int)$s['share_pct'] . '%)' : '');
+    return $s['name'] . ((int)($s['share_pct'] ?? 100) !== 100 ? ' (share ' . (int)$s['share_pct'] . '%)' : '');
 }
 
 /**
@@ -460,13 +460,13 @@ function la_choose(string $group, array $sellers, array $loads, array $extra, st
     $pools = la_pools();
     if (isset(LA_TOPIC_LABELS[$group])) {
         $s = la_pick($pools[$group], $sellers, $loads, $extra);
-        return ['seller' => $s, 'reason' => $s ? LA_TOPIC_LABELS[$group] . " → {$s['name']}, carico 7 gg {$s['load']}" : ''];
+        return ['seller' => $s, 'reason' => $s ? LA_TOPIC_LABELS[$group] . " → {$s['name']}, 7-day load {$s['load']}" : ''];
     }
     $load = function ($n) use ($sellers, $loads, $extra) { return la_load7($sellers[$n], $loads, $extra) / la_share($sellers[$n]); };
     if ($group === 'en' && $itOrigin !== '') {
         $names = la_available(array_values(array_unique(array_merge($pools['en'], $pools['en_help']))), $sellers, $loads, $extra);
         $s = la_pick($names, $sellers, $loads, $extra);
-        return ['seller' => $s, 'reason' => $s ? sprintf('inglese, cliente italiano (%s) → %s, il meno carico fra %s (7 gg %d, aperte %d)',
+        return ['seller' => $s, 'reason' => $s ? sprintf('English, Italian client (%s) → %s, lowest load of %s (7 days %d, open %d)',
                                                         $itOrigin, la_seller_label($s), implode(' / ', $names), $s['load'], $s['open']) : ''];
     }
     if ($group === 'en') {
@@ -475,24 +475,24 @@ function la_choose(string $group, array $sellers, array $loads, array $extra, st
         if (!$main) {
             $s = la_pick($help, $sellers, $loads, $extra);
             $who = implode(' / ', $pools['en']);
-            return ['seller' => $s, 'reason' => $s ? "inglese: $who in ferie / non disponibile → " . la_seller_label($s) . ", carico 7 gg {$s['load']}" : ''];
+            return ['seller' => $s, 'reason' => $s ? "English: $who on leave / not available → " . la_seller_label($s) . ", 7-day load {$s['load']}" : ''];
         }
         $m = la_pick($main, $sellers, $loads, $extra);
         if ($help) {
             $avg = array_sum(array_map($load, $help)) / count($help);
             if ($load($m['name']) > LA_OVERFLOW_RATIO * $avg + LA_OVERFLOW_MARGIN) {
                 $s = la_pick($help, $sellers, $loads, $extra);
-                return ['seller' => $s, 'reason' => sprintf('inglese: %s ha %d richieste dirette in 7 gg, gli aiuti in media %.1f → %s (%d)',
+                return ['seller' => $s, 'reason' => sprintf('English: %s has %d direct requests in 7 days, the helpers %.1f on average → %s (%d)',
                                                              la_seller_label($m), $m['load'], $avg, la_seller_label($s), $s['load'])];
             }
         }
-        return ['seller' => $m, 'reason' => 'inglese → ' . la_seller_label($m) . ", carico 7 gg {$m['load']}"];
+        return ['seller' => $m, 'reason' => 'English → ' . la_seller_label($m) . ", 7-day load {$m['load']}"];
     }
     $names = $group === 'it' ? $pools['it'] : $pools['other'];
     $s = la_pick($names, $sellers, $loads, $extra);
     if (!$s) return ['seller' => null, 'reason' => ''];
-    $label = $group === 'it' ? 'italiano' : 'altra lingua (serve traduttore / AI)';
-    return ['seller' => $s, 'reason' => "$label → " . la_seller_label($s) . ", il meno carico (7 gg {$s['load']}, aperte {$s['open']})"];
+    $label = $group === 'it' ? 'Italian' : 'other language (translator / AI needed)';
+    return ['seller' => $s, 'reason' => "$label → " . la_seller_label($s) . ", lowest load (7 days {$s['load']}, open {$s['open']})"];
 }
 
 // ── Reading the lead ─────────────────────────────────────────────────────────
@@ -547,7 +547,7 @@ function la_form_language(array $raw): string {
 function la_detect_language(array $lead, string $given = ''): array {
     $grp = function ($l) { return $l === 'it' || $l === 'en' ? $l : ($l === '' ? '' : 'other'); };
     $given = strtolower(trim($given));
-    if ($given !== '' && preg_match('/^[a-z]{2}$/', $given)) return ['lang' => $given, 'group' => $grp($given), 'why' => 'indicata da chi ha creato il lead'];
+    if ($given !== '' && preg_match('/^[a-z]{2}$/', $given)) return ['lang' => $given, 'group' => $grp($given), 'why' => 'given by whoever created the lead'];
 
     $text = mb_strtolower(la_free_text($lead));
     $words = preg_split('/[^\p{L}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
@@ -562,7 +562,7 @@ function la_detect_language(array $lead, string $given = ''): array {
     $top = array_keys($score);
     $s1 = $score[$top[0]]; $s2 = $score[$top[1]];
     $byText = ($s1 >= 3 && $s1 >= 1.5 * $s2)
-            ? ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'testo (' . $s1 . ' parole ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'] : null;
+            ? ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'text (' . $s1 . ' words ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'] : null;
     // iBot: the conversation also holds the bot's own questions, so the form fields come first there.
     $isBot = ($lead['source'] ?? '') === 'iBot';
     if ($byText && !$isBot) return $byText;
@@ -589,16 +589,16 @@ function la_detect_language(array $lead, string $given = ''): array {
         // An Italian contact on the English form stays English (la_italian_origin() then picks Agustin / Nuru / Anderson).
         if ($contact['lang'] !== '' && $contact['lang'] !== 'it' && $contact['lang'] !== $l && !($byText && $byText['lang'] === $l)) {
             return ['lang' => $contact['lang'], 'group' => $grp($contact['lang']),
-                    'why' => $contact['why'] . ' (il modulo ' . ($l === 'it' ? 'italiano' : 'inglese') . ' non basta)'];
+                    'why' => $contact['why'] . ' (the ' . ($l === 'it' ? 'Italian' : 'English') . ' form alone is not enough)'];
         }
-        return ['lang' => $l, 'group' => $l, 'why' => 'campi del modulo ' . ($l === 'it' ? 'italiano' : 'inglese')];
+        return ['lang' => $l, 'group' => $l, 'why' => ($l === 'it' ? 'Italian' : 'English') . ' form'];
     }
     if ($byText) return $byText;
     if ($s1 >= 2 && $s1 > $s2) {
-        return ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'testo breve (' . $s1 . ' parole ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'];
+        return ['lang' => $top[0], 'group' => $grp($top[0]), 'why' => 'short text (' . $s1 . ' words ' . (LA_LANG_NAMES[$top[0]] ?? $top[0]) . ')'];
     }
     if ($contact['lang'] !== '') return ['lang' => $contact['lang'], 'group' => $grp($contact['lang']), 'why' => $contact['why']];
-    return ['lang' => '', 'group' => '', 'why' => 'nessun indizio'];
+    return ['lang' => '', 'group' => '', 'why' => 'no clue'];
 }
 
 /** Language of the client's contact: email country domain, else phone prefix. → ['lang' => it|en|fr|es|de|pt|'', 'why']. */
@@ -608,20 +608,20 @@ function la_contact_language(array $lead): array {
     $tldLang = ['it' => 'it', 'ch' => '', 'uk' => 'en', 'us' => 'en', 'au' => 'en', 'ie' => 'en', 'ca' => 'en', 'nz' => 'en',
                 'za' => 'en', 'fr' => 'fr', 'be' => '', 'es' => 'es', 'mx' => 'es', 'ar' => 'es', 'de' => 'de', 'at' => 'de',
                 'pt' => 'pt', 'br' => 'pt'];
-    if (!empty($tldLang[$tld])) return ['lang' => $tldLang[$tld], 'why' => 'dominio email .' . $tld];
+    if (!empty($tldLang[$tld])) return ['lang' => $tldLang[$tld], 'why' => 'email domain .' . $tld];
     $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
-    if (preg_match('/^(\+|00)39/', $phone)) return ['lang' => 'it', 'why' => 'telefono +39'];
-    if (preg_match('/^(?:\+|00)(44|1|61|353|64|27)/', $phone, $m)) return ['lang' => 'en', 'why' => 'telefono +' . $m[1]];
-    if (preg_match('/^(?:\+|00)(33)/', $phone, $m))              return ['lang' => 'fr', 'why' => 'telefono +' . $m[1]];
-    if (preg_match('/^(?:\+|00)(34|52|54)/', $phone, $m))        return ['lang' => 'es', 'why' => 'telefono +' . $m[1]];
-    if (preg_match('/^(?:\+|00)(49|43)/', $phone, $m))           return ['lang' => 'de', 'why' => 'telefono +' . $m[1]];
-    if (preg_match('/^(?:\+|00)(351|55)/', $phone, $m))          return ['lang' => 'pt', 'why' => 'telefono +' . $m[1]];
+    if (preg_match('/^(\+|00)39/', $phone)) return ['lang' => 'it', 'why' => 'phone +39'];
+    if (preg_match('/^(?:\+|00)(44|1|61|353|64|27)/', $phone, $m)) return ['lang' => 'en', 'why' => 'phone +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(33)/', $phone, $m))              return ['lang' => 'fr', 'why' => 'phone +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(34|52|54)/', $phone, $m))        return ['lang' => 'es', 'why' => 'phone +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(49|43)/', $phone, $m))           return ['lang' => 'de', 'why' => 'phone +' . $m[1]];
+    if (preg_match('/^(?:\+|00)(351|55)/', $phone, $m))          return ['lang' => 'pt', 'why' => 'phone +' . $m[1]];
     return ['lang' => '', 'why' => ''];
 }
 
 /**
  * Italian client whatever the language they write in (used for English leads).
- * → ['it' => bool, 'score' => int, 'why' => 'dominio .it + nome Marco Rossi' | ''].
+ * → ['it' => bool, 'score' => int, 'why' => 'email .it + name Marco Rossi' | ''].
  */
 function la_italian_origin(array $lead): array {
     $pts = 0; $why = [];
@@ -631,8 +631,8 @@ function la_italian_origin(array $lead): array {
     if (preg_match('/@[^@\s]+\.it$/', $email)) $add(2, 'email .it');
 
     $phone = preg_replace('/[^\d+]/', '', (string)($lead['phone'] ?? ''));
-    if (preg_match('/^(\+|00)39/', $phone) || preg_match('/^393\d{8,9}$/', $phone)) $add(2, 'telefono +39');
-    elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(1, 'cellulare italiano?');   // 1 only: US numbers (305…, 312…) look the same
+    if (preg_match('/^(\+|00)39/', $phone) || preg_match('/^393\d{8,9}$/', $phone)) $add(2, 'phone +39');
+    elseif (preg_match('/^3\d{8,9}$/', $phone)) $add(1, 'Italian mobile?');   // 1 only: US numbers (305…, 312…) look the same
 
     $raw = la_raw($lead);
     $form = la_form_language($raw);
@@ -648,15 +648,15 @@ function la_italian_origin(array $lead): array {
     }
     // The form is only where the client clicked: with a phone / email of another country it needs a second signal.
     $contact = la_contact_language($lead)['lang'];
-    if ($itForm) $add($contact === '' || $contact === 'it' ? 2 : 1, 'modulo italiano');
+    if ($itForm) $add($contact === '' || $contact === 'it' ? 2 : 1, 'Italian form');
 
     $ipc = strtolower(trim((string)($raw['ip_country_code'] ?? '')));
     $ipn = strtolower(trim((string)($raw['ip_country'] ?? '')));
-    if ($ipc === 'it' || in_array($ipn, ['italy', 'italia', 'it'], true)) $add(1, 'IP in Italia');
+    if ($ipc === 'it' || in_array($ipn, ['italy', 'italia', 'it'], true)) $add(1, 'IP in Italy');
 
     $text = la_free_text($lead);
-    if (preg_match('/\b(italy|italia|italian[oi]?|italians)\b/iu', $text, $m)) $add(2, 'testo: "' . $m[1] . '"');
-    elseif (preg_match(LA_IT_PLACES_RE, $text, $m)) $add(1, 'testo: "' . $m[1] . '"');
+    if (preg_match('/\b(italy|italia|italian[oi]?|italians)\b/iu', $text, $m)) $add(2, 'text: "' . $m[1] . '"');
+    elseif (preg_match(LA_IT_PLACES_RE, $text, $m)) $add(1, 'text: "' . $m[1] . '"');
 
     // Name: first token in the Italian first-name list, last token Italian-style; both = strong, one = medium.
     // "MattiaNiccolai" → "Mattia Niccolai" before lower-casing
@@ -668,9 +668,9 @@ function la_italian_origin(array $lead): array {
         $fn = $first !== '' && in_array($first, LA_IT_FIRSTNAMES, true);
         $sn = mb_strlen($last) >= 4 && preg_match(LA_IT_SURNAME_RE, $last);
         $orig = trim((string)$lead['customer_name']);
-        if ($fn && $sn) $add(2, 'nome ' . $orig);
-        elseif ($fn)    $add(1, 'nome di battesimo ' . ($tok[0] ?? ''));
-        elseif ($sn)    $add(1, 'cognome ' . $last);
+        if ($fn && $sn) $add(2, 'name ' . $orig);
+        elseif ($fn)    $add(1, 'first name ' . ($tok[0] ?? ''));
+        elseif ($sn)    $add(1, 'surname ' . $last);
     }
     return ['it' => $pts >= LA_IT_ORIGIN_MIN, 'score' => $pts, 'why' => implode(' + ', $why)];
 }
@@ -702,23 +702,23 @@ function la_topic(array $lead): array {
         foreach ($mm[0] as [$hit, $pos]) {
             if (preg_match('/\b' . $no . '\b/u', $hit)) continue;
             if (preg_match('/\b' . $no . '\W+(?:\w+\W+){0,2}$/u', substr($k, 0, $pos))) continue;
-            return ['topic' => 'kili', 'why' => 'testo: "' . mb_substr(trim(preg_replace('/\s+/u', ' ', $hit)), 0, 80) . '"'];
+            return ['topic' => 'kili', 'why' => 'text: "' . mb_substr(trim(preg_replace('/\s+/u', ' ', $hit)), 0, 80) . '"'];
         }
     }
     if (preg_match('/\b(?:machame|lemosho|rongai|umbwe)\b|\bmarangu[ \t]+route\b|\b(?:route|via|rotta)[ \t]+marangu\b/u', $k, $m)) {
-        return ['topic' => 'kili', 'why' => 'via ' . $m[0]];
+        return ['topic' => 'kili', 'why' => 'route: ' . $m[0]];
     }
     $kenyaRe = '/\b(?:ken[yi]a|masai mara|maasai mara|amboseli|tsavo|samburu)\b/u';
     if (strpos($act, 'trek') !== false && !preg_match('/ken[yi]a|uganda|r[uw]anda|namibia|madagascar/u', $dest)) {
-        return ['topic' => 'kili', 'why' => 'attività: ' . mb_substr($act, 0, 60)];
+        return ['topic' => 'kili', 'why' => 'activities: ' . mb_substr($act, 0, 60)];
     }
 
     // Kenya
-    if (preg_match('/\bken[yi]a\b/u', $form)) return ['topic' => 'kenya', 'why' => 'modulo: ' . mb_substr($form, 0, 60)];
+    if (preg_match('/\bken[yi]a\b/u', $form)) return ['topic' => 'kenya', 'why' => 'form: ' . mb_substr($form, 0, 60)];
     $tzRe = '/\b(?:tan[zs]ania|serengeti|ngorongoro|tarangire|manyara|arusha|' . $kili . ')\b/u';
     if (preg_match('/ken[yi]a|tan[zs]ania/u', $dest)) {
         $ok = preg_match($kenyaRe, $dest) && !preg_match('/tan[zs]ania|' . $kili . '/u', $dest);
-        return $ok ? ['topic' => 'kenya', 'why' => 'destinazione: ' . mb_substr($dest, 0, 60)] : ['topic' => '', 'why' => ''];
+        return $ok ? ['topic' => 'kenya', 'why' => 'destination: ' . mb_substr($dest, 0, 60)] : ['topic' => '', 'why' => ''];
     }
     // The page of the form ("Safari in Tanzania e mare a Zanzibar") is not what the client asks.
     $c = $form !== '' ? str_replace($form, ' ', $t) : $t;
@@ -732,7 +732,7 @@ function la_topic(array $lead): array {
     // "siamo già stati in Tanzania", "abbiamo fatto un safari in Kenya", "we have been to Kenya"
     $c = preg_replace('/\b(?:stat[oaie]|fatto|visitato|visto|been to|visited)\b[^.;,!?\n]{0,40}?\b(?:ken[yi]a|tan[zs]ania)\b/u', ' ', $c);
     $c = preg_replace('/\b' . $no . '\W+(?:\w+\W+){0,4}?(?:ken[yi]a|tan[zs]ania)\b/u', ' ', $c);
-    if (preg_match($kenyaRe, $c, $m) && !preg_match($tzRe, $c)) return ['topic' => 'kenya', 'why' => 'testo: "' . $m[0] . '"'];
+    if (preg_match($kenyaRe, $c, $m) && !preg_match($tzRe, $c)) return ['topic' => 'kenya', 'why' => 'text: "' . $m[0] . '"'];
     return ['topic' => '', 'why' => ''];
 }
 
@@ -774,7 +774,7 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
         foreach (array_slice($refs, 0, 3) as $r) {
             $bits[] = ($r['table'] === 'requests' ? '#' . $r['id'] : 'Incoming') . ' ' . $r['name'] . ' (' . $r['match'] . ')';
         }
-        $flags['duplicate'] = ($lead['dup_flag'] === 'definite' ? 'sicuro' : 'possibile') . ($bits ? ': ' . implode(', ', $bits) : '');
+        $flags['duplicate'] = ($lead['dup_flag'] === 'definite' ? 'definite' : 'possible') . ($bits ? ': ' . implode(', ', $bits) : '');
     }
     if ($email !== '' && !isset($flags['duplicate'])) {
         $st = $db->prepare("SELECT r.id, r.customer_name, a.name AS agent FROM requests r LEFT JOIN agents a ON a.id = r.agent_id
@@ -782,7 +782,7 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
         $st->execute([$email]);
         $rows = $st->fetchAll(PDO::FETCH_ASSOC);
         if ($rows) {
-            $flags['duplicate'] = 'stessa email: ' . implode(', ', array_map(function ($r) {
+            $flags['duplicate'] = 'same email: ' . implode(', ', array_map(function ($r) {
                 return '#' . $r['id'] . ' ' . $r['customer_name'] . ($r['agent'] ? ' (' . $r['agent'] . ')' : '');
             }, $rows));
         }
@@ -791,28 +791,28 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
     // Agency: the email domain of an agency, a travel-trade domain, or trade words in the text.
     $domain = ($p = strrpos($email, '@')) !== false ? substr($email, $p + 1) : '';
     if ($domain !== '' && isset(la_agency_domains($db)[$domain])) {
-        $flags['agency'] = 'dominio ' . $domain . ' di un\'agenzia in anagrafica';
+        $flags['agency'] = 'domain ' . $domain . ' of an agency in the Hub';
     } elseif ($domain !== '' && !in_array($domain, LA_FREEMAIL, true)
               && preg_match('/viagg|travel|tour|voyage|reise|viaje|vacanz|holiday|trip|safari|turism|tourism/i', $domain)) {
-        $flags['agency'] = 'dominio aziendale di viaggi: ' . $domain;
+        $flags['agency'] = 'travel company domain: ' . $domain;
     }
     if (!isset($flags['agency']) && preg_match('/\b(agenzia (di )?viaggi|tour ?operator|nostr[io] client[ei]|per (un|una|dei|delle|alcuni) (nostr[aio] )?client[ei]|'
             . 'our clients?|my clients?|on behalf of (a |my |our )?clients?|travel agen(t|cy)|agence de voyages?|reisebüro|agencia de viajes|'
             . 'net rates?|tariffe nette|b2b|commissionabil)/iu', $all, $m)) {
-        $flags['agency'] = 'testo: "' . $m[0] . '"';
+        $flags['agency'] = 'text: "' . $m[0] . '"';
     }
 
     // Spam.
     $urls = preg_match_all('#https?://|www\.#i', $all);
-    if ($urls >= 2) $flags['spam'] = $urls . ' link nel testo';
+    if ($urls >= 2) $flags['spam'] = $urls . ' links in the text';
     elseif (preg_match('/\b(seo|backlinks?|guest post|crypto|bitcoin|casino|viagra|cialis|loan|forex|investment opportunit\w*|marketing services|'
                      . 'web ?design|website design|google first page|lead generation|ranking|porn|escort)\b/iu', $all, $m)) {
-        $flags['spam'] = 'parola "' . $m[0] . '"';
+        $flags['spam'] = 'word "' . $m[0] . '"';
     } elseif (preg_match('/[\x{0400}-\x{04FF}\x{4E00}-\x{9FFF}\x{0600}-\x{06FF}]/u', $all)) {
-        $flags['spam'] = 'caratteri cirillici / cinesi / arabi';
+        $flags['spam'] = 'Cyrillic / Chinese / Arabic characters';
     }
 
-    if ($email === '' && preg_replace('/\D/', '', $phone) === '') $flags['no_contact'] = 'manca il contatto';
+    if ($email === '' && preg_replace('/\D/', '', $phone) === '') $flags['no_contact'] = 'contact missing';
     if ($name === '' || strpos($name, '@') !== false || preg_match('#https?://|www\.|\d{3,}#', $name) || mb_strlen($name) > 60
         || bs_customer_name_error($name)) {
         $flags['name'] = '"' . mb_substr($name, 0, 60) . '"';
@@ -820,7 +820,7 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
     $dest = trim((string)($lead['destination'] ?? ''));
     if (trim((string)($lead['period'] ?? '')) === '' && empty($lead['pax']) && ($dest === '' || $dest === 'Other')
         && mb_strlen(preg_replace('/\s+/u', ' ', $text)) < 40) {
-        $flags['empty'] = 'nessun dato utile';
+        $flags['empty'] = 'no useful data';
     }
 
     $lg = la_detect_language($lead, $givenLang);
@@ -840,16 +840,16 @@ function la_evaluate(PDO $db, array $lead, array $ctx, string $givenLang = ''): 
         } else {
             $c = la_choose($lg['group'], $ctx['sellers'], $ctx['loads'], $ctx['extra'], $ito['it'] ? $ito['why'] : '');
             if ($topic !== '' && $c['seller']) {
-                $c['reason'] = LA_TOPIC_LABELS[$topic] . ': ' . implode(' / ', la_pools()[$topic]) . ' in ferie / non disponibile · ' . $c['reason'];
+                $c['reason'] = LA_TOPIC_LABELS[$topic] . ': ' . implode(' / ', la_pools()[$topic]) . ' on leave / not available · ' . $c['reason'];
             }
         }
         if ($c['seller']) {
             $out['decision'] = 'assign';
             $out['agent_id'] = (int)$c['seller']['agent_id'];
             $out['agent_name'] = (string)$c['seller']['agent_name'];
-            $out['reason'] = $c['reason'] . ' · lingua da ' . $lg['why'] . ($directTag ? ' · referral Eleonora Ongaro' : '');
+            $out['reason'] = $c['reason'] . ' · language from ' . $lg['why'] . ($directTag ? ' · referral Eleonora Ongaro' : '');
         } else {
-            $flags['no_seller'] = 'gruppo ' . $lg['group'];
+            $flags['no_seller'] = 'group ' . $lg['group'];
         }
     }
     $out['flags'] = $flags;
@@ -973,7 +973,7 @@ function la_run(PDO $db, array $opt = []): array {
                     } else {
                         $ev['decision'] = 'hold';
                         $ev['flags']['create_failed'] = $c['error'];
-                        $ev['reason'] = LA_FLAGS['create_failed'] . ': ' . $c['error'] . ' · era: ' . $ev['reason'];
+                        $ev['reason'] = LA_FLAGS['create_failed'] . ': ' . $c['error'] . ' · was: ' . $ev['reason'];
                         $ctx['extra'][$ev['agent_id']]--;
                     }
                 }

@@ -121,12 +121,12 @@ if ($action === 'fix_names' && !$dry_run) {
             $n++;
         }
     }
-    $log[] = "--- Title case: {$n} destinazioni aggiornate ---";
+    $log[] = "--- Title case: {$n} destinations updated ---";
 }
 
 if ($action === 'translate' && !$dry_run) {
     if (!defined('ANTHROPIC_API_KEY') || !ANTHROPIC_API_KEY) {
-        $log[] = "❌ ANTHROPIC_API_KEY non definita in config.php";
+        $log[] = "❌ ANTHROPIC_API_KEY not defined in config.php";
     } else {
         $rows = $db->query("SELECT id, name_en, description_en FROM iti_destinations WHERE is_active=1 ORDER BY sort_order")->fetchAll();
         foreach ($rows as $r) {
@@ -137,13 +137,13 @@ if ($action === 'translate' && !$dry_run) {
                 $chk->execute([$r['id']]);
                 $ex = $chk->fetch();
                 if (!empty($ex["name_{$lang}"]) && $ex["name_{$lang}"] !== $r['name_en']) {
-                    $log[] = "⏭ #{$r['id']} {$lang}: già tradotto, skip";
+                    $log[] = "⏭ #{$r['id']} {$lang}: already translated, skipped";
                     continue;
                 }
 
                 $result = anthropic_translate($r['description_en'] ?? '', $r['name_en'], $lang);
                 if (empty($result) || !is_array($result)) {
-                    $log[] = "⚠️ #{$r['id']} {$lang}: risposta API vuota o non valida";
+                    $log[] = "⚠️ #{$r['id']} {$lang}: empty or invalid API answer";
                     continue;
                 }
 
@@ -155,7 +155,7 @@ if ($action === 'translate' && !$dry_run) {
                 $log[] = "✅ #{$r['id']} {$lang}: {$r['name_en']} → " . ($result['name'] ?? '?');
             }
         }
-        $log[] = "--- Traduzione completata ---";
+        $log[] = "--- Translation completed ---";
     }
 }
 
@@ -220,7 +220,7 @@ td{padding:7px 10px;border-bottom:1px solid #eee;vertical-align:top;}
 
 <?php if (!$has_api_key): ?>
 <div class="warn">
-  ⚠️ Per tradurre aggiungere a <code>includes/config.php</code>:<br>
+  ⚠️ To translate, add to <code>includes/config.php</code>:<br>
   <code>define('ANTHROPIC_API_KEY', 'sk-ant-api03-...');</code>
 </div>
 <?php endif; ?>
@@ -228,21 +228,21 @@ td{padding:7px 10px;border-bottom:1px solid #eee;vertical-align:top;}
 <div class="actions">
   <form method="POST">
     <input type="hidden" name="action" value="fix_names">
-    <button class="btn btn-red" onclick="return confirm('Fix title case su tutti i nomi?')">
+    <button class="btn btn-red" onclick="return confirm('Fix the title case of all names?')">
       🔤 Fix Title Case
     </button>
   </form>
   <form method="POST">
     <input type="hidden" name="action" value="translate">
-    <button class="btn btn-blue" <?= !$has_api_key?'disabled title="API key mancante"':'' ?>
-            onclick="return confirm('Tradurre in FR, ES, DE via Anthropic? Potrebbe richiedere 1-2 minuti.')">
+    <button class="btn btn-blue" <?= !$has_api_key?'disabled title="API key missing"':'' ?>
+            onclick="return confirm('Translate to FR, ES, DE with Anthropic? It can take 1-2 minutes.')">
       🌐 Translate to FR / ES / DE
     </button>
   </form>
   <form method="POST">
     <input type="hidden" name="action" value="fix_names">
     <button class="btn btn-green" <?= !$has_api_key?'disabled':'' ?>
-            onclick="this.form.action.value='fix_all';return confirm('Fix title case + traduci tutto?')">
+            onclick="this.form.action.value='fix_all';return confirm('Fix title case + translate everything?')">
       ✨ Fix all + Translate
     </button>
   </form>

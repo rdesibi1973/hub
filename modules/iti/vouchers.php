@@ -453,43 +453,43 @@ include __DIR__ . '/../../includes/layout_header.php';
 
   <?php if ($confirm_required): ?>
     <div style="background:#fdecea;border:1px solid #f5c6cb;color:#a1231c;padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:.88rem;">
-      Generazione sospesa: alloggi, notti o date non combaciano. Controlla sotto e spunta la conferma per procedere.
+      Not generated yet: lodges, nights or dates do not match. Check below and tick the confirmation to go on.
     </div>
   <?php endif; ?>
 
   <?php $lc = $model['lodge_check'] ?? null; if ($lc && $lc['applicable']): ?>
     <?php if ($lc['ok']): ?>
       <div style="background:#e8f5e9;border:1px solid #b7dfb9;color:#1e6b25;padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:.88rem;">
-        ✅ Alloggi coerenti tra programma (Word) e calc (Excel).
+        ✅ The lodges match between the program (Word) and the calc (Excel).
       </div>
     <?php else: ?>
       <div style="background:#fff8e1;border:1px solid #f0d98a;color:#7a5b00;padding:12px 16px;border-radius:8px;margin-bottom:16px;font-size:.88rem;line-height:1.6;">
-        <strong>⚠️ Gli alloggi non combaciano tra programma (Word) e calc (Excel).</strong>
-        Controlla di aver caricato i file della stessa pratica (e il foglio giusto). I voucher usano gli alloggi del <strong>programma Word</strong>.
+        <strong>⚠️ The lodges do not match between the program (Word) and the calc (Excel).</strong>
+        Check that both files belong to the same booking (and that the sheet is the right one). The vouchers use the lodges of the <strong>Word program</strong>.
         <?php if ($lc['word_only']): ?>
-          <div style="margin-top:8px;">Nel <strong>programma</strong> ma non nel calc:
+          <div style="margin-top:8px;">In the <strong>program</strong> but not in the calc:
             <ul style="margin:4px 0 0 18px;"><?php foreach ($lc['word_only'] as $n): ?><li><?= h($n) ?></li><?php endforeach; ?></ul>
           </div>
         <?php endif; ?>
         <?php if ($lc['excel_only']): ?>
-          <div style="margin-top:8px;">Nel <strong>calc</strong> ma non nel programma <span style="color:#a07a00;">(può essere normale per soggiorni "organizzazione personale", che il programma salta)</span>:
+          <div style="margin-top:8px;">In the <strong>calc</strong> but not in the program <span style="color:#a07a00;">(can be normal for "own arrangement" stays, which the program skips)</span>:
             <ul style="margin:4px 0 0 18px;"><?php foreach ($lc['excel_only'] as $n): ?><li><?= h($n) ?></li><?php endforeach; ?></ul>
           </div>
         <?php endif; ?>
         <?php if (!empty($lc['nights_mismatch'])): ?>
-          <div style="margin-top:8px;">Numero di <strong>notti diverso</strong> tra programma e calc:
+          <div style="margin-top:8px;"><strong>Different number of nights</strong> in program and calc:
             <ul style="margin:4px 0 0 18px;">
               <?php foreach ($lc['nights_mismatch'] as $nm): ?>
-                <li><?= h($nm['name']) ?> — programma <strong><?= (int)$nm['word'] ?></strong>, calc <strong><?= (int)$nm['excel'] ?></strong></li>
+                <li><?= h($nm['name']) ?> — program <strong><?= (int)$nm['word'] ?></strong>, calc <strong><?= (int)$nm['excel'] ?></strong></li>
               <?php endforeach; ?>
             </ul>
           </div>
         <?php endif; ?>
         <?php if (!empty($lc['date_mismatch'])): ?>
-          <div style="margin-top:8px;"><strong>Date diverse</strong> tra programma e calc:
+          <div style="margin-top:8px;"><strong>Different dates</strong> in program and calc:
             <ul style="margin:4px 0 0 18px;">
               <?php foreach ($lc['date_mismatch'] as $dm): ?>
-                <li><?= h($dm['name']) ?> — <?= h($dm['field']) ?>: programma <strong><?= h(voucher_fmt_date($dm['word'])) ?></strong>, calc <strong><?= h(voucher_fmt_date($dm['excel'])) ?></strong></li>
+                <li><?= h($dm['name']) ?> — <?= h($dm['field']) ?>: program <strong><?= h(voucher_fmt_date($dm['word'])) ?></strong>, calc <strong><?= h(voucher_fmt_date($dm['excel'])) ?></strong></li>
               <?php endforeach; ?>
             </ul>
           </div>
@@ -668,8 +668,8 @@ include __DIR__ . '/../../includes/layout_header.php';
               <td style="padding:3px 6px;text-align:center;"><input type="checkbox" name="xf_include[]" value="<?= $i ?>"<?= $i < $realCount ? ' checked' : '' ?> style="width:16px;height:16px;"></td>
               <td style="padding:3px 6px;"><input type="date" name="xf_date[<?= $i ?>]" value="<?= h($t['date']) ?>" style="width:100%;padding:6px;border-radius:6px;"></td>
               <?php $hm = !empty($t['hotel_missing']); $hmStyle = $hm ? 'border-color:#C0211B;' : ''; ?>
-              <td style="padding:3px 6px;"><input type="text" name="xf_from[<?= $i ?>]" value="<?= h($t['from']) ?>" title="<?= $hm ? 'Hotel non nei file (organizzazione personale) — compila il nome' : '' ?>" style="width:100%;padding:6px;border-radius:6px;<?= $hmStyle ?>"></td>
-              <td style="padding:3px 6px;"><input type="text" name="xf_to[<?= $i ?>]" value="<?= h($t['to']) ?>" title="<?= $hm ? 'Hotel non nei file (organizzazione personale) — compila il nome' : '' ?>" style="width:100%;padding:6px;border-radius:6px;<?= $hmStyle ?>"></td>
+              <td style="padding:3px 6px;"><input type="text" name="xf_from[<?= $i ?>]" value="<?= h($t['from']) ?>" title="<?= $hm ? 'Hotel not in the files (own arrangement) — fill in the name' : '' ?>" style="width:100%;padding:6px;border-radius:6px;<?= $hmStyle ?>"></td>
+              <td style="padding:3px 6px;"><input type="text" name="xf_to[<?= $i ?>]" value="<?= h($t['to']) ?>" title="<?= $hm ? 'Hotel not in the files (own arrangement) — fill in the name' : '' ?>" style="width:100%;padding:6px;border-radius:6px;<?= $hmStyle ?>"></td>
               <td style="padding:3px 6px;"><input type="text" name="xf_flight_no[<?= $i ?>]" value="<?= h($t['flight_no']) ?>" style="width:100%;padding:6px;border-radius:6px;"></td>
               <td style="padding:3px 6px;"><input type="text" name="xf_flight_time[<?= $i ?>]" value="<?= h($t['flight_time']) ?>" style="width:100%;padding:6px;border-radius:6px;"></td>
               <td style="padding:3px 6px;"><input type="text" name="xf_notes[<?= $i ?>]" value="<?= h($t['notes'] ?? '') ?>" style="width:100%;padding:6px;border-radius:6px;"></td>
@@ -690,7 +690,7 @@ include __DIR__ . '/../../includes/layout_header.php';
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--grey-lt);border-radius:10px;padding:16px 18px;">
       <?php if ($mismatch): ?>
         <label style="font-size:.85rem;display:flex;gap:6px;align-items:center;width:100%;color:#7a5b00;">
-          <input type="checkbox" name="confirm_mismatch" value="1" id="confirm_mismatch"> Ho verificato alloggi, notti e date e voglio procedere comunque
+          <input type="checkbox" name="confirm_mismatch" value="1" id="confirm_mismatch"> I checked lodges, nights and dates and want to go on anyway
         </label>
       <?php endif; ?>
       <?php if ($missingGps && iti_can_edit_shared()): ?>

@@ -191,8 +191,8 @@ function sr_sellers(PDO $db): array {
             $s['agent_name'] = $rows[0]['name'];
         } else {
             $s['agent_id'] = null;
-            $s['error'] = count($rows) ? 'più agenti trovati per "' . $s['agent'] . '": ' . implode(', ', array_column($rows, 'name'))
-                                       : 'nessun agente trovato per "' . $s['agent'] . '"';
+            $s['error'] = count($rows) ? 'several agents found for "' . $s['agent'] . '": ' . implode(', ', array_column($rows, 'name'))
+                                       : 'no agent found for "' . $s['agent'] . '"';
         }
         $s['leave_names'] = [];
         try {

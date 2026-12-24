@@ -956,11 +956,11 @@ include __DIR__ . '/../../includes/layout_header.php';
     <a href="program_doc.php?id=<?= $id ?>" class="btn btn-outline btn-sm" target="_blank" title="The program as the client sees it">👁 Preview</a>
     <?php if ($public_url !== ''): ?>
     <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm"<?= $is_personal ? ' title="' . h($client_tip) . '"' : '' ?>>🔗 <?= $is_personal ? 'Client link (with prices)' : 'Public Link' ?></a>
-    <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy link</button>
+    <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copied'})">📋 Copy link</button>
     <?php endif; ?>
     <?php if ($agency_url !== ''): ?>
     <a href="<?= h($agency_url) ?>" target="_blank" class="btn btn-green btn-sm" title="<?= h($agency_tip) ?>">🔗 Agency link (no prices)</a>
-    <button type="button" class="btn btn-outline btn-sm" title="<?= h($agency_tip) ?>" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy agency link</button>
+    <button type="button" class="btn btn-outline btn-sm" title="<?= h($agency_tip) ?>" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copied'})">📋 Copy agency link</button>
     <?php endif; ?>
     <?php if ($is_personal): /* no Publish / Unpublish: the link is always on until the program is cancelled */ ?>
     <?php elseif ($program['is_published']): ?>
@@ -989,9 +989,9 @@ include __DIR__ . '/../../includes/layout_header.php';
     <?php endif; ?>
     <a href="export_mag_word.php?id=<?= $id ?>" class="btn btn-outline btn-sm">⬇ Word</a>
     <a href="export_mag_word.php?id=<?= $id ?>&format=pdf" class="btn btn-outline btn-sm">📕 PDF</a>
-    <a href="export_mag_word.php?id=<?= $id ?>&format=pdf&no_prices=1" class="btn btn-outline btn-sm" title="Same program without the price-per-person table (inclusions, exclusions and terms stay)">📕 PDF senza prezzi</a>
-    <a href="export_mag_word.php?id=<?= $id ?>&no_prices=1" class="btn btn-outline btn-sm" title="Same program as Word without the price-per-person table (inclusions, exclusions and terms stay)">⬇ Word senza prezzi</a>
-    <a href="export_mag_word.php?id=<?= $id ?>&format=pdf&neutral=1" class="btn btn-outline btn-sm" title="PDF the agency can send to its own client: no prices, no Savannah logo, footer, contacts or T&amp;C, Savannah names and links taken out of the texts. Inclusions / exclusions stay. File named after the title.">📄 PDF neutro (cliente agenzia)</a>
+    <a href="export_mag_word.php?id=<?= $id ?>&format=pdf&no_prices=1" class="btn btn-outline btn-sm" title="Same program without the price-per-person table (inclusions, exclusions and terms stay)">📕 PDF without prices</a>
+    <a href="export_mag_word.php?id=<?= $id ?>&no_prices=1" class="btn btn-outline btn-sm" title="Same program as Word without the price-per-person table (inclusions, exclusions and terms stay)">⬇ Word without prices</a>
+    <a href="export_mag_word.php?id=<?= $id ?>&format=pdf&neutral=1" class="btn btn-outline btn-sm" title="PDF the agency can send to its own client: no prices, no Savannah logo, footer, contacts or T&amp;C, Savannah names and links taken out of the texts. Inclusions / exclusions stay. File named after the title.">📄 Neutral PDF (agency's client)</a>
     <?php if (($program['program_type'] ?? '') === 'personal'): ?>
     <a href="export_mag_word.php?id=<?= $id ?>&format=guide_docx" class="btn btn-outline btn-sm" title="Word for the safari guide, editable: safari days only (no Zanzibar / beach), arrival flight, transfers and accommodation, no photos / intro / prices">🧭 Guide Word</a>
     <a href="vouchers.php?program_id=<?= $id ?>" class="btn btn-outline btn-sm" title="Accommodation, flight and transfer vouchers of this program (PDF, English) — needs the start date">🎟 Vouchers</a>
@@ -1000,7 +1000,7 @@ include __DIR__ . '/../../includes/layout_header.php';
     <form method="POST" action="program_edit.php?id=<?= $id ?>" style="display:inline;"
           onsubmit="return confirm('Cancel this program?')">
       <input type="hidden" name="_sub" value="cancel_program">
-      <button class="btn btn-danger btn-sm" style="color:#fff;">🗑 Cancel</button>
+      <button class="btn btn-danger btn-sm">🗑 Cancel</button>
     </form>
     <?php else: ?>
     <form method="POST" action="program_edit.php?id=<?= $id ?>" style="display:inline;"
@@ -1307,14 +1307,14 @@ include __DIR__ . '/../../includes/layout_header.php';
       <div style="display:flex;align-items:center;gap:8px;"<?= $is_personal ? ' title="' . h($client_tip) . '"' : '' ?>>
         <span style="font-size:.78rem;color:var(--green);font-weight:700;">🟢 <?= $is_personal ? 'Client link (with prices)' : 'Published' ?></span>
         <input type="text" readonly value="<?= h($public_url) ?>" onclick="this.select()" style="width:360px;font-size:.75rem;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($public_url)) ?>).then(()=>{this.textContent='✔ Copied'})">📋 Copy</button>
         <a href="<?= h($public_url) ?>" target="_blank" class="btn btn-green btn-sm"><?= $is_personal ? 'Open' : 'Open public link' ?></a>
       </div>
       <?php if ($agency_url !== ''): ?>
       <div style="display:flex;align-items:center;gap:8px;" title="<?= h($agency_tip) ?>">
         <span style="font-size:.78rem;color:var(--green);font-weight:700;">🟢 Agency link (no prices)</span>
         <input type="text" readonly value="<?= h($agency_url) ?>" onclick="this.select()" style="width:360px;font-size:.75rem;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copiato'})">📋 Copy</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(<?= h(json_encode($agency_url)) ?>).then(()=>{this.textContent='✔ Copied'})">📋 Copy</button>
         <a href="<?= h($agency_url) ?>" target="_blank" class="btn btn-green btn-sm">Open</a>
       </div>
       <?php endif; ?>

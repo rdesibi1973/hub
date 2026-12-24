@@ -1593,7 +1593,7 @@ function cl_export_table(array $ledger, bool $clean): array {
         } else {
             $t[] = ['Section', 'Line', 'Kind', 'Folder', 'Agency', 'Confirmed', 'Departure', 'Invoice total', 'Deposit', 'Markup %', 'Orangi', 'Special price',
                     'Position', 'Base', 'Rate %', 'Amount', 'Paid', 'Open', 'Cur', 'Status', 'Pay state', 'Payable from', 'Period', 'Penalty flag', 'Reasons', 'Note'];
-            foreach (['to_approve' => 'Da approvare', 'due' => 'Da pagare', 'waiting' => 'In attesa', 'paid_lines' => 'Pagato'] as $k => $lab) {
+            foreach (['to_approve' => 'To approve', 'due' => 'To pay', 'waiting' => 'Waiting', 'paid_lines' => 'Paid'] as $k => $lab) {
                 foreach ($g[$k] as $l) {
                     $t[] = [$lab, $l['id'], $l['kind'], (string)$l['folder'], (string)$l['agency'], (string)$l['confirmation_date'], (string)$l['start_date'],
                             $l['invoice_total'] !== null ? (float)$l['invoice_total'] : '', $l['deposit'] === null ? '' : ($l['deposit'] ? 'yes' : 'no'),

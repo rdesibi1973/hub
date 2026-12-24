@@ -20,6 +20,13 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Interface texts in English
+
+- Italian labels and messages of the Hub pages put in English: program editor buttons ("PDF / Word without prices", "Neutral PDF (agency's client)", "Copied"),
+  voucher checks, ITI import tools, reasons of the incoming auto-assign (Incoming page, request timeline, mail to Roberto), commissions export, seller mapping errors.
+- Unchanged: client documents by language, the Italian version of the sellers' guide, the Italian mails to Roberto. Auto-assign reasons already saved stay in Italian.
+- "Cancel" in the program editor is readable again (was white on pale pink).
+
 ## 2026-12-24 — Program editor: days on top, one day at a time
 
 - `program_edit.php` tab Days: the days are tiles on top (always in view), only the chosen day is shown below; "Show all days" = the old continuous view.

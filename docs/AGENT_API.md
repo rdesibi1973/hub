@@ -1577,7 +1577,7 @@ no prices / price notes, no Savannah logo, footer, contacts, T&C or digital-itin
 (with the preposition before it), `@savannahexplorers…` addresses and our links are taken out of the printed texts (the word
 "savannah" alone stays; photos untouched). Inclusions / exclusions and the tip note stay. Named `<Title>_<LANG>.pdf`, never the
 `ref_number` (it holds the agency's name); `save_as` still works. Reply `file.neutral: true`, `file.scrubbed` = mentions removed
-(> 0 → read the PDF before it goes out). Hub: program page → "📄 PDF neutro (cliente agenzia)" (`export_mag_word.php?…&format=pdf&neutral=1`).
+(> 0 → read the PDF before it goes out). Hub: program page → "📄 Neutral PDF (agency's client)" (`export_mag_word.php?…&format=pdf&neutral=1`).
 The guide sheet (21 Oct 2026) has only the safari part: Zanzibar / beach nights and the departure day after them are left
 out (the day the clients fly to the sea stays, without the beach hotel); day 1 shows the arrival flight
 (`iti_program_booking.arrival_details`, from the Calc — only programs generated from a Calc have it).
@@ -1589,7 +1589,7 @@ To put it in Dropbox instead: `save: true` (the program's `lead_request_id` fold
 `<ref>_Guida.pdf` (guide), `<ref>_Guida.docx` (guide_docx), `<ref>_SenzaPrezzi.pdf` / `.docx` (`no_prices`, same Italian suffix
 in every language — the file with prices is never overwritten by it); `save_as` overrides it. A program without `ref_number` keeps the old name
 (`<Title>_<LANG>.docx`, `<Title>_<LANG>_SenzaPrezzi.pdf`) and the reply has `file.warning` — set it with `iti_update_program` first.
-On the Hub: program page → "📕 PDF senza prezzi" / "⬇ Word senza prezzi" (`export_mag_word.php?…&no_prices=1`). For a web page without
+On the Hub: program page → "📕 PDF without prices" / "⬇ Word without prices" (`export_mag_word.php?…&no_prices=1`). For a web page without
 prices send `links.agency` (`links.public` keeps the prices). The normal PDF of a personal program has a button to `links.public`: not for agencies. The `no_prices` / neutral PDF and the Word have none.
 A Word copied by `copy_program` with `with_word: true` has the same name as the `docx`: the first save → **409** (expected); ask Roberto
 before resending with `"overwrite": true`. (By default `copy_program` copies no Word since 9 Dec 2026.)

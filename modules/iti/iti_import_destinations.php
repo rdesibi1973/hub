@@ -281,7 +281,7 @@ if ($do_run || $dry_run) {
 
     if ($do_run && !$dry_run) {
         $log[] = "";
-        $log[] = "Import completato: {$ok} inserite, {$err} errori.";
+        $log[] = "Import completed: {$ok} inserted, {$err} errors.";
     }
 }
 ?>
@@ -311,20 +311,20 @@ td{padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 <body>
 <h1>🌍 Import Destinations</h1>
 <p style="color:#666;margin-bottom:4px;">
-  Scrape descrizioni EN da <strong>savannahexplorers.net</strong> e IT da <strong>savannahexplorers.com</strong>.<br>
-  Nomi FR/ES/DE già inclusi nello script. Descrizioni FR/ES/DE = testo EN (da tradurre manualmente se necessario).
+  Reads the EN descriptions from <strong>savannahexplorers.net</strong> and the IT ones from <strong>savannahexplorers.com</strong>.<br>
+  FR/ES/DE names are in the script. FR/ES/DE descriptions = EN text (translate by hand if needed).
 </p>
 
 <?php if ($log): ?>
 <div class="log"><?= implode("\n", array_map('htmlspecialchars', $log)) ?></div>
 <?php endif; ?>
 <?php if ($do_run && !$dry_run && $ok > 0): ?>
-<div class="ok-box">✅ Import completato — <?= $ok ?> destinazioni inserite, <?= $err ?> errori. <a href="destinations.php">→ Vai alle destinazioni</a></div>
+<div class="ok-box">✅ Import completed — <?= $ok ?> destinations inserted, <?= $err ?> errors. <a href="destinations.php">→ Go to Destinations</a></div>
 <?php endif; ?>
 
 <div class="actions">
   <a href="?dry" class="btn btn-grey">🔍 Dry Run (preview)</a>
-  <form method="POST" action="iti_import_destinations.php" style="margin:0;" onsubmit="return confirm('TRUNCATE iti_destinations e reimporta tutto?')">
+  <form method="POST" action="iti_import_destinations.php" style="margin:0;" onsubmit="return confirm('TRUNCATE iti_destinations and import everything again?')">
     <input type="hidden" name="run" value="1">
     <button class="btn btn-red">🚀 Truncate + Import</button>
   </form>
@@ -356,7 +356,7 @@ td{padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 </tbody>
 </table>
 <?php elseif (!$do_run && !$dry_run): ?>
-<p style="color:#888;margin-top:12px;">Clicca "Dry Run" per anteprima, oppure "Truncate + Import" per procedere direttamente.</p>
+<p style="color:#888;margin-top:12px;">Click "Dry Run" for a preview, or "Truncate + Import" to import directly.</p>
 <?php endif; ?>
 </body>
 </html>

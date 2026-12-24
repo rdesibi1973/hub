@@ -64,7 +64,7 @@ check('30 leads, Asia at 30 % → 2 or 3', $b['Asia'] >= 2 && $b['Asia'] <= 3, t
 check('maximum 5 counts the leads of the same run', $spread($sellers(['Asia' => ['max_7d' => 5]]), 30)['Asia'], 5);
 check('paused today', $spread($sellers(['Asia' => ['pause_from' => '2026-12-14', 'pause_to' => '2026-12-15']]), 9)['Asia'], 0);
 check('pause not started', $spread($sellers(['Asia' => ['pause_from' => '2026-12-15', 'pause_to' => '2026-12-16']]), 12)['Asia'], 3);
-check('the reason shows the share', strpos(la_choose('it', $sellers(['Asia' => ['share_pct' => 50]]), $loads(['Nuru' => 9, 'Anderson' => 9, 'Paola' => 9]), [])['reason'], 'Asia (quota 50%)') !== false, true);
+check('the reason shows the share', strpos(la_choose('it', $sellers(['Asia' => ['share_pct' => 50]]), $loads(['Nuru' => 9, 'Anderson' => 9, 'Paola' => 9]), [])['reason'], 'Asia (share 50%)') !== false, true);
 $pause = ['pause_from' => $today, 'pause_to' => $today];
 check('Agustin paused → English to the helpers', $who('en', $sellers(['Agustin' => $pause]), $loads([])), 'Nuru');
 check('Agustin at the maximum → helpers', $who('en', $sellers(['Agustin' => ['max_7d' => 3]]), $loads(['Agustin' => 3])), 'Nuru');

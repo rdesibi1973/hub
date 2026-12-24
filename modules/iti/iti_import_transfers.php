@@ -171,7 +171,7 @@ if ($do_run || $dry_run) {
     }
 
     if ($do_run && !$dry_run)
-        $log[] = "Import completato: {$ok} rotte inserite, {$skip} codici mancanti, {$err} errori DB.";
+        $log[] = "Import completed: {$ok} routes inserted, {$skip} codes missing, {$err} DB errors.";
 }
 ?>
 <!DOCTYPE html>
@@ -207,16 +207,16 @@ td{padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 <div class="log"><?= implode("\n", array_map('htmlspecialchars', $log)) ?></div>
 <?php endif; ?>
 <?php if ($do_run && !$dry_run && $ok > 0): ?>
-<div class="ok-box">✅ <?= $ok ?> transfer routes inserted. <a href="transfers.php">→ Vai ai Transfer</a></div>
+<div class="ok-box">✅ <?= $ok ?> transfer routes inserted. <a href="transfers.php">→ Go to Transfers</a></div>
 <?php endif; ?>
 <?php if ($skip > 0): ?>
-<div class="warn-box">⚠️ <?= $skip ?> destinazioni non trovate nel DB — verifica che l'import destinazioni sia completato.</div>
+<div class="warn-box">⚠️ <?= $skip ?> destinations not found in the DB — check that the destinations import is complete.</div>
 <?php endif; ?>
 
 <div class="actions">
   <a href="?dry" class="btn btn-grey">🔍 Dry Run</a>
   <form method="POST" action="iti_import_transfers.php" style="margin:0;"
-        onsubmit="return confirm('TRUNCATE iti_transfer_routes e reimporta tutto?')">
+        onsubmit="return confirm('TRUNCATE iti_transfer_routes and import everything again?')">
     <input type="hidden" name="run" value="1">
     <button class="btn btn-red">🚀 Truncate + Import</button>
   </form>
@@ -246,7 +246,7 @@ td{padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:.7
 </tbody>
 </table>
 <?php elseif (!$do_run && !$dry_run): ?>
-<p style="color:#888;margin-top:12px;">Clicca "Dry Run" per anteprima, oppure "Truncate + Import" per procedere.</p>
+<p style="color:#888;margin-top:12px;">Click "Dry Run" for a preview, or "Truncate + Import" to import.</p>
 <?php endif; ?>
 </body>
 </html>
