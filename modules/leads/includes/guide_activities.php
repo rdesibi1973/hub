@@ -25,3 +25,18 @@ const BC_GUIDE_ACTIVITY = '/\b(town tour|city tour|lunch in (\w+ )?town|town lun
 const BC_TREK_CAMP = '/^\W*(?:(?:machame|shira(?:\s*(?:cave|plateau|[12]|one|two))?|karanga|mweka|umbwe(?:\s*cave)?|lemosho|rongai|mti\s*mkubwa|big\s*tree'
                    . '|moir|lava\s*tower|kikelewa|kikelelwa|mawenzi(?:\s*tarn)?|(?:first|second|third)\s*cave|millennium)\s*(?:camp(?:site)?|huts?)'
                    . '|(?:kibo|mandara|school|saddle)\s*huts?|barafu|barranco|horombo|miriakamba)\b/i';
+
+/** Hotel text the client arranges himself ("Pemba own arrangement", "self arranged"): no supplier, no invoice to check. */
+const BC_OWN_ARRANGEMENT = '/\b(own|self)[\s-]*arr/i';
+
+/**
+ * Same meaning, closing the text (24 Dec 2026, request 3613): "Turaco Ngorongoro Valley - Booked By Customer", "RIU Palace booked by agent".
+ * Not "Serval booked by agent for La Sala" nor a cell with several hotels ("Pearl … 2 pax, MyBlue booked by agent"): only part of the
+ * group arranges it, the rest is ours to book.
+ */
+const BC_BOOKED_BY_CLIENT = '/^[^,;+\/&]*\bbooked\s+by\s+(the\s+)?(customer|client|guest|agent|agency)s?\s*[)\].]*\s*$/i';
+
+/** Does this Calc hotel text say the clients / agency book the hotel themselves? */
+function bc_own_arrangement(string $hotel): bool {
+    return preg_match(BC_OWN_ARRANGEMENT, $hotel) || preg_match(BC_BOOKED_BY_CLIENT, trim($hotel));
+}

@@ -41,9 +41,6 @@ const BC_OWN_ACTIVITY = '/\b(orangi|marera|kifaru|arusha explorers?)\b|natural w
 /** Hotel text that is not a stay (e.g. the departure day's note). */
 const BC_NOT_STAY = '/^(transfer|day ?room|n\/?a|-+)\b/i';
 
-/** Hotel text the client arranges himself ("Pemba own arrangement", "self arranged"): no supplier, no invoice to check. */
-const BC_OWN_ARRANGEMENT = '/\b(own|self)[\s-]*arr/i';
-
 /** Lower-case letters/digits only: "Orangi -FB" and "Orangi-FB" are the same hotel. */
 function bc_key(string $s): string {
     return preg_replace('/[^a-z0-9]+/', '', strtolower($s));
@@ -120,7 +117,7 @@ function bc_services(array $calc): array {
     foreach ($days as $i => $d) {
         // Accommodation: consecutive nights with the same hotel text. The last day is departure.
         $hotel = trim($d['hotel_text']);
-        $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !preg_match(BC_OWN_ARRANGEMENT, $hotel)
+        $isStay = $hotel !== '' && $i < $n - 1 && !preg_match(BC_NOT_STAY, $hotel) && !bc_own_arrangement($hotel)
                   && !preg_match(BC_TREK_CAMP, $hotel);   // Kilimanjaro / Meru camps and huts: not booked
         $part = $isStay ? bc_part_pax((string)$d['label'], $hotel) : null;
         $tlOnly = $isStay ? bc_tl_only_pax((string)$d['label'], $hotel, (int)($calc['pax']['tl'] ?? 0)) : null;

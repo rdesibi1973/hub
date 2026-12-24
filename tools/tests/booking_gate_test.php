@@ -95,6 +95,13 @@ $calcOA = ['days' => [
 ], 'skipped_rows' => []];
 $staysOA = array_map(fn($s) => $s['name'], array_values(array_filter(bc_services($calcOA), fn($s) => $s['type'] === 'accommodation')));
 $t('own arrangement nights are not a stay', $staysOA === ['Arusha Explorers'], $staysOA);
+// "Booked By Customer" = own arrangement (request 3613, 24 Dec 2026); only for part of a group = still ours to check.
+$bbDays = fn($h) => array_values(array_filter(bc_services(['days' => [$day(17, '2026-12-31', 'Serval - Karatu', $h), $day(18, '2027-01-01', 'Crater', $h),
+    $day(19, '2027-01-02', 'Home', '')]]), fn($s) => $s['type'] === 'accommodation'));
+foreach (['Turaco Ngorongoro Valley - Booked By Customer', 'Marera View Lodge-booked by customer', 'RIU Palace booked by agent',
+          'Zanzibar - Zuri Zanzibar (hotel booked by agency)'] as $h) $t('not a stay to book: ' . $h, $bbDays($h) === [], $bbDays($h));
+foreach (['Turaco Ngorongoro Valley', 'Serval booked by agent for La Sala', 'Zanzibar Pearl HB 2 pax, MyBlue booked by agent'] as $h)
+    $t('still a stay: ' . $h, count($bbDays($h)) === 1, $bbDays($h));
 $calc2 = $calc;
 $calc2['skipped_rows'][0]['has_cost'] = true;
 $t('a row with a cost is not an annotation', empty(array_values(array_filter(bc_services($calc2), fn($s) => $s['type'] === 'flight'))[0]['annotations']));

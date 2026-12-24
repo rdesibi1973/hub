@@ -20,6 +20,11 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-24 — Booking check: "Booked By Customer" is own arrangement
+
+- A Calc hotel text ending with "booked by customer / client / guest / agent / agency" is no longer asked for an invoice (false block on request 3613),
+  nor for a cost in column J. "Booked by agent for <name>" in a group is still checked.
+
 ## 2026-12-24 — Route tab: time of the transfers written by hand
 
 - Driving time and km are read from the transfer text too ("circa 1 ora e mezza", "3 h 30 min", "6-7 ore" = the longer one), so they count for the total and the long drive warning.

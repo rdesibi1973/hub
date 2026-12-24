@@ -18,7 +18,7 @@
  * Nothing here echoes output or touches the DB; callers own that.
  */
 
-require_once __DIR__ . '/guide_activities.php';   // BC_TREK_CAMP
+require_once __DIR__ . '/guide_activities.php';   // BC_TREK_CAMP, bc_own_arrangement()
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Minimal XLSX reader (self-contained — mirrors modules/iti voucher_lib.php)
@@ -818,6 +818,7 @@ function sc_calc_rule_checks(string $path, array $ctx = []): array {
             if ($k === '') continue;
             $j = trim(sc_cell($v, 'J', $d['row']));
             if (preg_match('/own[\s_-]*arr?ang/i', $k . ' ' . $j)) continue;   // typos too ("OWN ARRANGMENT"), as iti_oa_text_says()
+            if (bc_own_arrangement($k)) continue;   // "… - Booked By Customer"
             if (isset($trekPaid[$d['row']]) && preg_match(BC_TREK_CAMP, $k)) continue;
             if ($j === '' || (is_numeric($j) && (float)$j <= 0)) {
                 $noCost[] = ($d['date'] ? sc_fmt($d['date']) : 'row ' . $d['row']) . ' (J' . $d['row'] . ', ' . $k . ')';

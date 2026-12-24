@@ -66,6 +66,7 @@ $t('safari night without J: error on that night only', strpos($m, 'J24, Marera')
 $m = $noCost($xlsx(['2PAX' => $calc(['J23' => null])]));
 $t('hotel on a climb row (Kili6 | Arusha Explorers) without J: error', strpos($m, 'J23, Arusha explorers') !== false && strpos($m, 'Camp') === false, $m);
 $t('own arrangement still exempt', $noCost($xlsx(['2PAX' => $calc(['J24' => null, 'K24' => 'Own arrangement'])])) === '');
+$t('"Booked By Customer" exempt too', $noCost($xlsx(['2PAX' => $calc(['J24' => null, 'K24' => 'Turaco Ngorongoro Valley - Booked By Customer'])])) === '');
 $t('climb rows by label', array_keys(sc_trek_paid_rows(['B1' => 'Kili-Arusha', 'B2' => 'Meru1 Miriakamba Hut', 'H2' => '900', 'B3' => 'Meru 2', 'B4' => 'Arusha-JRO Kili', 'H4' => '50', 'B5' => 'Kili1'], [1, 2, 3, 4, 5])) === [2, 3]);
 
 // ── Only arrival / departure ──
