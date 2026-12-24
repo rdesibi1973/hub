@@ -266,10 +266,10 @@ outdated — this file wins where they disagree (PHP version, local lint).
 - UI changes: build a static harness (page HTML + JS + mocked XHR) in the scratchpad and look at it
   in the browser pane. Say clearly what could only be tested on the server.
 - **Shell commands (avoids permission prompts):** no `for`/`while` loops, `$(…)` or shell variables
-  in Bash commands — they always trigger a manual approval. To lint several files, run
-  `C:/Utility/PHP/php.exe -l <file>` once per file with the explicit path (several commands joined by `;` are fine);
-  for anything more complex, write a script in the scratchpad and run it with
-  `C:/Utility/PHP/php.exe <script>` or `python <script>`.
+  in Bash commands — they always trigger a manual approval. One command per call: to lint one file, run
+  `C:/Utility/PHP/php.exe -l <file>` with the explicit path; for several files or anything more complex, write one
+  script in `.scratch/` (not in git) and run it with `python .scratch/<name>.py` or
+  `C:/Utility/PHP/php.exe .scratch/<name>.php`. Full rules: "Comandi shell" at the end of this file.
 
 ## Server facts
 - **PHP 8.3** since 28 Sep 2026 (was 8.0). New code may use PHP 8, but match the file you edit
@@ -309,3 +309,14 @@ outdated — this file wins where they disagree (PHP version, local lint).
   `folder_parser.php` is the authority.
 - Agent API: actions that move folders, send mail or overwrite data are dry-run unless `"confirm": true`;
   every call goes to `agent_audit_log`. Document new actions in `docs/AGENT_API.md`.
+
+## Comandi shell
+- Comandi semplici, uno per chiamata: niente variabili shell ($S), heredoc, `&` o catene lunghe.
+- Script temporanei: crearli con lo strumento di scrittura file nella cartella `.scratch/`
+  del repo (esclusa da git), poi lanciarli con `python .scratch/nome.py`.
+- Non scrivere mai password o chiavi negli script in `.scratch/`.
+- Raggruppare le verifiche in un solo script invece di molti comandi separati.
+- Chiedere sempre il mio ok prima di: deploy, push, scritture sul database, invio mail,
+  modifiche o cancellazioni in Dropbox fuori dalla cartella di questo repo.
+- Eccezione: i lavori automatici già approvati (worker "Create Program with AI", controllo delle 06:30 del
+  Booking follow-up) seguono la loro procedura senza chiedere l'ok.

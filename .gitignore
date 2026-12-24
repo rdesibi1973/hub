@@ -32,3 +32,6 @@ modules/iti/uploads/_maptiles/
 
 # Claude agent API key (local only - never commit)
 api.txt
+
+# Temporary scripts of Claude Code (local only)
+.scratch/
