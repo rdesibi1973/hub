@@ -97,7 +97,7 @@ try {
     @set_time_limit(120);
     require_once __DIR__ . '/../operations/includes/jeep_service.php';
     $jr = jeep_scan_run(db(), ['mode' => 'incremental', 'budget' => 60]);
-    if ($jr['read'] || $jr['failed'] || !empty($jr['discover']['dirs_failed'])) error_log('ck_cron jeeps ' . jeep_run_summary($jr));
+    if ($jr['read'] || $jr['failed'] || !empty($jr['discover']['dirs_failed']) || !empty($jr['discover']['errors'])) error_log('ck_cron jeeps ' . jeep_run_summary($jr));
 } catch (Throwable $e) {
     error_log('ck_cron jeeps: ' . $e->getMessage());
 }

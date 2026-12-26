@@ -20,6 +20,12 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-26 — Jeep demand: the scan never ran on the server
+- Dropbox ids can differ by letter case only (`…ACwCKw` / `…ACwcKw`); the unique key on `ops_jeep_scan.dropbox_id` ignored
+  case, so the second folder gave error 1062 and stopped every scan since 22 Nov: no Calc read, page without figures.
+- The column now compares exactly (migration 098, also by `jeep_schema_case()`); a folder that cannot be saved or read is
+  skipped and named in the cron log (`discover.errors`), the others go on. Test: `tools/tests/jeep_discover_test.php`.
+
 ## 2026-12-26 — CK check: folder renamed while the check runs
 
 - The SafariCheck runner's API (`ck_agent_api.php`: list, file, iti) finds the folder by its Dropbox id (`ck_live_folder_name()`) when it was renamed

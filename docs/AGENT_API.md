@@ -2985,8 +2985,9 @@ start_day, end_day}`.
 
 `jeep_demand_scan` (POST D) — `mode` = `incremental` (also re-checks every `/001_Safari` folder now) | `full` (every
 archive, every folder queued again) | `continue` (works through the queue only). ~50 s per call, resumable: after `full`,
-repeat `continue` until `remaining` = 0. → `{discover {seen, new, moved, removed, dirs_failed}, checked, read,
+repeat `continue` until `remaining` = 0. → `{discover {seen, new, moved, removed, dirs_failed, errors}, checked, read,
 unchanged, failed, statuses, remaining, seconds, summary}`. Writes only the jeep tables.
+`discover.errors[]` = folders that could not be saved (`name: reason`): skipped, tried again by the next run.
 
 ```bash
 curl -sH "$H" "$U?action=jeep_demand&from=2025-01-01&to=2025-12-31&group=month"

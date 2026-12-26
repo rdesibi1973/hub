@@ -40,9 +40,9 @@ const JEEP_BAD_FILE_RE    = '/conflicted|copia|copy| - c/i';
 function jeep_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
-    // Same three tables as migrations/087_jeep_demand.sql (keep them in step).
+    // Same three tables as migrations/087_jeep_demand.sql + 098 (keep them in step).
     {
-        $db->exec("CREATE TABLE IF NOT EXISTS ops_jeep_scan (id INT AUTO_INCREMENT PRIMARY KEY, dropbox_id VARCHAR(64) NULL,
+        $db->exec("CREATE TABLE IF NOT EXISTS ops_jeep_scan (id INT AUTO_INCREMENT PRIMARY KEY, dropbox_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
             folder_path VARCHAR(500) NOT NULL, folder_name VARCHAR(300) NOT NULL, request_id INT NULL, stage VARCHAR(20) NULL,
             provisional TINYINT(1) NOT NULL DEFAULT 0, calc_file VARCHAR(300) NULL, calc_rev VARCHAR(64) NULL, calc_mtime DATETIME NULL,
             files_sig CHAR(40) NULL, sheet VARCHAR(255) NULL, kind ENUM('PVT','GRP') NULL, jeeps_header DECIMAL(4,1) NULL, pax INT NULL,
@@ -54,8 +54,26 @@ function jeep_schema(PDO $db): void {
         $db->exec("CREATE TABLE IF NOT EXISTS ops_jeep_days (id INT AUTO_INCREMENT PRIMARY KEY, scan_id INT NOT NULL, request_id INT NULL,
             day DATE NOT NULL, jeeps DECIMAL(5,2) NOT NULL, guide VARCHAR(100) NULL, KEY idx_jeep_day (day), KEY idx_jeep_scan (scan_id)) DEFAULT CHARSET=utf8mb4");
         $db->exec("CREATE TABLE IF NOT EXISTS ops_jeep_meta (k VARCHAR(40) PRIMARY KEY, v TEXT NULL) DEFAULT CHARSET=utf8mb4");
+        jeep_schema_case($db);
     }
     $done = true;
+}
+
+/**
+ * Dropbox ids differ by letter case only ("…ACwCKw" and "…ACwcKw" are two folders), so the unique key must compare
+ * them exactly (migration 098). With the default collation the second folder was refused (1062) and every scan stopped.
+ * A failed ALTER never stops the page: jeep_discover() then skips those folders and reports them.
+ */
+function jeep_schema_case(PDO $db): void {
+    try {
+        $c = $db->query("SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ops_jeep_scan' AND COLUMN_NAME = 'dropbox_id'")->fetchColumn();
+        if ($c && substr((string)$c, -4) !== '_bin') {
+            $db->exec('ALTER TABLE ops_jeep_scan MODIFY dropbox_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL');
+        }
+    } catch (Throwable $e) {
+        error_log('jeep_schema dropbox_id collation: ' . $e->getMessage());
+    }
 }
 
 function jeep_meta_get(PDO $db, string $k): ?string {
@@ -384,9 +402,10 @@ function jeep_list_files_multi(string $token, array $paths, int $concurrency = 8
  */
 function jeep_link_request(PDO $db, ?string $dropboxId, string $name, ?string $kind): ?int {
     if ($dropboxId) {
-        $st = $db->prepare('SELECT id, practice_code, group_folder FROM requests WHERE dropbox_id = ? ORDER BY id');
+        $st = $db->prepare('SELECT id, dropbox_id, practice_code FROM requests WHERE dropbox_id = ? ORDER BY id');
         $st->execute([$dropboxId]);
-        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        // requests.dropbox_id is compared without letter case by MySQL: keep the exact id only.
+        $rows = array_values(array_filter($st->fetchAll(PDO::FETCH_ASSOC), fn($r) => $r['dropbox_id'] === $dropboxId));
         if (count($rows) === 1 && ($kind !== 'GRP' || strcasecmp(trim((string)$rows[0]['practice_code']), $name) === 0)) return (int)$rows[0]['id'];
     }
     $st = $db->prepare('SELECT id FROM requests WHERE practice_code = ? ORDER BY id LIMIT 2');
@@ -398,8 +417,9 @@ function jeep_link_request(PDO $db, ?string $dropboxId, string $name, ?string $k
 /**
  * Discover the folders of the parent dirs and keep ops_jeep_scan in step: a folder renamed or moved to an archive keeps
  * its row (matched by Dropbox id); a new folder is queued; a folder no longer in any listed dir (moved to 00_CANCELED,
- * deleted) loses its rows. Parent dirs that could not be listed are left alone.
- * @return array{seen:int, new:int, moved:int, removed:int, dirs_failed:string[]}
+ * deleted) loses its rows. Parent dirs that could not be listed are left alone. A folder that cannot be saved is
+ * reported in 'errors' and tried again by the next run; the others go on.
+ * @return array{seen:int, new:int, moved:int, removed:int, dirs_failed:string[], errors:string[]}
  */
 function jeep_discover(PDO $db, string $token, array $parents): array {
     $seen = []; $listed = []; $failed = [];
@@ -423,24 +443,27 @@ function jeep_discover(PDO $db, string $token, array $parents): array {
         if ($r['dropbox_id']) $byId[$r['dropbox_id']] = $r;
         $byPath[strtolower($r['folder_path'])] = $r;
     }
-    $n = ['seen' => count($seen), 'new' => 0, 'moved' => 0, 'removed' => 0, 'dirs_failed' => $failed];
+    $n = ['seen' => count($seen), 'new' => 0, 'moved' => 0, 'removed' => 0, 'dirs_failed' => $failed, 'errors' => []];
     $upd = $db->prepare('UPDATE ops_jeep_scan SET dropbox_id = ?, folder_path = ?, folder_name = ?, stage = ?, provisional = ?, request_id = ? WHERE id = ?');
     $ins = $db->prepare('INSERT INTO ops_jeep_scan (dropbox_id, folder_path, folder_name, stage, provisional, request_id, status, need_scan) VALUES (?, ?, ?, ?, ?, ?, \'ok\', 1)');
     $keep = [];
     foreach ($seen as $id => $x) {
         $old = $byId[$id] ?? $byPath[strtolower($x['path'])] ?? null;
-        if ($old) {
-            $keep[(int)$old['id']] = true;
-            if ($old['folder_path'] !== $x['path'] || $old['dropbox_id'] !== $id) {
-                $rid = jeep_link_request($db, $id, $x['name'], $old['kind']);
-                $upd->execute([$id, $x['path'], $x['name'], jeep_stage($x['name']), jeep_is_provisional($x['name']) ? 1 : 0, $rid, $old['id']]);
-                $db->prepare('UPDATE ops_jeep_days SET request_id = ? WHERE scan_id = ?')->execute([$rid, $old['id']]);
-                $n['moved']++;
+        if ($old) $keep[(int)$old['id']] = true;   // still there, also when saving it fails below
+        try {
+            if ($old) {
+                if ($old['folder_path'] !== $x['path'] || $old['dropbox_id'] !== $id) {
+                    $rid = jeep_link_request($db, $id, $x['name'], $old['kind']);
+                    $upd->execute([$id, $x['path'], $x['name'], jeep_stage($x['name']), jeep_is_provisional($x['name']) ? 1 : 0, $rid, $old['id']]);
+                    $db->prepare('UPDATE ops_jeep_days SET request_id = ? WHERE scan_id = ?')->execute([$rid, $old['id']]);
+                    $n['moved']++;
+                }
+            } else {
+                $ins->execute([$id, $x['path'], $x['name'], jeep_stage($x['name']), jeep_is_provisional($x['name']) ? 1 : 0, jeep_link_request($db, $id, $x['name'], null)]);
+                $n['new']++;
             }
-        } else {
-            $ins->execute([$id, $x['path'], $x['name'], jeep_stage($x['name']), jeep_is_provisional($x['name']) ? 1 : 0, jeep_link_request($db, $id, $x['name'], null)]);
-            $keep[(int)$db->lastInsertId()] = true;
-            $n['new']++;
+        } catch (Throwable $e) {
+            $n['errors'][] = $x['name'] . ': ' . mb_substr($e->getMessage(), 0, 300);
         }
     }
     foreach ($rows as $r) {
@@ -560,13 +583,15 @@ function jeep_scan_run(PDO $db, array $opt = []): array {
             $files = $lists[$row['folder_path']] ?? null;
             if ($files === null) { $out['failed']++; continue; }
             $out['checked']++;
-            $pick = jeep_pick_order($files);
-            if (!$row['need_scan'] && (int)$row['reader_v'] === JEEP_READER_VERSION && $row['files_sig'] === $pick['sig']) {
-                $db->prepare('UPDATE ops_jeep_scan SET checked_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s'), $row['id']]);
-                $out['unchanged']++;
-                continue;
-            }
             try {
+                $pick = jeep_pick_order($files);
+                if (!$row['need_scan'] && (int)$row['reader_v'] === JEEP_READER_VERSION && $row['files_sig'] === $pick['sig']) {
+                    $db->prepare('UPDATE ops_jeep_scan SET checked_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s'), $row['id']]);
+                    $out['unchanged']++;
+                    continue;
+                }
+                // Queued with the time of this try: a Calc that kills PHP (memory, time limit) goes behind the others next time.
+                $db->prepare('UPDATE ops_jeep_scan SET need_scan = 1, checked_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s'), $row['id']]);
                 $s = jeep_scan_folder($db, $token, $row, $files);
             } catch (Throwable $e) {
                 if (jeep_transient($e)) { $out['failed']++; $out['checked']--; continue; }
@@ -597,7 +622,8 @@ function jeep_run_summary(array $r): string {
     $d = $r['discover'] ?? null;
     return $r['mode'] . ': ' . ($d ? $d['seen'] . ' folders (' . $d['new'] . ' new, ' . $d['moved'] . ' moved, ' . $d['removed'] . ' removed), ' : '')
          . $r['read'] . ' Calc read, ' . $r['unchanged'] . ' unchanged, ' . $r['remaining'] . ' to do'
-         . ($r['failed'] ? ', ' . $r['failed'] . ' not listed' : '') . ' — ' . $r['seconds'] . ' s';
+         . ($r['failed'] ? ', ' . $r['failed'] . ' not listed' : '') . ' — ' . $r['seconds'] . ' s'
+         . (!empty($d['errors']) ? ' — ' . count($d['errors']) . ' folder(s) not saved: ' . implode(' | ', array_slice($d['errors'], 0, 3)) : '');
 }
 
 // ── Reports ─────────────────────────────────────────────────────────────────
