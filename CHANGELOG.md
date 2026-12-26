@@ -25,6 +25,7 @@ Running log of notable changes and current build state. Module-level "active / p
   for case would have been left out of the CK tracker in silence, and "Reopen as quote" could mark another folder's tracker row gone. Preventive.
 - Both columns compare exactly (migration 099, also by `ck_schema_case()` / `fl_schema()`); a folder the tracker cannot add is named in the
   error log and in `ck_scan()` `ignored`. Test: `tools/tests/ck_dropbox_id_case_test.php`.
+- `dbx_conflicts.file_id` (Dropbox conflicted copies) too: there a clash would have overwritten the other copy's row (migration 100, also by `dbxc_schema()`).
 
 ## 2026-12-26 — Jeep demand: the scan never ran on the server
 - Dropbox ids can differ by letter case only (`…ACwCKw` / `…ACwcKw`); the unique key on `ops_jeep_scan.dropbox_id` ignored

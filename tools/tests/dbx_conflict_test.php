@@ -3,7 +3,7 @@
  * Dropbox conflicted copies — sides of the changed cells, hint, dates (handoff 19 Nov 2026, conflict 303 / request 3195).
  * Pure checks, no Dropbox / PhpSpreadsheet: the cell maps below are those of the real pair (base revision 14 Nov 13:53,
  * original saved 17 Nov 14:50, copy saved 17 Nov 12:31), cut to the cells that matter.
- *   C:/Utility/PHP/php.exe -d extension_dir=C:/Utility/PHP/ext -d extension=mbstring tools/tests/dbx_conflict_test.php
+ *   C:/Utility/PHP/php.exe -d extension_dir=C:/Utility/PHP/ext -d extension=mbstring -d extension=pdo_sqlite tools/tests/dbx_conflict_test.php
  */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/../../modules/leads/includes/dbx_conflict_service.php';
@@ -91,6 +91,26 @@ $t('a number is never a text date', !dbxc_text_date('n:46378'));
 $t('gap 45 min / 2h19 / 3 days', dbxc_gap(2700) === '45 min' && dbxc_gap(8326) === '2h19' && dbxc_gap(3 * 86400) === '3 days');
 $t('same content ignores date formats', dbxc_same(['sheets' => ['S'], 'cells' => ['S!A1' => 'n:1'], 'dates' => ['S!A1' => true]],
                                                    ['sheets' => ['S'], 'cells' => ['S!A1' => 'n:1']]));
+
+// ── Schema: file ids compared exactly (migration 100). SQLite: the DDL is only recorded, its text is checked ──
+class DdlPDO extends PDO {
+    public array $ddl = [];
+    public string $collation = 'utf8mb4_general_ci';
+    public function exec(string $sql): int|false {
+        $this->ddl[] = $sql;
+        if (preg_match('/^ALTER .*utf8mb4_bin/', $sql)) $this->collation = 'utf8mb4_bin';
+        return 0;
+    }
+    public function query(string $query, ?int $fetchMode = null, mixed ...$args): PDOStatement|false {
+        return parent::query(preg_match("/TABLE_NAME = 'dbx_conflicts' AND COLUMN_NAME = 'file_id'/", $query) ? "SELECT '$this->collation'" : 'SELECT 1 WHERE 0');
+    }
+}
+$db = new DdlPDO('sqlite::memory:');
+dbxc_schema($db);
+$t('new table: file_id exact', strpos($db->ddl[0], 'file_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL') !== false);
+$alters = array_values(preg_grep('/^ALTER/', $db->ddl));
+$t('old table: file_id changed', $alters === ['ALTER TABLE dbx_conflicts MODIFY file_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL'], $alters);
+$t('already exact: no second ALTER', ck_schema_case($db, 'dbx_conflicts', 'file_id') && count(preg_grep('/^ALTER/', $db->ddl)) === 1);
 
 echo $fail ? "\n$fail FAILED\n" : "\nALL PASS\n";
 exit($fail ? 1 : 0);

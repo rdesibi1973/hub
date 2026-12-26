@@ -79,10 +79,11 @@ function dbxc_live(): bool {
 function dbxc_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
-    // file_id: Dropbox file id of the copy (kept when the booking folder is renamed _DEPOSIT → _BALANCE …).
+    // file_id: Dropbox file id of the copy (kept when the booking folder is renamed _DEPOSIT → _BALANCE …),
+    // compared exactly (migration 100): with ids equal except for letter case the save would overwrite the other copy's row.
     $db->exec("CREATE TABLE IF NOT EXISTS dbx_conflicts (
         id INT AUTO_INCREMENT PRIMARY KEY,
-        file_id VARCHAR(64) NOT NULL,
+        file_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
         path VARCHAR(1000) NOT NULL,
         original_path VARCHAR(1000) NOT NULL,
         folder VARCHAR(255) NOT NULL,
@@ -108,6 +109,7 @@ function dbxc_schema(PDO $db): void {
         k VARCHAR(40) PRIMARY KEY,
         v TEXT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    ck_schema_case($db, 'dbx_conflicts', 'file_id');
     $done = true;
 }
 

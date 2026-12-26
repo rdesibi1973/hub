@@ -38,19 +38,20 @@ function ck_now(string $fmt = 'Y-m-d H:i:s'): string {
 
 /**
  * Dropbox ids differ by letter case only ("…ACwCKw" and "…ACwcKw" are two folders), so the column must compare them
- * exactly (migration 099). True when it does. A failed ALTER never stops the page: ck_scan() then reports the folder it
- * could not add. Not inside a transaction: an ALTER would commit it (the next request does it).
+ * exactly (migration 099; dbx_conflicts.file_id: 100). $table / $col: a NOT NULL VARCHAR(64), never user input. True when
+ * it does. A failed ALTER never stops the page: ck_scan() then reports the folder it could not add. Not inside a
+ * transaction: an ALTER would commit it (the next request does it).
  */
-function ck_schema_case(PDO $db): bool {
+function ck_schema_case(PDO $db, string $table = 'ck_folders', string $col = 'dropbox_id'): bool {
     try {
         $c = $db->query("SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS
-                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ck_folders' AND COLUMN_NAME = 'dropbox_id'")->fetchColumn();
+                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$table' AND COLUMN_NAME = '$col'")->fetchColumn();
         if (!$c || substr((string)$c, -4) === '_bin') return (bool)$c;
         if ($db->inTransaction()) return false;
-        $db->exec('ALTER TABLE ck_folders MODIFY dropbox_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
+        $db->exec("ALTER TABLE $table MODIFY $col VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL");
         return true;
     } catch (Throwable $e) {
-        error_log('ck_schema_case ck_folders.dropbox_id: ' . $e->getMessage());
+        error_log("ck_schema_case $table.$col: " . $e->getMessage());
         return false;
     }
 }
