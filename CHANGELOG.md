@@ -20,6 +20,11 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-26 — Booking check: single supplement written in a text
+
+- The single supplement kept apart from the lodge costs is recognised in any wording above the day table ("Inc ZNZ transfers + single suppl 825",
+  "Single room supplement", "inc 1 suppl. SGL (350)"), not only as the "single supplement" cell: false "Invoice over the Calc cost" on request 3588.
+
 ## 2026-12-24 — Booking check: "Booked By Customer" is own arrangement
 
 - A Calc hotel text ending with "booked by customer / client / guest / agent / agency" is no longer asked for an invoice (false block on request 3613),

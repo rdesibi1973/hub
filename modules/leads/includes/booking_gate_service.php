@@ -583,7 +583,7 @@ function bg_start_run(PDO $db, int $rid, ?int $userId, string $trigger = 'manual
         'group' => $grp, 'group_name' => $grp ? trim((string)$r['group_folder']) : '',
         'calc' => ['file' => $calc['file'], 'sheet' => $calc['sheet'], 'pax' => $calc['pax'], 'pax_text' => $calc['pax_text'] ?? '', 'jeeps' => $calc['jeeps'] ?? null, 'room_config' => $calc['room_config'],
                    'arrival' => $calc['arrival'], 'departure' => $calc['departure'], 'start_date' => $calc['start_date'],
-                   'end_date' => $calc['end_date'], 'nights' => $calc['nights'], 'single_supp' => $calc['single_supp'] ?? null,
+                   'end_date' => $calc['end_date'], 'nights' => $calc['nights'], 'single_supp' => $calc['single_supp_any'] ?? $calc['single_supp'] ?? null,
                    'discount_teen' => $calc['discount_teen'] ?? null, 'discount_child' => $calc['discount_child'] ?? null,
                    'guest_ages' => bg_guest_ages($calc),
                    'warnings' => $calc['warnings']],   // guests (names, DOB) deliberately left out: only how many adults / teens / children

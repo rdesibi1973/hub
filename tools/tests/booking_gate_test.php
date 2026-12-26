@@ -794,6 +794,29 @@ $t('hold not expired: as before', strpos($dmF(bg_evaluate($dmSnap([], '2026-12-2
 $t('over only for the levy → note, no block', strpos($dmF(bg_evaluate($dmSnap(), $dmDocs(825)), 'invoice_mismatch'), 'quoted 968.20') === false);
 $t('no ages in the Calc: 2 children vs 4 adults still blocks', in_array('stay_pax!', $issues(bg_evaluate($dmSnap(['guest_ages' => null]), $dmDocs())), true));
 $t('ages say 4 adults: 2 children booked still blocks', in_array('stay_pax!', $issues(bg_evaluate($dmSnap(['guest_ages' => ['adults' => 4, 'teen' => 0, 'child' => 0]]), $dmDocs())), true));
+// Single supplement apart from column J, in any wording (AntonioRachela #3588, 26 Dec 2026: Serena 691.25 + 15 levy vs 592.50).
+$ss = fn(array $cells) => calc_rd_single_supp_any($cells, 16);
+$t('single supplement in the G10 text', $ss(['F10' => '17645', 'G10' => 'Inc ZNZ transfers (140 per car) + single suppl 825',
+    'M2' => 'Single suppl cost: Marera 50 + TNS Rim 115.2 (499.2-384) = 694.95 x1.18 = 820.04 -> 825']) === 825.0);
+$t('single supplement as a label, amount on its left', $ss(['H9' => '450', 'I9' => 'Single room supplement ']) === 450.0
+    && $ss(['J11' => '550', 'K11' => 'Single suppliment']) === 550.0 && $ss(['H12' => '350', 'I12' => 'single supplement (50 x 7 nights)']) === 350.0);
+$t('single supplement: Italian / SGL / note', $ss(['F10' => '13500', 'G10' => 'inc 1 suppl. SGL (350)']) === 350.0
+    && $ss(['M10' => 'Suppl. singola: 350 usd (50/notte)']) === 350.0 && $ss(['M2' => 'Single supplement 1,050 pp']) === 1050.0);
+$t('single supplement: no amount, per night, table rows → not used', $ss(['F10' => '4580', 'G10' => 'Inc single supp x2']) === null
+    && $ss(['F10' => '22257', 'G10' => 'Inc Single Supplement']) === null && $ss(['J9' => '50', 'K9' => 'supplemento singola per notte']) === null
+    && $ss(['I7' => 'single supplement']) === null && $ss(['I12' => 'single supplement (50 x 7 nights)']) === null
+    && $ss(['G9' => 'inc TL free in single room']) === null && $ss(['H20' => '90', 'I20' => 'single supplement']) === null);
+$arSnap = fn($supp, $rooms = '1 TWN + 1 SGL') => $snap([$stay('Zanzibar Serena Hotel BB', '2027-01-15', '2027-01-16', 1, 592.5)],
+    ['pax' => ['adults' => 3, 'teen' => 0, 'child' => 0], 'room_config' => $rooms, 'single_supp' => $supp]);
+$arDoc = fn($amt = 691.25) => [$doc('invoices/Serena.pdf', [$dsStay('Zanzibar Serena Hotel', '2027-01-15', '2027-01-16', ['adults' => 3, 'amount_total' => $amt,
+    'rooms' => [['type' => 'Twin Room', 'count' => 1], ['type' => 'King Room', 'count' => 1]]]),
+    $dsStay('Zanzibar Serena Hotel', null, null, ['type' => 'other', 'rooms' => [], 'adults' => null, 'service_date' => '2027-01-15', 'description' => 'Infrastructure tax', 'amount_total' => 15])], [])];
+$res = bg_evaluate($arSnap(825.0), $arDoc());
+$t('Rachela: over by the single supplement → note, no block', !in_array('invoice_mismatch!', $issues($res), true)
+    && strpos(implode(' ', $res['services'][0]['notes']), 'inside the single supplement') !== false, [$issues($res), $res['services'][0]['notes']]);
+$t('Rachela: without a supplement, over it, or no single room → still blocks', in_array('invoice_mismatch!', $issues(bg_evaluate($arSnap(null), $arDoc())), true)
+    && in_array('invoice_mismatch!', $issues(bg_evaluate($arSnap(825.0), $arDoc(1500))), true)
+    && in_array('invoice_mismatch!', $issues(bg_evaluate($arSnap(825.0, '1 TWN + 1 DBL'), $arDoc())), true));
 $late = $dmDocs(); $late[] = $doc('bookings/other.eml', [$dmTrf('2027-09-15')], []);
 $t('a document after the folder END still blocks', in_array('wrong_document!', $issues(bg_evaluate($dmSnap(), $late)), true));
 $dmTent = $dmDocs(); $dmTent[1]['data']['services'][0]['rooms'] = [['type' => 'Safari Tent', 'count' => 1]];

@@ -114,6 +114,34 @@ function calc_rd_find(array $v, string $text, ?string $col = null): ?array {
     return null;
 }
 
+/**
+ * Single supplement written apart above the day table, in any wording — for the booking check, where the exact
+ * "single supplement" label of single_supp is not enough (AntonioRachela, 26 Dec 2026: G10 "Inc ZNZ transfers (140 per
+ * car) + single suppl 825"). First a label with its amount on the left ("Single room supplement", "single supplement
+ * (50 x 7 nights)"), then the amount in the text itself ("inc 1 suppl. SGL (350)", "Suppl. singola: 350 usd"), column M
+ * notes last. A price per night, or a text without its amount next to it ("Inc single supp x2"), is not used.
+ */
+function calc_rd_single_supp_any(array $v, int $hdr): ?float {
+    $words = '(?:(?:single|sgl|singola)(?:\s+room)?\s+sup[a-z]*\.?|sup[a-z]*\.?\s+(?:single|sgl|singola)\b)';
+    $byText = []; $notes = [];
+    foreach ($v as $ref => $val) {
+        [$col, $row] = sc_ref_split($ref);
+        if ($row >= $hdr || strlen($col) !== 1) continue;
+        $val = trim((string)$val);
+        if (!preg_match('/\b' . $words . '/i', $val)) continue;
+        if ($col > 'A' && preg_match('/^' . $words . '(?!.*(?:per|a|\/)\s*(?:night|notte))/i', $val)) {
+            $n = calc_rd_num($v, calc_rd_col_shift($col, -1), $row);
+            if ($n !== null && $n > 0) return $n;
+        }
+        if (preg_match('/\b' . $words . '\s*[:=(]?\s*(?:usd|\$)?\s*(\d[\d.,]*+)(?!\s*(?:x\b|x\d|\*|%|(?:usd\s*)?(?:per|a|\/)\s*(?:night|notte)))/i', $val, $m)) {
+            $t = str_replace(',', '', rtrim($m[1], '.,'));
+            if (preg_match('/^\d{1,3}\.\d{3}$/', $t)) $t = str_replace('.', '', $t);
+            if (is_numeric($t) && (float)$t > 0) { if ($col === 'M') $notes[] = (float)$t; else $byText[] = (float)$t; }
+        }
+    }
+    return $byText[0] ?? $notes[0] ?? null;
+}
+
 /** Column letter + $n (e.g. 'E' + 1 → 'F'); single letters only, like the Calc. */
 function calc_rd_col_shift(string $col, int $n): string {
     return chr(ord($col) + $n);
@@ -475,6 +503,7 @@ function calc_read_file(string $path, string $wantSheet = ''): array {
         'price_teen'        => $priceTeen,
         'price_child'       => $priceChild,
         'single_supp'       => $singleSupp,
+        'single_supp_any'   => $singleSupp ?? calc_rd_single_supp_any($v, $hdr),   // also in free text: booking check only
         'discount_teen'     => $discTeen,
         'discount_child'    => $discChild,
         'notes'             => $notes,     // M1… above the day table (fill_calc notes[])
