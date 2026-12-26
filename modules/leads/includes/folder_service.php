@@ -929,7 +929,11 @@ function fs_inquiry_name(string $name): string {
     return preg_match('/^([^()\/]+\([^()\/]*\))/', (string)$s, $m) ? trim($m[1]) : '';
 }
 
-/** Active CK tracker rows of a folder (by its Dropbox id or one of its names). → [['id', 'folder_name'], …]. Never throws. */
+/**
+ * Active CK tracker rows of a folder (by its exact Dropbox id or one of its names). → [['id', 'folder_name'], …]. Never throws.
+ * A row found only because its id equals $dbxId except for letter case is another folder: left out (the column compares
+ * exactly since migration 099; this covers a database where that ALTER failed).
+ */
 function fs_ck_rows_for_folder(PDO $db, string $dbxId, array $names): array {
     try {
         ck_ensure_schema($db);
@@ -938,9 +942,15 @@ function fs_ck_rows_for_folder(PDO $db, string $dbxId, array $names): array {
         $w = []; $a = [];
         if ($dbxId !== '') { $w[] = 'dropbox_id = ?'; $a[] = $dbxId; }
         if ($names) { $w[] = 'folder_name IN (' . implode(',', array_fill(0, count($names), '?')) . ')'; $a = array_merge($a, $names); }
-        $st = $db->prepare("SELECT id, folder_name FROM ck_folders WHERE gone = 0 AND (" . implode(' OR ', $w) . ")");
+        $st = $db->prepare("SELECT id, folder_name, dropbox_id FROM ck_folders WHERE gone = 0 AND (" . implode(' OR ', $w) . ")");
         $st->execute($a);
-        return $st->fetchAll(PDO::FETCH_ASSOC);
+        $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $twin = $r['dropbox_id'] !== $dbxId && strcasecmp((string)$r['dropbox_id'], $dbxId) === 0;
+            if ($twin && !in_array(mb_strtolower($r['folder_name']), array_map('mb_strtolower', $names), true)) continue;
+            $out[] = ['id' => $r['id'], 'folder_name' => $r['folder_name']];
+        }
+        return $out;
     } catch (Throwable $e) {
         error_log('fs_ck_rows_for_folder: ' . $e->getMessage());
         return [];

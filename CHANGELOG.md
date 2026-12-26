@@ -20,6 +20,12 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-26 — CK tracker and requests: Dropbox ids compared exactly
+- `ck_folders.dropbox_id` and `requests.dropbox_id` ignored letter case (as the jeep table below): a new folder whose id equals another one except
+  for case would have been left out of the CK tracker in silence, and "Reopen as quote" could mark another folder's tracker row gone. Preventive.
+- Both columns compare exactly (migration 099, also by `ck_schema_case()` / `fl_schema()`); a folder the tracker cannot add is named in the
+  error log and in `ck_scan()` `ignored`. Test: `tools/tests/ck_dropbox_id_case_test.php`.
+
 ## 2026-12-26 — Jeep demand: the scan never ran on the server
 - Dropbox ids can differ by letter case only (`…ACwCKw` / `…ACwcKw`); the unique key on `ops_jeep_scan.dropbox_id` ignored
   case, so the second folder gave error 1062 and stopped every scan since 22 Nov: no Calc read, page without figures.

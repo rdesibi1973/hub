@@ -36,13 +36,32 @@ function ck_now(string $fmt = 'Y-m-d H:i:s'): string {
     return (new DateTimeImmutable('now', new DateTimeZone('Africa/Dar_es_Salaam')))->format($fmt);
 }
 
+/**
+ * Dropbox ids differ by letter case only ("…ACwCKw" and "…ACwcKw" are two folders), so the column must compare them
+ * exactly (migration 099). True when it does. A failed ALTER never stops the page: ck_scan() then reports the folder it
+ * could not add. Not inside a transaction: an ALTER would commit it (the next request does it).
+ */
+function ck_schema_case(PDO $db): bool {
+    try {
+        $c = $db->query("SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ck_folders' AND COLUMN_NAME = 'dropbox_id'")->fetchColumn();
+        if (!$c || substr((string)$c, -4) === '_bin') return (bool)$c;
+        if ($db->inTransaction()) return false;
+        $db->exec('ALTER TABLE ck_folders MODIFY dropbox_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
+        return true;
+    } catch (Throwable $e) {
+        error_log('ck_schema_case ck_folders.dropbox_id: ' . $e->getMessage());
+        return false;
+    }
+}
+
 /** Create the tables if the migration was not run yet (idempotent, once per request). */
 function ck_ensure_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
     $db->exec("CREATE TABLE IF NOT EXISTS ck_folders (
         id INT AUTO_INCREMENT PRIMARY KEY,
-        dropbox_id VARCHAR(64) NOT NULL,
+        dropbox_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
         folder_name VARCHAR(255) NOT NULL,
         stage VARCHAR(20) NULL,
         has_ck TINYINT(1) NOT NULL DEFAULT 0,
@@ -124,6 +143,7 @@ function ck_ensure_schema(PDO $db): void {
     ] as $col => $def) {
         if (!in_array($col, $have, true)) $db->exec("ALTER TABLE ck_folders ADD COLUMN $col $def");
     }
+    ck_schema_case($db);
     $done = true;
 }
 
@@ -258,7 +278,9 @@ function ck_apply(PDO $db, array $row, string $newName, string $source, ?int $us
  * The very first scan only takes a baseline: times are unknown (NULL) for
  * folders that already existed, so no fake "changed today" history is made.
  *
- * @return array{seen:int,new:int,changed:int,gone:int}
+ * A new folder the table refused (INSERT IGNORE) is named in the error log and in 'ignored'; tried again by the next scan.
+ *
+ * @return array{seen:int,new:int,changed:int,gone:int,ignored:string[],checks:int}
  */
 function ck_scan(PDO $db, string $token): array {
     ck_ensure_schema($db);
@@ -270,13 +292,14 @@ function ck_scan(PDO $db, string $token): array {
     foreach ($db->query("SELECT * FROM ck_folders", PDO::FETCH_ASSOC) as $r) $rows[$r['dropbox_id']] = $r;
     $initial = !$rows;
 
-    $stats = ['seen' => count($entries), 'new' => 0, 'changed' => 0, 'gone' => 0];
+    $stats = ['seen' => count($entries), 'new' => 0, 'changed' => 0, 'gone' => 0, 'ignored' => []];
     $ins = $db->prepare("INSERT IGNORE INTO ck_folders
         (dropbox_id, folder_name, stage, has_ck, start_date, end_date, stage_since, booking_done_at,
          ck_at, first_seen_at, last_seen_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)");
 
     $toCheck = [];   // folders whose booking just finished -> automatic check
+    $ignored = [];   // new folders the INSERT IGNORE left out: id => name
     $db->beginTransaction();
     try {
         $seenIds = [];
@@ -299,6 +322,8 @@ function ck_scan(PDO $db, string $token): array {
                     ck_log($db, $newId, 'first_seen', null, $e['name'], null, 'scan', $now);
                     if (!$initial && in_array($stage, CK_DONE_STAGES, true)) $toCheck[] = $newId;
                     $stats['new']++;
+                } else {
+                    $ignored[$e['id']] = $e['name'];
                 }
                 continue;
             }
@@ -321,6 +346,17 @@ function ck_scan(PDO $db, string $token): array {
     } catch (Throwable $ex) {
         $db->rollBack();
         throw $ex;
+    }
+    // After the commit, so a row added meanwhile by another scan (cron + tracker page) is seen: that is no problem.
+    $twin = $db->prepare("SELECT id, dropbox_id, folder_name FROM ck_folders WHERE dropbox_id = ?");
+    foreach ($ignored as $dbxId => $name) {
+        $twin->execute([$dbxId]);
+        $hit = $twin->fetchAll(PDO::FETCH_ASSOC);
+        if (in_array((string)$dbxId, array_column($hit, 'dropbox_id'), true)) continue;
+        $why = $hit ? 'its id ' . $dbxId . ' equals ' . $hit[0]['dropbox_id'] . ' of ck_folders ' . $hit[0]['id'] . ' ("' . $hit[0]['folder_name'] . '") except for letter case'
+                    : 'the insert of id ' . $dbxId . ' was ignored';
+        $stats['ignored'][] = $name . ': ' . $why;
+        error_log('ck_scan: folder left out of the CK tracker — ' . $name . ': ' . $why);
     }
     if ($toCheck) {
         try { ck_request_check($db, $toCheck, 'stage'); }

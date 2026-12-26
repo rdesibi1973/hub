@@ -36,16 +36,23 @@ const FL_ORPHAN_SKIP_DEFAULT = ['99_office', 'MEDIVAC_COVERAGE', 'WMA', 'Claude 
 /** Archive of cancelled bookings inside /001_Safari: <CK_BASE>/00_CANCELED/00_<year>. */
 const FL_CANCELED_DIR = '00_CANCELED';
 
-/** requests.dropbox_id, if migration 082 was not run (once per PHP request). */
+/**
+ * requests.dropbox_id, if migration 082 was not run, compared exactly (migration 099: ids differ by letter case only).
+ * Once per PHP request; the ALTER of an existing column never inside a transaction (it would commit it).
+ */
 function fl_schema(PDO $db): void {
     static $done = false;
     if ($done) return;
     $done = true;
     try {
-        $n = (int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'requests' AND COLUMN_NAME = 'dropbox_id'")->fetchColumn();
-        if ($n > 0) return;
-        $db->exec("ALTER TABLE requests ADD COLUMN dropbox_id VARCHAR(64) NULL AFTER dropbox_url, ADD KEY idx_requests_dropbox_id (dropbox_id)");
+        $c = $db->query("SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'requests' AND COLUMN_NAME = 'dropbox_id'")->fetchColumn();
+        $type = 'VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL';
+        if (!$c) {
+            $db->exec("ALTER TABLE requests ADD COLUMN dropbox_id $type AFTER dropbox_url, ADD KEY idx_requests_dropbox_id (dropbox_id)");
+        } elseif (substr((string)$c, -4) !== '_bin' && !$db->inTransaction()) {
+            $db->exec("ALTER TABLE requests MODIFY dropbox_id $type");
+        }
     } catch (Throwable $e) {
         error_log('fl_schema: ' . $e->getMessage());
     }
