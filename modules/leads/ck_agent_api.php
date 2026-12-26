@@ -87,7 +87,9 @@ try {
     // ── Listing ──────────────────────────────────────────────────────────────
     if ($action === 'list') {
         $f = ck_api_folder($db, (int)($_GET['id'] ?? 0));
-        $entries = dropbox_list_recursive(dropbox_get_access_token(), CK_BASE . '/' . $f['folder_name']);
+        $token   = dropbox_get_access_token();
+        // By id: the folder may have been renamed since the last scan (status change while the check starts).
+        $entries = dropbox_list_recursive($token, CK_BASE . '/' . ck_live_folder_name($token, $f));
         ck_api_out(['ok' => true, 'entries' => $entries]);
     }
 
@@ -96,7 +98,12 @@ try {
         $f   = ck_api_folder($db, (int)($_GET['id'] ?? 0));
         $rel = trim((string)($_GET['path'] ?? ''), '/');
         if (!ck_agent_file_allowed($rel)) ck_api_out(['ok' => false, 'msg' => 'File not allowed'], 403);
-        $data = dropbox_download_text(dropbox_get_access_token(), CK_BASE . '/' . $f['folder_name'] . '/' . $rel);
+        $token = dropbox_get_access_token();
+        $data  = dropbox_download_text($token, CK_BASE . '/' . $f['folder_name'] . '/' . $rel);
+        if ($data === null) {   // folder renamed since the last scan
+            $live = ck_live_folder_name($token, $f);
+            if ($live !== $f['folder_name']) $data = dropbox_download_text($token, CK_BASE . '/' . $live . '/' . $rel);
+        }
         if ($data === null) ck_api_out(['ok' => false, 'msg' => 'File not found'], 404);
         header('Content-Type: application/octet-stream');
         header('Content-Length: ' . strlen($data));
@@ -109,6 +116,10 @@ try {
         $f = ck_api_folder($db, (int)($_GET['id'] ?? 0));
         require_once __DIR__ . '/../iti/includes/iti_ck_export.php';
         $res = iti_ck_programs($db, $f['folder_name']);
+        if (!array_filter($res)) {   // nothing under the stored name: the requests may already have the new one
+            try { $live = ck_live_folder_name(dropbox_get_access_token(), $f); } catch (Throwable $e) { $live = $f['folder_name']; }
+            if ($live !== $f['folder_name']) $res = iti_ck_programs($db, $live);
+        }
         foreach (['programs', 'documents'] as $k) {
             foreach ($res[$k] as &$p) {
                 $p['hash'] = sha1(json_encode($p, JSON_UNESCAPED_UNICODE));   // in the runner's fingerprint

@@ -20,6 +20,11 @@ Running log of notable changes and current build state. Module-level "active / p
 
 ---
 
+## 2026-12-26 — CK check: folder renamed while the check runs
+
+- The SafariCheck runner's API (`ck_agent_api.php`: list, file, iti) finds the folder by its Dropbox id (`ck_live_folder_name()`) when it was renamed
+  after the last tracker scan: the check no longer fails with HTTP 500 when the status changes just before it starts.
+
 ## 2026-12-26 — Booking check: single supplement written in a text
 
 - The single supplement kept apart from the lodge costs is recognised in any wording above the day table ("Inc ZNZ transfers + single suppl 825",

@@ -345,6 +345,20 @@ function ck_record_rename(PDO $db, string $oldName, string $newName, ?int $userI
 }
 
 /**
+ * Name the tracked folder has in /001_Safari right now, found by its Dropbox id: ck_folders.folder_name
+ * is old between a rename and the next scan. The stored name when the folder is no longer there or
+ * Dropbox does not answer. Changes nothing: the scan records the rename.
+ */
+function ck_live_folder_name(string $token, array $f): string {
+    $stored = (string)$f['folder_name'];
+    $id     = (string)($f['dropbox_id'] ?? '');
+    if (strpos($id, 'id:') !== 0) return $stored;
+    try { $m = dropbox_get_metadata($token, $id); } catch (Throwable $e) { return $stored; }
+    if (!$m || $m['tag'] !== 'folder' || strcasecmp(dirname($m['path']), CK_BASE) !== 0) return $stored;
+    return $m['name'] !== '' ? $m['name'] : $stored;
+}
+
+/**
  * Every tracked folder still in /001_Safari with its last check, notes, requests
  * and computed fields (agent, is_grp, other, to_arrival, band, in_stage, waiting,
  * missing). The CK tracker page and the Agent API (ck_status) filter this list.
